@@ -1332,9 +1332,7 @@ static func _make_hud_label(text: String, color: Color, font_size: int) -> Label
 	return lbl
 
 
-class _BattlefieldBackdrop extends Control
-
-const PvpClientScript = preload("res://scripts/platform/pvp_client.gd"):
+class _BattlefieldBackdrop extends Control:
 	func _draw() -> void:
 		var w := size.x
 		var h := size.y
@@ -1343,9 +1341,7 @@ const PvpClientScript = preload("res://scripts/platform/pvp_client.gd"):
 		draw_line(Vector2(36, 328), Vector2(w - 36, 328), Color(0.95, 0.85, 0.45, 0.45), 3.0)
 
 
-class _ArenaDropZone extends Control
-
-const PvpClientScript = preload("res://scripts/platform/pvp_client.gd"):
+class _ArenaDropZone extends Control:
 	signal card_dropped_on_arena(hand_index: int)
 
 	func _can_drop_data(_at_position: Vector2, data: Variant) -> bool:
@@ -1356,9 +1352,7 @@ const PvpClientScript = preload("res://scripts/platform/pvp_client.gd"):
 			card_dropped_on_arena.emit(int(data.get("hand_index", -1)))
 
 
-class _DragArrowOverlay extends Control
-
-const PvpClientScript = preload("res://scripts/platform/pvp_client.gd"):
+class _DragArrowOverlay extends Control:
 	var _active: bool = false
 	var _origin: Vector2 = Vector2.ZERO
 	var _color: Color = Color(0.36, 0.96, 0.56)
