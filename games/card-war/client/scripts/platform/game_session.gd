@@ -12,6 +12,7 @@ var online_mode: bool = false
 var access_token: String = ""
 var player_id: String = "11111111-2222-3333-4444-555555555555"
 var display_name: String = "LocalDevPlayer"
+var roles: Array[String] = ["PLAYER"]
 
 var catalog: CatalogData
 var level: int = 1
@@ -66,10 +67,27 @@ func _init_offline_defaults() -> void:
 	}]
 
 
+func set_roles(raw_roles: Variant) -> void:
+	roles.clear()
+	if raw_roles is Array:
+		for r in raw_roles:
+			var upper := str(r).strip_edges().to_upper()
+			if not upper.is_empty() and not roles.has(upper):
+				roles.append(upper)
+	if roles.is_empty():
+		roles.append("PLAYER")
+
+
+func is_admin() -> bool:
+	return roles.has("ADMIN")
+
+
 func apply_player_state(state_dict: Dictionary) -> void:
 	if state_dict.is_empty():
 		return
 	display_name = str(state_dict.get("displayName", display_name))
+	if state_dict.has("roles"):
+		set_roles(state_dict.get("roles"))
 	level = int(state_dict.get("level", level))
 	exp = int(state_dict.get("exp", exp))
 	gold = int(state_dict.get("gold", gold))

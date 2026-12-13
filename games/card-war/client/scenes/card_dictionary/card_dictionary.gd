@@ -105,6 +105,7 @@ func _build_ui() -> void:
 		var create_btn := Button.new()
 		create_btn.text = "+ Tạo & Sửa Thẻ"
 		create_btn.custom_minimum_size = Vector2(142, 36)
+		create_btn.visible = _session.is_admin()
 		create_btn.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/card_creator/card_creator.tscn"))
 		top_bar.add_child(create_btn)
 
@@ -253,6 +254,7 @@ func _build_ui() -> void:
 	_detail_edit_btn = Button.new()
 	_detail_edit_btn.text = "Chỉnh Sửa Thẻ Này"
 	_detail_edit_btn.custom_minimum_size = Vector2(0, 38)
+	_detail_edit_btn.visible = _session.is_admin()
 	_detail_edit_btn.pressed.connect(_on_edit_selected_card_pressed)
 	detail_vbox.add_child(_detail_edit_btn)
 

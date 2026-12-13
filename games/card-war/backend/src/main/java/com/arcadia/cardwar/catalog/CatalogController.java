@@ -28,19 +28,11 @@ public class CatalogController {
     @GetMapping
     public CatalogResponse getCatalog() {
         List<CreatureDto> creatures = creatureRepo.findAllByOrderByIdAsc().stream()
-                .map(c -> new CreatureDto(
-                        c.getCode(), c.getName(), c.getFaction(),
-                        c.getBaseHp(), c.getBaseAtk(), c.getBaseDef(),
-                        c.getRarity(), c.getSpriteKey(), c.getPassiveCode(), c.getPassiveDescription()
-                ))
+                .map(CreatureDto::from)
                 .toList();
 
         List<CardDto> cards = cardRepo.findAllByOrderByIdAsc().stream()
-                .map(c -> new CardDto(
-                        c.getCode(), c.getName(), c.getCardType(),
-                        c.getEnergyCost(), c.getPower(), c.getEffectJson(),
-                        c.getRarity(), c.getArtworkKey(), c.getDescription()
-                ))
+                .map(CardDto::from)
                 .toList();
 
         List<StageDto> stages = stageRepo.findAllByOrderByIdAsc().stream()
@@ -58,14 +50,38 @@ public class CatalogController {
     public record CreatureDto(
             String code, String name, String faction,
             int baseHp, int baseAtk, int baseDef,
-            String rarity, String spriteKey, String passiveCode, String passiveDescription
-    ) {}
+            String rarity, String spriteKey, String passiveCode,
+            String passiveName, String passiveDescription,
+            String skillCode, String skillName, String skillDescription,
+            String skillCondition, String artworkPath, boolean isCustom
+    ) {
+        public static CreatureDto from(CreatureDefinition c) {
+            return new CreatureDto(
+                    c.getCode(), c.getName(), c.getFaction(),
+                    c.getBaseHp(), c.getBaseAtk(), c.getBaseDef(),
+                    c.getRarity(), c.getSpriteKey(), c.getPassiveCode(),
+                    c.getPassiveName(), c.getPassiveDescription(),
+                    c.getSkillCode(), c.getSkillName(), c.getSkillDescription(),
+                    c.getSkillCondition(), c.getArtworkPath(), c.isCustom()
+            );
+        }
+    }
 
     public record CardDto(
             String code, String name, String cardType,
             int energyCost, int power, Map<String, Object> effect,
-            String rarity, String artworkKey, String description
-    ) {}
+            String rarity, String artworkKey, String artworkPath,
+            String description, boolean isCustom
+    ) {
+        public static CardDto from(CardDefinition c) {
+            return new CardDto(
+                    c.getCode(), c.getName(), c.getCardType(),
+                    c.getEnergyCost(), c.getPower(), c.getEffectJson(),
+                    c.getRarity(), c.getArtworkKey(), c.getArtworkPath(),
+                    c.getDescription(), c.isCustom()
+            );
+        }
+    }
 
     public record StageDto(
             String code, String name, String difficulty, String subtitle,

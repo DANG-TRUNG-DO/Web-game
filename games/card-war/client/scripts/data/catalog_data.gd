@@ -161,6 +161,43 @@ func get_stage(code: String) -> StageDef:
 	return stages[0] if not stages.is_empty() else null
 
 
+func apply_remote_catalog(remote_dict: Dictionary) -> void:
+	if remote_dict.is_empty():
+		return
+	var remote_creatures = remote_dict.get("creatures", [])
+	if remote_creatures is Array:
+		for cr in remote_creatures:
+			if not (cr is Dictionary):
+				continue
+			var code := str(cr.get("code", ""))
+			if code.is_empty():
+				continue
+			if bool(cr.get("isCustom", false)) or not creatures.has(code):
+				creatures[code] = CreatureDef.from_dict(cr)
+
+	var remote_cards = remote_dict.get("cards", [])
+	if remote_cards is Array:
+		for c in remote_cards:
+			if not (c is Dictionary):
+				continue
+			var code := str(c.get("code", ""))
+			if code.is_empty():
+				continue
+			if bool(c.get("isCustom", false)) or not cards.has(code):
+				cards[code] = CardDef.from_dict(c)
+
+
+func upsert_remote_entry(card_dict: Dictionary, creature_dict: Variant = null) -> void:
+	if creature_dict is Dictionary and not creature_dict.is_empty():
+		var c_def := CreatureDef.from_dict(creature_dict)
+		if not c_def.code.is_empty():
+			creatures[c_def.code] = c_def
+	if not card_dict.is_empty():
+		var card_def := CardDef.from_dict(card_dict)
+		if not card_def.code.is_empty():
+			cards[card_def.code] = card_def
+
+
 func get_default_player_creatures() -> Array[CreatureDef]:
 	return [
 		get_creature("corn_knight"),

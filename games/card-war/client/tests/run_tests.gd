@@ -29,6 +29,7 @@ func _run_all() -> void:
 	_test_card_dictionary_renders_all_card_uis()
 	_test_scenes_instantiate_and_card_creator_edits_default()
 	_test_skill_ready_vfx_indicators()
+	_test_admin_roles_and_remote_catalog_sync()
 
 	print("=== Kết quả: %d đạt, %d lỗi ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
@@ -409,9 +410,16 @@ func _test_scenes_instantiate_and_card_creator_edits_default() -> void:
 	menu.free()
 
 	var session := GameSession.get_or_create()
-	session.pending_edit_card_code = "mon_flame_drake"
+	session.set_roles(["PLAYER"])
 	var creator_packed := load("res://scenes/card_creator/card_creator.tscn") as PackedScene
 	_assert_true(creator_packed != null, "Nạp được card_creator.tscn")
+	var blocked_creator := creator_packed.instantiate()
+	root.add_child(blocked_creator)
+	_assert_true(blocked_creator._save_btn.disabled, "Người chơi thường bị khóa nút lưu trong CardCreator")
+	blocked_creator.free()
+
+	session.set_roles(["PLAYER", "ADMIN"])
+	session.pending_edit_card_code = "mon_flame_drake"
 	var creator := creator_packed.instantiate()
 	root.add_child(creator)
 	_assert_eq(creator._editing_code, "mon_flame_drake", "CardCreator mở trực tiếp thẻ khởi tạo mon_flame_drake để sửa")
@@ -421,6 +429,7 @@ func _test_scenes_instantiate_and_card_creator_edits_default() -> void:
 	_assert_eq(str(built["creature"]["passiveCode"]), "PYRO_SCALE", "Giữ đúng passiveCode của thẻ khởi tạo")
 	_assert_eq(str(built["creature"]["skillCode"]), "DRAGON_ROAR", "Giữ đúng skillCode của thẻ khởi tạo")
 	creator.free()
+	session.set_roles(["PLAYER"])
 
 
 func _test_skill_ready_vfx_indicators() -> void:
@@ -456,3 +465,45 @@ func _test_skill_ready_vfx_indicators() -> void:
 	_assert_eq(slot._skill_btn.text, "Hồi (2L)", "Nút kĩ năng hiển thị số lượt hồi chiêu còn lại")
 
 	slot.free()
+
+
+func _test_admin_roles_and_remote_catalog_sync() -> void:
+	var sess := GameSession.new()
+	_assert_true(not sess.is_admin(), "Mặc định phiên người chơi không có quyền ADMIN")
+	sess.set_roles(["PLAYER", "ADMIN"])
+	_assert_true(sess.is_admin(), "GameSession nhận diện đúng quyền ADMIN")
+	sess.set_roles(["PLAYER"])
+	_assert_true(not sess.is_admin(), "Hạ quyền về PLAYER thì is_admin() trả về false")
+
+	var cat := CatalogData.new()
+	cat.apply_remote_catalog({
+		"creatures": [{
+			"code": "sky_phoenix",
+			"name": "Phượng Hoàng Bầu Trời",
+			"faction": "LỬA",
+			"baseHp": 46,
+			"baseAtk": 14,
+			"baseDef": 3,
+			"rarity": "HUYỀN THOẠI",
+			"spriteKey": "flame_drake",
+			"isCustom": true,
+		}],
+		"cards": [{
+			"code": "mon_sky_phoenix",
+			"name": "Phượng Hoàng Bầu Trời",
+			"cardType": "CREATURE",
+			"power": 14,
+			"rarity": "HUYỀN THOẠI",
+			"artworkKey": "mon_sky_phoenix",
+			"description": "Thẻ do Admin tạo",
+			"effect": {"target": "EMPTY_LAND", "creatureCode": "sky_phoenix"},
+			"isCustom": true,
+		}],
+	})
+	var remote_card := cat.get_card("mon_sky_phoenix")
+	_assert_true(remote_card != null, "CatalogData đồng bộ được thẻ mới do Admin tạo")
+	if remote_card != null:
+		_assert_eq(remote_card.creature_code, "sky_phoenix", "CardDef tự trích xuất creature_code từ effect.creatureCode")
+		_assert_eq(remote_card.display_name, "Phượng Hoàng Bầu Trời", "Tên thẻ đồng bộ chính xác")
+	var remote_cr := cat.get_creature("sky_phoenix")
+	_assert_true(remote_cr != null, "CatalogData đồng bộ được quái vật mới do Admin tạo")

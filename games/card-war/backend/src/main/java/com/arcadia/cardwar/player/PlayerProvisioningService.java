@@ -1,5 +1,9 @@
 package com.arcadia.cardwar.player;
 
+import com.arcadia.cardwar.catalog.CardDefinition;
+import com.arcadia.cardwar.catalog.CardDefinitionRepository;
+import com.arcadia.cardwar.catalog.CreatureDefinition;
+import com.arcadia.cardwar.catalog.CreatureDefinitionRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,23 +41,29 @@ public class PlayerProvisioningService {
     private final PlayerCreatureRepository creatureRepo;
     private final PlayerCardRepository cardRepo;
     private final PlayerDeckRepository deckRepo;
+    private final CardDefinitionRepository cardDefRepo;
+    private final CreatureDefinitionRepository creatureDefRepo;
 
     public PlayerProvisioningService(
             PlayerProgressionRepository progressionRepo,
             PlayerCreatureRepository creatureRepo,
             PlayerCardRepository cardRepo,
-            PlayerDeckRepository deckRepo
+            PlayerDeckRepository deckRepo,
+            CardDefinitionRepository cardDefRepo,
+            CreatureDefinitionRepository creatureDefRepo
     ) {
         this.progressionRepo = progressionRepo;
         this.creatureRepo = creatureRepo;
         this.cardRepo = cardRepo;
         this.deckRepo = deckRepo;
+        this.cardDefRepo = cardDefRepo;
+        this.creatureDefRepo = creatureDefRepo;
     }
 
     @Transactional
     public PlayerProgression ensureProvisioned(UUID playerId, String displayName) {
         String safeName = (displayName == null || displayName.isBlank()) ? "CardWarPlayer" : displayName;
-        return progressionRepo.findById(playerId)
+        PlayerProgression prog = progressionRepo.findById(playerId)
                 .map(existing -> {
                     if (!existing.getDisplayName().equals(safeName)) {
                         existing.setDisplayName(safeName);
@@ -63,6 +73,24 @@ public class PlayerProvisioningService {
                     return existing;
                 })
                 .orElseGet(() -> provisionNewPlayer(playerId, safeName));
+        syncCustomCatalogToPlayer(playerId);
+        return prog;
+    }
+
+    /**
+     * Ensures every player automatically owns copies of all Admin-created custom cards and creatures.
+     */
+    private void syncCustomCatalogToPlayer(UUID playerId) {
+        for (CreatureDefinition creature : creatureDefRepo.findByCustomTrue()) {
+            if (!creatureRepo.existsByPlayerIdAndCreatureCode(playerId, creature.getCode())) {
+                creatureRepo.save(new PlayerCreature(playerId, creature.getCode()));
+            }
+        }
+        for (CardDefinition card : cardDefRepo.findByCustomTrue()) {
+            if (cardRepo.findByPlayerIdAndCardCode(playerId, card.getCode()).isEmpty()) {
+                cardRepo.save(new PlayerCard(playerId, card.getCode(), 3));
+            }
+        }
     }
 
     private PlayerProgression provisionNewPlayer(UUID playerId, String displayName) {

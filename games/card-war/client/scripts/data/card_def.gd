@@ -51,6 +51,8 @@ static func from_dict(d: Dictionary) -> CardDef:
 	res.description = str(d.get("description", ""))
 	var eff = d.get("effect", d.get("effectJson", {}))
 	res.effect = eff.duplicate(true) if eff is Dictionary else {}
+	if res.creature_code.is_empty() and res.effect.has("creatureCode"):
+		res.creature_code = str(res.effect["creatureCode"])
 	return res
 
 

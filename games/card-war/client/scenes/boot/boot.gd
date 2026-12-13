@@ -37,6 +37,10 @@ func _on_authenticated(session_data: Dictionary) -> void:
 	session.display_name = str(session_data.get("displayName", session.display_name))
 	if session.display_name == "LocalDevPlayer":
 		session.display_name = "Người Chơi"
+	if session_data.has("roles"):
+		session.set_roles(session_data.get("roles"))
+	else:
+		session.set_roles(["PLAYER"])
 	session.access_token = str(session_data.get("accessToken", ""))
 
 	await _connect_backend_and_enter_menu(session)
@@ -53,6 +57,7 @@ func _on_guest_login_pressed() -> void:
 	var session := GameSession.get_or_create()
 	session.player_id = "11111111-2222-3333-4444-555555555555"
 	session.display_name = "Tài Khoản Tạm"
+	session.set_roles(["PLAYER"])
 	session.access_token = ""
 	if OS.has_feature("web"):
 		session.base_url = WebBridgeAuth._resolve_backend_base_url()
@@ -66,11 +71,17 @@ func _connect_backend_and_enter_menu(session: GameSession) -> void:
 
 	if session.access_token.is_empty():
 		status_label.text = "Đang kết nối Máy chủ Card War (%s)..." % session.base_url
-		var login_res := await api.dev_login(session.player_id, session.display_name)
+		var login_res := await api.dev_login(session.player_id, session.display_name, session.roles)
 		if login_res["ok"] and login_res["data"] is Dictionary:
 			session.access_token = str(login_res["data"].get("accessToken", ""))
 			session.display_name = str(login_res["data"].get("displayName", session.display_name))
+			if login_res["data"].has("roles"):
+				session.set_roles(login_res["data"].get("roles"))
 			api.access_token = session.access_token
+
+	var cat_res := await api.fetch_catalog()
+	if cat_res["ok"] and cat_res["data"] is Dictionary:
+		session.catalog.apply_remote_catalog(cat_res["data"])
 
 	if not session.access_token.is_empty():
 		var state_res := await api.fetch_player_state()

@@ -33,10 +33,13 @@ public class GameJwtAuthFilter extends OncePerRequestFilter {
         if (header != null && header.startsWith("Bearer ")) {
             String token = header.substring(7).trim();
             jwtService.verify(token).ifPresent(principal -> {
+                List<SimpleGrantedAuthority> authorities = principal.roles().stream()
+                        .map(role -> new SimpleGrantedAuthority("ROLE_" + role.toUpperCase()))
+                        .toList();
                 var auth = new UsernamePasswordAuthenticationToken(
                         principal,
                         null,
-                        List.of(new SimpleGrantedAuthority("ROLE_PLAYER"))
+                        authorities
                 );
                 SecurityContextHolder.getContext().setAuthentication(auth);
             });

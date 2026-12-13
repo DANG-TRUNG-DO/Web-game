@@ -2,6 +2,8 @@ package com.arcadia.cardwar.catalog;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
@@ -10,6 +12,7 @@ import jakarta.persistence.Table;
 public class CreatureDefinition {
 
     @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
     @Column(nullable = false, unique = true)
@@ -37,10 +40,31 @@ public class CreatureDefinition {
     private String spriteKey;
 
     @Column(name = "passive_code", nullable = false)
-    private String passiveCode;
+    private String passiveCode = "";
+
+    @Column(name = "passive_name", nullable = false)
+    private String passiveName = "";
 
     @Column(name = "passive_description", nullable = false)
-    private String passiveDescription;
+    private String passiveDescription = "";
+
+    @Column(name = "skill_code", nullable = false)
+    private String skillCode = "";
+
+    @Column(name = "skill_name", nullable = false)
+    private String skillName = "";
+
+    @Column(name = "skill_description", nullable = false)
+    private String skillDescription = "";
+
+    @Column(name = "skill_condition", nullable = false)
+    private String skillCondition = "ALWAYS";
+
+    @Column(name = "artwork_path", nullable = false)
+    private String artworkPath = "";
+
+    @Column(name = "is_custom", nullable = false)
+    private boolean custom;
 
     public Long getId() { return id; }
     public String getCode() { return code; }
@@ -52,5 +76,30 @@ public class CreatureDefinition {
     public String getRarity() { return rarity; }
     public String getSpriteKey() { return spriteKey; }
     public String getPassiveCode() { return passiveCode; }
+    public String getPassiveName() { return passiveName; }
     public String getPassiveDescription() { return passiveDescription; }
+    public String getSkillCode() { return skillCode; }
+    public String getSkillName() { return skillName; }
+    public String getSkillDescription() { return skillDescription; }
+    public String getSkillCondition() { return skillCondition; }
+    public String getArtworkPath() { return artworkPath; }
+    public boolean isCustom() { return custom; }
+
+    public void setCode(String code) { this.code = code; }
+    public void setName(String name) { this.name = name; }
+    public void setFaction(String faction) { this.faction = faction; }
+    public void setBaseHp(int baseHp) { this.baseHp = baseHp; }
+    public void setBaseAtk(int baseAtk) { this.baseAtk = baseAtk; }
+    public void setBaseDef(int baseDef) { this.baseDef = baseDef; }
+    public void setRarity(String rarity) { this.rarity = rarity; }
+    public void setSpriteKey(String spriteKey) { this.spriteKey = spriteKey; }
+    public void setPassiveCode(String passiveCode) { this.passiveCode = passiveCode; }
+    public void setPassiveName(String passiveName) { this.passiveName = passiveName; }
+    public void setPassiveDescription(String passiveDescription) { this.passiveDescription = passiveDescription; }
+    public void setSkillCode(String skillCode) { this.skillCode = skillCode; }
+    public void setSkillName(String skillName) { this.skillName = skillName; }
+    public void setSkillDescription(String skillDescription) { this.skillDescription = skillDescription; }
+    public void setSkillCondition(String skillCondition) { this.skillCondition = skillCondition; }
+    public void setArtworkPath(String artworkPath) { this.artworkPath = artworkPath; }
+    public void setCustom(boolean custom) { this.custom = custom; }
 }

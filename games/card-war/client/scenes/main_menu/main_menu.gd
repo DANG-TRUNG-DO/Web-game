@@ -7,6 +7,7 @@ var _api: ApiClient
 
 var _profile_label: Label
 var _status_badge: Label
+var _creator_btn: Button
 var _tab_container: TabContainer
 
 # Bộ bài đang chỉnh sửa
@@ -122,11 +123,12 @@ func _build_ui() -> void:
 	dict_btn.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/card_dictionary/card_dictionary.tscn"))
 	h_row.add_child(dict_btn)
 
-	var creator_btn := Button.new()
-	creator_btn.text = "+ Tạo & Sửa Thẻ"
-	creator_btn.custom_minimum_size = Vector2(142, 34)
-	creator_btn.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/card_creator/card_creator.tscn"))
-	h_row.add_child(creator_btn)
+	_creator_btn = Button.new()
+	_creator_btn.text = "+ Tạo & Sửa Thẻ"
+	_creator_btn.custom_minimum_size = Vector2(142, 34)
+	_creator_btn.visible = _session.is_admin()
+	_creator_btn.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/card_creator/card_creator.tscn"))
+	h_row.add_child(_creator_btn)
 
 	var sync_btn := Button.new()
 	sync_btn.text = "Đồng Bộ"
@@ -329,9 +331,12 @@ func _build_history_tab() -> Control:
 
 func _refresh_profile_bar() -> void:
 	var exp_needed := 100 * _session.level
-	_profile_label.text = "%s   •   Cấp %d (%d/%d EXP)   •   Vàng: %d" % [
-		_session.display_name, _session.level, _session.exp, exp_needed, _session.gold
+	var role_tag := " [ADMIN]" if _session.is_admin() else ""
+	_profile_label.text = "%s%s   •   Cấp %d (%d/%d EXP)   •   Vàng: %d" % [
+		_session.display_name, role_tag, _session.level, _session.exp, exp_needed, _session.gold
 	]
+	if _creator_btn != null:
+		_creator_btn.visible = _session.is_admin()
 	if _session.online_mode:
 		_status_badge.text = "TRỰC TUYẾN (Backend :8081)"
 		_status_badge.add_theme_color_override("font_color", Color(0.32, 0.94, 0.52))
@@ -592,6 +597,9 @@ func _load_history() -> void:
 func _on_sync_pressed() -> void:
 	if not _session.online_mode:
 		return
+	var cat_res := await _api.fetch_catalog()
+	if cat_res["ok"] and cat_res["data"] is Dictionary:
+		_session.catalog.apply_remote_catalog(cat_res["data"])
 	var res := await _api.fetch_player_state()
 	if res["ok"] and res["data"] is Dictionary:
 		_session.apply_player_state(res["data"])

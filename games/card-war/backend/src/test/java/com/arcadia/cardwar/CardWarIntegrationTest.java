@@ -82,8 +82,14 @@ class CardWarIntegrationTest {
         assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.OK);
         Map<String, Object> body = resp.getBody();
         assertThat(body).isNotNull();
-        assertThat((List<?>) body.get("creatures")).hasSize(5);
-        assertThat((List<?>) body.get("cards")).hasSize(20);
+        List<Map<String, Object>> seededCreatures = ((List<Map<String, Object>>) body.get("creatures")).stream()
+                .filter(c -> !Boolean.TRUE.equals(c.get("isCustom")))
+                .toList();
+        List<Map<String, Object>> seededCards = ((List<Map<String, Object>>) body.get("cards")).stream()
+                .filter(c -> !Boolean.TRUE.equals(c.get("isCustom")))
+                .toList();
+        assertThat(seededCreatures).hasSize(5);
+        assertThat(seededCards).hasSize(20);
         assertThat((List<?>) body.get("stages")).hasSize(3);
     }
 
@@ -269,6 +275,117 @@ class CardWarIntegrationTest {
         assertThat(page2.getBody().get("nextCursor")).isNull();
     }
 
+    @Test
+    void onlyAdminCanCreateAndEditCardsAndOtherPlayersReceiveUpdates() {
+        UUID adminId = UUID.randomUUID();
+        UUID existingPlayerId = UUID.randomUUID();
+        String adminJwt = loginViaWireMock(adminId, "AdminUser", List.of("PLAYER", "ADMIN"));
+        String existingPlayerJwt = loginViaWireMock(existingPlayerId, "ExistingPlayer", List.of("PLAYER"));
+
+        // Ensure existingPlayer is provisioned BEFORE admin creates the card
+        Map<String, Object> existingInitial = getPlayerState(existingPlayerJwt);
+        assertThat(existingInitial.get("roles")).isEqualTo(List.of("PLAYER"));
+
+        Map<String, Object> createPayload = Map.of(
+                "code", "mon_sky_phoenix",
+                "name", "Phượng Hoàng Bầu Trời",
+                "cardType", "CREATURE",
+                "power", 14,
+                "rarity", "HUYỀN THOẠI",
+                "artworkKey", "mon_sky_phoenix",
+                "description", "Thẻ do Admin tạo.",
+                "effect", Map.of("target", "EMPTY_LAND"),
+                "creature", Map.ofEntries(
+                        Map.entry("code", "sky_phoenix"),
+                        Map.entry("name", "Phượng Hoàng Bầu Trời"),
+                        Map.entry("faction", "LỬA"),
+                        Map.entry("baseHp", 46),
+                        Map.entry("baseAtk", 14),
+                        Map.entry("baseDef", 3),
+                        Map.entry("rarity", "HUYỀN THOẠI"),
+                        Map.entry("spriteKey", "flame_drake"),
+                        Map.entry("passiveCode", "PYRO_SCALE"),
+                        Map.entry("passiveName", "Vảy Rồng Lửa"),
+                        Map.entry("passiveDescription", "Miễn nhiễm hiệu ứng"),
+                        Map.entry("skillCode", "DRAGON_ROAR"),
+                        Map.entry("skillName", "Long Hống"),
+                        Map.entry("skillDescription", "Gây 6 ST toàn bộ địch"),
+                        Map.entry("skillCondition", "ONCE_PER_MATCH")
+                )
+        );
+
+        // 1. Non-admin player MUST be rejected with 403 Forbidden
+        HttpHeaders playerHeaders = bearerHeaders(existingPlayerJwt);
+        playerHeaders.setContentType(MediaType.APPLICATION_JSON);
+        ResponseEntity<Map<String, Object>> playerCreateResp = restTemplate.exchange(
+                "/api/v1/admin/cards",
+                HttpMethod.POST,
+                new HttpEntity<>(createPayload, playerHeaders),
+                new ParameterizedTypeReference<>() {}
+        );
+        assertThat(playerCreateResp.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+
+        ResponseEntity<Map<String, Object>> playerEditResp = restTemplate.exchange(
+                "/api/v1/admin/cards/spl_fireball",
+                HttpMethod.PUT,
+                new HttpEntity<>(Map.of("code", "spl_fireball", "name", "Hacked", "cardType", "SPELL", "power", 99), playerHeaders),
+                new ParameterizedTypeReference<>() {}
+        );
+        assertThat(playerEditResp.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+
+        // 2. Admin creates the new card -> 201 Created
+        HttpHeaders adminHeaders = bearerHeaders(adminJwt);
+        adminHeaders.setContentType(MediaType.APPLICATION_JSON);
+        ResponseEntity<Map<String, Object>> adminCreateResp = restTemplate.exchange(
+                "/api/v1/admin/cards",
+                HttpMethod.POST,
+                new HttpEntity<>(createPayload, adminHeaders),
+                new ParameterizedTypeReference<>() {}
+        );
+        assertThat(adminCreateResp.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+
+        // 3. Admin edits the created card -> 200 OK
+        Map<String, Object> updatePayload = new java.util.LinkedHashMap<>(createPayload);
+        updatePayload.put("name", "Phượng Hoàng Tối Thượng");
+        updatePayload.put("power", 16);
+        ResponseEntity<Map<String, Object>> adminUpdateResp = restTemplate.exchange(
+                "/api/v1/admin/cards/mon_sky_phoenix",
+                HttpMethod.PUT,
+                new HttpEntity<>(updatePayload, adminHeaders),
+                new ParameterizedTypeReference<>() {}
+        );
+        assertThat(adminUpdateResp.getStatusCode()).isEqualTo(HttpStatus.OK);
+
+        // 4. Catalog reflects the created & updated card for all players
+        ResponseEntity<Map<String, Object>> catalogResp = restTemplate.exchange(
+                "/api/v1/catalog",
+                HttpMethod.GET,
+                null,
+                new ParameterizedTypeReference<>() {}
+        );
+        assertThat(catalogResp.getStatusCode()).isEqualTo(HttpStatus.OK);
+        List<Map<String, Object>> catalogCards = (List<Map<String, Object>>) catalogResp.getBody().get("cards");
+        Map<String, Object> phoenixCard = catalogCards.stream()
+                .filter(c -> "mon_sky_phoenix".equals(c.get("code")))
+                .findFirst()
+                .orElseThrow();
+        assertThat(phoenixCard.get("name")).isEqualTo("Phượng Hoàng Tối Thượng");
+        assertThat(((Number) phoenixCard.get("power")).intValue()).isEqualTo(16);
+        assertThat(phoenixCard.get("isCustom")).isEqualTo(true);
+
+        // 5. Existing player AND newly logged-in player both own the new card & creature
+        Map<String, Object> existingRefreshed = getPlayerState(existingPlayerJwt);
+        List<Map<String, Object>> existingCards = (List<Map<String, Object>>) existingRefreshed.get("cards");
+        assertThat(existingCards.stream().map(c -> c.get("cardCode"))).contains("mon_sky_phoenix");
+
+        String newPlayerJwt = loginViaWireMock(UUID.randomUUID(), "NewPlayer", List.of("PLAYER"));
+        Map<String, Object> newPlayerState = getPlayerState(newPlayerJwt);
+        List<Map<String, Object>> newPlayerCards = (List<Map<String, Object>>) newPlayerState.get("cards");
+        assertThat(newPlayerCards.stream().map(c -> c.get("cardCode"))).contains("mon_sky_phoenix");
+        List<Map<String, Object>> newPlayerCreatures = (List<Map<String, Object>>) newPlayerState.get("creatures");
+        assertThat(newPlayerCreatures.stream().map(c -> c.get("creatureCode"))).contains("sky_phoenix");
+    }
+
     private void stubRedeemError(String ticket, int status) {
         wireMock.stubFor(post(urlEqualTo("/internal/v1/launch-tickets/redeem"))
                 .withRequestBody(matchingJsonPath("$.ticket", equalTo(ticket)))
@@ -277,8 +394,13 @@ class CardWarIntegrationTest {
     }
 
     private String loginViaWireMock(UUID playerId, String displayName) {
+        return loginViaWireMock(playerId, displayName, List.of("PLAYER"));
+    }
+
+    private String loginViaWireMock(UUID playerId, String displayName, List<String> roles) {
         String ticket = "ticket-" + UUID.randomUUID();
         UUID launchId = UUID.randomUUID();
+        String rolesJson = roles.stream().map(r -> "\"" + r + "\"").collect(java.util.stream.Collectors.joining(", "));
         wireMock.stubFor(post(urlEqualTo("/internal/v1/launch-tickets/redeem"))
                 .withRequestBody(matchingJsonPath("$.ticket", equalTo(ticket)))
                 .willReturn(aResponse()
@@ -290,9 +412,9 @@ class CardWarIntegrationTest {
                                   "playerId": "%s",
                                   "displayName": "%s",
                                   "avatarUrl": null,
-                                  "roles": ["PLAYER"]
+                                  "roles": [%s]
                                 }
-                                """.formatted(launchId, playerId, displayName))));
+                                """.formatted(launchId, playerId, displayName, rolesJson))));
         ResponseEntity<Map<String, Object>> resp = exchangeTicket(ticket, launchId);
         assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.OK);
         return String.valueOf(resp.getBody().get("accessToken"));

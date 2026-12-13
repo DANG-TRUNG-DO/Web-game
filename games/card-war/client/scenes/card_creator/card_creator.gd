@@ -8,6 +8,7 @@ extends Control
 const CUSTOM_ART_DIR := "user://custom_art"
 
 var _session: GameSession
+var _api: ApiClient
 var _editing_code: String = "" # Rỗng = tạo mới; Có giá trị = đang sửa thẻ (cả thẻ khởi tạo lẫn tự tạo)
 var _editing_creature_code: String = ""
 var _list_filter_mode: String = "ALL" # "ALL" | "DEFAULT" | "CUSTOM"
@@ -128,8 +129,16 @@ const SPELL_TARGETS := [
 
 func _ready() -> void:
 	_session = GameSession.get_or_create()
+	_api = ApiClient.new(_session.base_url, _session.access_token)
+	add_child(_api)
 	_build_ui()
 	_on_type_changed(0)
+	if not _session.is_admin():
+		_save_btn.disabled = true
+		_status_lbl.text = "Chỉ tài khoản Admin mới có quyền tạo và sửa thẻ!"
+		_refresh_preview()
+		_refresh_saved_list()
+		return
 	if not _session.pending_edit_card_code.is_empty():
 		var target_code := _session.pending_edit_card_code
 		_session.pending_edit_card_code = ""
@@ -968,9 +977,48 @@ func _refresh_preview() -> void:
 
 
 func _on_save_card_pressed() -> void:
+	if not _session.is_admin():
+		_status_lbl.text = "Từ chối truy cập: chỉ tài khoản Admin mới có quyền tạo và sửa thẻ!"
+		return
 	var is_update := not _editing_code.is_empty()
 	var entry := _build_entry_dict(true)
 	var card_code := str(entry["card"]["code"])
+
+	if _session.online_mode:
+		var payload: Dictionary = entry["card"].duplicate(true)
+		if entry.has("creature"):
+			payload["creature"] = entry["creature"].duplicate(true)
+		_save_btn.disabled = true
+		_status_lbl.text = "Đang lưu thẻ lên máy chủ..."
+		var res: Dictionary
+		if is_update:
+			res = await _api.update_admin_card(card_code, payload)
+		else:
+			res = await _api.create_admin_card(payload)
+		_save_btn.disabled = false
+		if not res.get("ok", false):
+			_status_lbl.text = "Lỗi máy chủ (%d): %s" % [int(res.get("status", 0)), str(res.get("error", "Không thể lưu thẻ"))]
+			return
+		var data: Variant = res.get("data", null)
+		if data is Dictionary:
+			_session.catalog.upsert_remote_entry(data.get("card", {}), data.get("creature", null))
+		else:
+			_session.catalog.register_custom_entry(entry)
+		_session.owned_cards[card_code] = maxi(3, int(_session.owned_cards.get(card_code, 3)))
+		if entry.has("creature"):
+			var c_code := str(entry["creature"]["code"])
+			_editing_creature_code = c_code
+			if not _session.owned_creatures.has(c_code):
+				_session.owned_creatures.append(c_code)
+		else:
+			_editing_creature_code = ""
+		_status_lbl.text = "%s thẻ [%s] thành công và đã đồng bộ cho mọi người chơi!" % ["Cập nhật" if is_update else "Đã tạo", str(entry["card"]["name"])]
+		_editing_code = card_code
+		_save_btn.text = "Cập Nhật Thẻ"
+		_new_mode_btn.visible = true
+		_refresh_saved_list()
+		return
+
 	if _session.catalog.save_custom_entry(entry):
 		_session.owned_cards[card_code] = maxi(3, int(_session.owned_cards.get(card_code, 3)))
 		if entry.has("creature"):

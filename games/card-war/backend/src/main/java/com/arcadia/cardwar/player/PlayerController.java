@@ -53,6 +53,7 @@ public class PlayerController {
         return new PlayerStateResponse(
                 prog.getPlayerId(),
                 prog.getDisplayName(),
+                principal.roles(),
                 prog.getLevel(),
                 prog.getExp(),
                 prog.getGold(),
@@ -74,6 +75,7 @@ public class PlayerController {
     public record PlayerStateResponse(
             UUID playerId,
             String displayName,
+            List<String> roles,
             int level,
             int exp,
             int gold,

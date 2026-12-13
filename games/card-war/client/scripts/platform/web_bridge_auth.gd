@@ -125,6 +125,7 @@ func _exchange_ticket_async(ticket: String, launch_id: String) -> void:
 			"accessToken": str(d.get("accessToken", "")),
 			"playerId": str(d.get("playerId", "")),
 			"displayName": str(d.get("displayName", "Player")),
+			"roles": d.get("roles", ["PLAYER"]),
 		}
 		_post_to_parent("SESSION_ESTABLISHED", {
 			"playerId": session["playerId"],
