@@ -2,23 +2,25 @@ extends AuthProvider
 
 ## Web Portal auth provider using Godot JavaScriptBridge + postMessage v1.0.
 ## Handshake:
-##   1) Mount listener (strict event.source === window.parent & origin allow-list)
-##   2) Emit GAME_READY -> window.parent
-##   3) Receive LAUNCH_TICKET -> POST /api/v1/sessions/exchange -> Game-Scoped JWT
-##   4) Emit SESSION_ESTABLISHED (or SESSION_ERROR) -> window.parent
+##   1) If not inside an iframe (opened directly at :3001), fail fast so Boot can offer Guest/Dev login.
+##   2) Mount listener (strict event.source === window.parent & origin allow-list)
+##   3) Emit GAME_READY -> window.parent
+##   4) Receive LAUNCH_TICKET -> POST /api/v1/sessions/exchange -> Game-Scoped JWT
+##   5) Emit SESSION_ESTABLISHED (or SESSION_ERROR) -> window.parent
 
 const TRUSTED_ORIGINS := [
 	"http://localhost:3000",
+	"http://localhost:5173",
 	"http://localhost:3098",
 	"http://127.0.0.1:3000",
+	"http://127.0.0.1:5173",
 	"http://127.0.0.1:3098",
 ]
-const HANDSHAKE_TIMEOUT_SEC := 15.0
+const HANDSHAKE_TIMEOUT_SEC := 8.0
 
 var _js_callback: JavaScriptObject
 var _trusted_parent_origin: String = ""
 var _completed: bool = false
-var _timeout_timer: SceneTreeTimer
 
 
 func authenticate() -> void:
@@ -26,10 +28,15 @@ func authenticate() -> void:
 		call_deferred("emit_signal", "auth_failed", "NOT_WEB", "WebBridgeAuth requires HTML5 runtime.")
 		return
 
+	var in_iframe := bool(JavaScriptBridge.eval("Boolean(window.parent && window.parent !== window)"))
+	if not in_iframe:
+		call_deferred("emit_signal", "auth_failed", "STANDALONE_WEB", "Đang mở trực tiếp ngoài cổng Platform.")
+		return
+
 	_completed = false
 	_js_callback = JavaScriptBridge.create_callback(_on_js_ticket_received)
 	var win := JavaScriptBridge.get_interface("window")
-	win._arcadiaOnLaunchTicket = _js_callback
+	win._arcadiaOnLaunchTicketJson = _js_callback
 
 	var trusted_json := JSON.stringify(TRUSTED_ORIGINS)
 	var js_setup := """
@@ -41,7 +48,6 @@ func authenticate() -> void:
 					if (allowed.indexOf(refOrigin) === -1) allowed.push(refOrigin);
 				} catch (e) {}
 			}
-			window._arcadiaParentOrigin = allowed[0] || '*';
 
 			if (!window._arcadiaListenerMounted) {
 				window._arcadiaListenerMounted = true;
@@ -51,43 +57,50 @@ func authenticate() -> void:
 					if (allowed.indexOf(event.origin) === -1) return;
 					var d = event.data;
 					if (!d || d.protocolVersion !== '1.0' || d.type !== 'LAUNCH_TICKET') return;
-					window._arcadiaParentOrigin = event.origin;
-					if (window._arcadiaOnLaunchTicket && d.payload) {
-						window._arcadiaOnLaunchTicket(
-							String(d.payload.ticket || ''),
-							String(d.payload.launchId || ''),
-							String(event.origin)
-						);
+					console.log('[CardWar WebBridge] Received LAUNCH_TICKET from', event.origin);
+					if (window._arcadiaOnLaunchTicketJson && d.payload) {
+						window._arcadiaOnLaunchTicketJson(JSON.stringify({
+							ticket: String(d.payload.ticket || ''),
+							launchId: String(d.payload.launchId || ''),
+							origin: String(event.origin)
+						}));
 					}
 				});
 			}
 
-			if (window.parent && window.parent !== window) {
-				var target = (document.referrer ? new URL(document.referrer).origin : '*') || '*';
-				window.parent.postMessage({
-					protocolVersion: '1.0',
-					type: 'GAME_READY',
-					timestamp: new Date().toISOString(),
-					payload: { gameSlug: 'card-war', clientVersion: '0.1.0' }
-				}, target);
+			var target = '*';
+			if (document.referrer) {
+				try { target = new URL(document.referrer).origin; } catch (e) {}
 			}
+			console.log('[CardWar WebBridge] Sending GAME_READY to', target);
+			window.parent.postMessage({
+				protocolVersion: '1.0',
+				type: 'GAME_READY',
+				timestamp: new Date().toISOString(),
+				payload: { gameSlug: 'card-war', clientVersion: '0.1.0' }
+			}, target);
 		})();
 	""" % trusted_json
 	JavaScriptBridge.eval(js_setup)
 
-	_timeout_timer = get_tree().create_timer(HANDSHAKE_TIMEOUT_SEC)
-	_timeout_timer.timeout.connect(_on_handshake_timeout)
+	var timer := get_tree().create_timer(HANDSHAKE_TIMEOUT_SEC)
+	timer.timeout.connect(_on_handshake_timeout)
 
 
 func _on_js_ticket_received(args: Array) -> void:
-	if _completed or args.size() < 3:
+	if _completed or args.is_empty():
 		return
-	var ticket := str(args[0])
-	var launch_id := str(args[1])
-	_trusted_parent_origin = str(args[2])
+	var parsed = JSON.parse_string(str(args[0]))
+	if not (parsed is Dictionary):
+		_fail_and_notify("TICKET_INVALID", "Dữ liệu LAUNCH_TICKET không hợp lệ.")
+		return
+
+	var ticket := str(parsed.get("ticket", ""))
+	var launch_id := str(parsed.get("launchId", ""))
+	_trusted_parent_origin = str(parsed.get("origin", ""))
 
 	if ticket.is_empty() or launch_id.is_empty():
-		_fail_and_notify("TICKET_INVALID", "Missing ticket or launchId in LAUNCH_TICKET.")
+		_fail_and_notify("TICKET_INVALID", "Thiếu ticket hoặc launchId.")
 		return
 
 	_exchange_ticket_async(ticket, launch_id)
@@ -125,12 +138,12 @@ func _exchange_ticket_async(ticket: String, launch_id: String) -> void:
 			code = "TICKET_EXPIRED"
 		elif status == 401 or status == 403 or status == 409:
 			code = "TICKET_INVALID"
-		_fail_and_notify(code, str(res.get("error", "Session exchange failed")))
+		_fail_and_notify(code, str(res.get("error", "Không thể kết nối máy chủ Card War")))
 
 
 func _on_handshake_timeout() -> void:
 	if not _completed:
-		_fail_and_notify("HANDSHAKE_TIMEOUT", "Timed out waiting for LAUNCH_TICKET from Platform Host.")
+		_fail_and_notify("HANDSHAKE_TIMEOUT", "Quá thời gian chờ LAUNCH_TICKET từ Platform.")
 
 
 func _fail_and_notify(code: String, message: String) -> void:
