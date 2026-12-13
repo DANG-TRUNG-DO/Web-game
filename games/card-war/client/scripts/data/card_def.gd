@@ -52,3 +52,18 @@ static func from_dict(d: Dictionary) -> CardDef:
 	var eff = d.get("effect", d.get("effectJson", {}))
 	res.effect = eff.duplicate(true) if eff is Dictionary else {}
 	return res
+
+
+func to_dict() -> Dictionary:
+	return {
+		"code": code,
+		"name": display_name,
+		"cardType": card_type,
+		"creatureCode": creature_code,
+		"power": power,
+		"rarity": rarity,
+		"artworkKey": artwork_key if not artwork_key.is_empty() else code,
+		"artworkPath": artwork_path,
+		"description": description,
+		"effect": effect.duplicate(true),
+	}

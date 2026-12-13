@@ -12,6 +12,8 @@ var creatures: Dictionary = {} # code -> CreatureDef
 var cards: Dictionary = {} # code -> CardDef
 var stages: Array[StageDef] = []
 var custom_entries: Array[Dictionary] = []
+var default_creature_codes: PackedStringArray = PackedStringArray()
+var default_card_codes: PackedStringArray = PackedStringArray()
 
 
 func _init() -> void:
@@ -23,14 +25,18 @@ func load_default_catalog() -> void:
 	cards.clear()
 	stages.clear()
 	custom_entries.clear()
+	default_creature_codes.clear()
+	default_card_codes.clear()
 
 	for c_dict in _default_creatures():
 		var c := CreatureDef.from_dict(c_dict)
 		creatures[c.code] = c
+		default_creature_codes.append(c.code)
 
 	for card_dict in _default_cards():
 		var card := CardDef.from_dict(card_dict)
 		cards[card.code] = card
+		default_card_codes.append(card.code)
 
 	for s_dict in _default_stages():
 		stages.append(StageDef.from_dict(s_dict))
@@ -108,6 +114,44 @@ func get_creature(code: String) -> CreatureDef:
 
 func get_card(code: String) -> CardDef:
 	return cards.get(code, null)
+
+
+func is_default_card(card_code: String) -> bool:
+	return default_card_codes.has(card_code)
+
+
+func has_custom_override(card_code: String) -> bool:
+	for entry in custom_entries:
+		var c_dict: Dictionary = entry.get("card", {})
+		if str(c_dict.get("code", "")) == card_code:
+			return true
+	return false
+
+
+func get_editable_entry(card_code: String) -> Dictionary:
+	var card := get_card(card_code)
+	if card == null:
+		return {}
+	var out: Dictionary = {
+		"card": card.to_dict(),
+	}
+	if card.is_creature_card():
+		var cr := get_creature(card.creature_code)
+		if cr != null:
+			out["creature"] = cr.to_dict()
+	return out
+
+
+func get_all_card_codes() -> PackedStringArray:
+	var out := PackedStringArray()
+	for code in default_card_codes:
+		if cards.has(code):
+			out.append(code)
+	for code in cards.keys():
+		var s := str(code)
+		if not out.has(s):
+			out.append(s)
+	return out
 
 
 func get_stage(code: String) -> StageDef:

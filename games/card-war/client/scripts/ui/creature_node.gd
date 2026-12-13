@@ -9,15 +9,19 @@ signal card_dropped_on_creature(hand_index: int, creature_id: String)
 var creature: CreatureInstance
 var is_highlighted: bool = false
 var highlight_color: Color = Color(1.0, 0.85, 0.25, 1.0)
+var is_skill_ready: bool = false
 
-const BASE_ANCHOR_POS := Vector2(108, 66)
-const BASE_ANCHOR_SCALE := Vector2(0.76, 0.76)
+const BASE_ANCHOR_POS := Vector2(108, 86)
+const BASE_ANCHOR_SCALE := Vector2(1.14, 1.14)
 
+var _skill_aura_back: _SkillReadyAuraBack
+var _skill_sparks_front: _SkillReadySparksFront
 var _sprite_anchor: Node2D
 var _sprite: CreatureModelHost
 var _highlight_panel: Panel
 var _name_label: Label
-var _hp_bar: ProgressBar
+var _hp_bar_bg: ColorRect
+var _hp_bar_fill: ColorRect
 var _hp_label: Label
 var _stats_label: Label
 var _status_label: Label
@@ -27,7 +31,7 @@ var _active_tween: Tween = null
 
 
 func _ready() -> void:
-	custom_minimum_size = Vector2(216, 152)
+	custom_minimum_size = Vector2(216, 202)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_build_ui()
 	if creature != null:
@@ -37,8 +41,13 @@ func _ready() -> void:
 func setup(p_creature: CreatureInstance) -> void:
 	creature = p_creature
 	_is_dying = false
+	is_skill_ready = false
 	if not _is_built:
 		_build_ui()
+	if _skill_aura_back != null:
+		_skill_aura_back.set_active(false, false)
+	if _skill_sparks_front != null:
+		_skill_sparks_front.set_active(false)
 	_reset_anchor_transform()
 	modulate = Color.WHITE
 	_sprite.setup(
@@ -61,6 +70,12 @@ func _build_ui() -> void:
 	_highlight_panel.visible = false
 	add_child(_highlight_panel)
 
+	_skill_aura_back = _SkillReadyAuraBack.new()
+	_skill_aura_back.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_skill_aura_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_skill_aura_back.visible = false
+	add_child(_skill_aura_back)
+
 	_sprite_anchor = Node2D.new()
 	_sprite_anchor.position = BASE_ANCHOR_POS
 	_sprite_anchor.scale = BASE_ANCHOR_SCALE
@@ -69,75 +84,72 @@ func _build_ui() -> void:
 	_sprite = CreatureModelHost.new()
 	_sprite_anchor.add_child(_sprite)
 
+	_skill_sparks_front = _SkillReadySparksFront.new()
+	_skill_sparks_front.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_skill_sparks_front.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_skill_sparks_front.visible = false
+	add_child(_skill_sparks_front)
+
 	_name_label = Label.new()
 	_name_label.position = Vector2(4, 2)
-	_name_label.size = Vector2(208, 20)
+	_name_label.size = Vector2(208, 12)
 	_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_name_label.add_theme_font_size_override("font_size", 13)
+	_name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_name_label.add_theme_font_size_override("font_size", 7)
 	_name_label.add_theme_color_override("font_color", Color.WHITE)
 	_name_label.add_theme_color_override("font_outline_color", Color(0.08, 0.06, 0.12))
-	_name_label.add_theme_constant_override("outline_size", 4)
+	_name_label.add_theme_constant_override("outline_size", 2)
 	_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_name_label)
 
-	_hp_bar = ProgressBar.new()
-	_hp_bar.position = Vector2(14, 100)
-	_hp_bar.size = Vector2(188, 18)
-	_hp_bar.show_percentage = false
-	_hp_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var bg_style := StyleBoxFlat.new()
-	bg_style.bg_color = Color(0.14, 0.12, 0.18, 0.95)
-	bg_style.border_width_left = 2
-	bg_style.border_width_top = 2
-	bg_style.border_width_right = 2
-	bg_style.border_width_bottom = 2
-	bg_style.border_color = Color(0.08, 0.06, 0.12)
-	bg_style.corner_radius_top_left = 5
-	bg_style.corner_radius_top_right = 5
-	bg_style.corner_radius_bottom_left = 5
-	bg_style.corner_radius_bottom_right = 5
-	_hp_bar.add_theme_stylebox_override("background", bg_style)
+	_hp_bar_bg = ColorRect.new()
+	_hp_bar_bg.name = "HpLineBg"
+	_hp_bar_bg.position = Vector2(24, 154)
+	_hp_bar_bg.custom_minimum_size = Vector2(168, 2)
+	_hp_bar_bg.size = Vector2(168, 2)
+	_hp_bar_bg.color = Color(0.14, 0.12, 0.18, 0.95)
+	_hp_bar_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_hp_bar_bg)
 
-	var fill_style := StyleBoxFlat.new()
-	fill_style.bg_color = Color(0.24, 0.82, 0.42)
-	fill_style.corner_radius_top_left = 4
-	fill_style.corner_radius_top_right = 4
-	fill_style.corner_radius_bottom_left = 4
-	fill_style.corner_radius_bottom_right = 4
-	_hp_bar.add_theme_stylebox_override("fill", fill_style)
-	add_child(_hp_bar)
+	_hp_bar_fill = ColorRect.new()
+	_hp_bar_fill.name = "HpLineFill"
+	_hp_bar_fill.position = Vector2.ZERO
+	_hp_bar_fill.size = Vector2(168, 2)
+	_hp_bar_fill.color = Color(0.24, 0.82, 0.42)
+	_hp_bar_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hp_bar_bg.add_child(_hp_bar_fill)
 
 	_hp_label = Label.new()
-	_hp_label.position = Vector2(14, 99)
-	_hp_label.size = Vector2(188, 20)
+	_hp_label.position = Vector2(14, 158)
+	_hp_label.size = Vector2(188, 13)
 	_hp_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hp_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_hp_label.add_theme_font_size_override("font_size", 11)
+	_hp_label.add_theme_font_size_override("font_size", 7)
 	_hp_label.add_theme_color_override("font_color", Color.WHITE)
 	_hp_label.add_theme_color_override("font_outline_color", Color(0.08, 0.06, 0.12))
-	_hp_label.add_theme_constant_override("outline_size", 4)
+	_hp_label.add_theme_constant_override("outline_size", 2)
 	_hp_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_hp_label)
 
 	_stats_label = Label.new()
-	_stats_label.position = Vector2(4, 119)
-	_stats_label.size = Vector2(208, 18)
+	_stats_label.position = Vector2(4, 171)
+	_stats_label.size = Vector2(208, 13)
 	_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_stats_label.add_theme_font_size_override("font_size", 11)
+	_stats_label.add_theme_font_size_override("font_size", 6)
 	_stats_label.add_theme_color_override("font_color", Color(0.95, 0.92, 0.78))
 	_stats_label.add_theme_color_override("font_outline_color", Color(0.08, 0.06, 0.12))
-	_stats_label.add_theme_constant_override("outline_size", 3)
+	_stats_label.add_theme_constant_override("outline_size", 2)
 	_stats_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_stats_label)
 
 	_status_label = Label.new()
-	_status_label.position = Vector2(4, 135)
-	_status_label.size = Vector2(208, 16)
+	_status_label.position = Vector2(4, 184)
+	_status_label.size = Vector2(208, 13)
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_status_label.add_theme_font_size_override("font_size", 10)
+	_status_label.add_theme_font_size_override("font_size", 6)
 	_status_label.add_theme_color_override("font_color", Color(1.0, 0.70, 0.35))
 	_status_label.add_theme_color_override("font_outline_color", Color(0.08, 0.06, 0.12))
-	_status_label.add_theme_constant_override("outline_size", 3)
+	_status_label.add_theme_constant_override("outline_size", 2)
 	_status_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_status_label)
 
@@ -147,18 +159,14 @@ func refresh_from_instance() -> void:
 		return
 
 	_name_label.text = creature.def.display_name
-	_hp_bar.max_value = creature.max_hp
-	_hp_bar.value = creature.hp
-
-	var fill := _hp_bar.get_theme_stylebox("fill") as StyleBoxFlat
-	if fill != null:
-		var ratio := creature.hp_ratio()
-		if ratio > 0.5:
-			fill.bg_color = Color(0.24, 0.82, 0.42)
-		elif ratio > 0.25:
-			fill.bg_color = Color(0.96, 0.72, 0.20)
-		else:
-			fill.bg_color = Color(0.92, 0.26, 0.26)
+	var ratio := clampf(creature.hp_ratio(), 0.0, 1.0)
+	_hp_bar_fill.size = Vector2(_hp_bar_bg.size.x * ratio, _hp_bar_bg.size.y)
+	if ratio > 0.5:
+		_hp_bar_fill.color = Color(0.24, 0.82, 0.42)
+	elif ratio > 0.25:
+		_hp_bar_fill.color = Color(0.96, 0.72, 0.20)
+	else:
+		_hp_bar_fill.color = Color(0.92, 0.26, 0.26)
 
 	var shield_part := " [+%d GIÁP]" % creature.shield if creature.shield > 0 else ""
 	_hp_label.text = "HP %d/%d%s" % [creature.hp, creature.max_hp, shield_part]
@@ -201,6 +209,37 @@ func set_highlight(active: bool, color: Color = Color(1.0, 0.85, 0.25, 1.0)) -> 
 	style.corner_radius_bottom_left = 10
 	style.corner_radius_bottom_right = 10
 	_highlight_panel.add_theme_stylebox_override("panel", style)
+
+
+func set_skill_ready(ready: bool) -> void:
+	var effective := ready and not _is_dying and creature != null and creature.is_alive()
+	var became_ready := effective and not is_skill_ready
+	is_skill_ready = effective
+	if _skill_aura_back != null:
+		_skill_aura_back.set_active(effective, became_ready)
+	if _skill_sparks_front != null:
+		_skill_sparks_front.set_active(effective)
+
+
+func play_skill_cast_anim(skill_name: String, fx_layer: Node) -> void:
+	if not is_inside_tree() or _sprite == null:
+		return
+	set_skill_ready(false)
+	_reset_anchor_transform()
+	var fx_pos := get_fx_center()
+	CombatVfx.spawn_skill_cast_burst(fx_layer, fx_pos)
+	FloatingText.spawn(fx_layer, fx_pos + Vector2(0, -32), "✦ %s!" % skill_name, Color(1.0, 0.90, 0.26))
+
+	_sprite_anchor.modulate = Color(1.65, 1.50, 0.85, 1.0)
+	var tw := create_tween()
+	_active_tween = tw
+	tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + Vector2(0.0, -16.0), 0.10).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE * Vector2(1.16, 1.16), 0.10).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS, 0.14).set_ease(Tween.EASE_IN_OUT)
+	tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE, 0.14).set_ease(Tween.EASE_IN_OUT)
+	tw.parallel().tween_property(_sprite_anchor, "modulate", Color.WHITE, 0.14)
+	await tw.finished
+	refresh_from_instance()
 
 
 func get_fx_center() -> Vector2:
@@ -343,6 +382,7 @@ func play_death_anim(fx_layer: Node) -> void:
 	if not is_inside_tree() or _sprite == null:
 		return
 	_is_dying = true
+	set_skill_ready(false)
 	_reset_anchor_transform()
 	_sprite.set_anim_state("Death")
 
@@ -383,3 +423,135 @@ func _can_drop_data(_at_position: Vector2, data: Variant) -> bool:
 func _drop_data(_at_position: Vector2, data: Variant) -> void:
 	if data is Dictionary and data.get("type", "") == "card_play":
 		card_dropped_on_creature.emit(int(data.get("hand_index", -1)), creature.id)
+
+
+# =============================================================================
+# HIỆU ỨNG KĨ NĂNG ĐẶC BIỆT ĐÃ SẴN SÀNG (SKILL READY AURA & SPARKLES)
+# =============================================================================
+
+class _SkillReadyAuraBack extends Control:
+	var _active: bool = false
+	var _time: float = 0.0
+	var _pop_t: float = 1.0
+
+	func set_active(p_active: bool, trigger_pop: bool = false) -> void:
+		_active = p_active
+		visible = p_active
+		set_process(p_active)
+		if trigger_pop:
+			_pop_t = 0.0
+		if p_active:
+			queue_redraw()
+
+	func _process(delta: float) -> void:
+		if not _active:
+			return
+		_time += delta
+		if _pop_t < 1.0:
+			_pop_t = minf(1.0, _pop_t + delta / 0.42)
+		queue_redraw()
+
+	func _draw() -> void:
+		if not _active:
+			return
+		var pulse := 0.5 + 0.5 * sin(_time * 4.6)
+
+		# 1. Hào quang năng lượng mềm phía sau thân quái vật
+		var body_c := Vector2(108, 80)
+		draw_circle(body_c, 46.0 + pulse * 5.0, Color(1.0, 0.86, 0.22, 0.13 + pulse * 0.08))
+		draw_arc(body_c, 50.0 + pulse * 4.0, 0.0, TAU, 28, Color(1.0, 0.92, 0.36, 0.32 + pulse * 0.20), 2.0)
+
+		# 2. Vòng ma trận cổ ngữ xoay dưới chân quái vật (phối cảnh elip 2D Cartoon)
+		var foot_c := Vector2(108, 128)
+		draw_set_transform(foot_c, 0.0, Vector2(1.0, 0.34))
+		draw_circle(Vector2.ZERO, 54.0 + pulse * 3.0, Color(1.0, 0.84, 0.18, 0.18 + pulse * 0.10))
+		draw_arc(Vector2.ZERO, 48.0 + pulse * 2.5, 0.0, TAU, 28, Color(0.38, 0.95, 1.0, 0.45 + pulse * 0.25), 2.4)
+
+		var segs := 6
+		var span := (TAU / float(segs)) * 0.58
+		var rot_base := _time * 1.45
+		for i in range(segs):
+			var a0 := rot_base + float(i) * (TAU / float(segs))
+			draw_arc(Vector2.ZERO, 58.0, a0, a0 + span, 8, Color(1.0, 0.88, 0.24, 0.88), 3.4)
+			var orb_ang := -rot_base * 1.2 + float(i) * (TAU / float(segs))
+			var orb_pos := Vector2(cos(orb_ang), sin(orb_ang)) * 58.0
+			draw_circle(orb_pos, 4.4, Color(0.10, 0.08, 0.12, 0.85))
+			draw_circle(orb_pos, 3.0, Color(1.0, 0.96, 0.55, 0.96))
+
+		# 3. Sóng xung kích bung ra ngay khoảnh khắc kĩ năng vừa chuyển sang SẴN SÀNG
+		if _pop_t < 1.0:
+			var ease_out := 1.0 - pow(1.0 - _pop_t, 3.0)
+			var fade := 1.0 - _pop_t
+			draw_arc(Vector2.ZERO, lerpf(22.0, 82.0, ease_out), 0.0, TAU, 32, Color(1.0, 0.94, 0.36, fade * 0.95), lerpf(6.0, 1.5, _pop_t))
+
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+class _SkillReadySparksFront extends Control:
+	const INK := Color(0.10, 0.07, 0.08, 0.95)
+	var _active: bool = false
+	var _time: float = 0.0
+	var _seeds: Array[Dictionary] = [
+		{"x": 64.0, "phase": 0.00, "speed": 0.78, "size": 5.2},
+		{"x": 82.0, "phase": 0.37, "speed": 0.92, "size": 4.2},
+		{"x": 132.0, "phase": 0.19, "speed": 0.85, "size": 5.0},
+		{"x": 150.0, "phase": 0.61, "speed": 0.74, "size": 4.5},
+		{"x": 96.0, "phase": 0.82, "speed": 0.96, "size": 3.8},
+		{"x": 120.0, "phase": 0.50, "speed": 0.88, "size": 4.4},
+	]
+
+	func set_active(p_active: bool) -> void:
+		_active = p_active
+		visible = p_active
+		set_process(p_active)
+		if p_active:
+			queue_redraw()
+
+	func _process(delta: float) -> void:
+		if not _active:
+			return
+		_time += delta
+		queue_redraw()
+
+	func _draw() -> void:
+		if not _active:
+			return
+
+		# 1. Các hạt sao năng lượng bay lơ lửng từ chân lên quanh người quái vật
+		for s in _seeds:
+			var prog := fposmod(_time * float(s["speed"]) + float(s["phase"]), 1.0)
+			var alpha := sin(prog * PI)
+			if alpha <= 0.06:
+				continue
+			var sx := float(s["x"]) + sin(_time * 3.0 + float(s["phase"]) * TAU) * 5.0
+			var sy := lerpf(132.0, 28.0, prog)
+			var r := float(s["size"]) * (0.65 + 0.45 * alpha)
+			_draw_four_star(Vector2(sx, sy), r, Color(1.0, 0.92, 0.30, alpha * 0.95))
+
+		# 2. Huy hiệu ngôi sao "Kĩ năng Sẵn sàng" nhấp nhô góc trên phải của quái vật
+		var bob := sin(_time * 5.0) * 2.4
+		var pulse := 0.5 + 0.5 * sin(_time * 6.2)
+		var bc := Vector2(190.0, 34.0 + bob)
+
+		draw_arc(bc, 13.0 + pulse * 4.5, 0.0, TAU, 20, Color(1.0, 0.88, 0.24, 0.55 - pulse * 0.30), 1.8)
+		draw_circle(bc, 12.2, INK)
+		draw_circle(bc, 10.4, Color(0.96, 0.62, 0.12))
+		draw_circle(bc, 8.2, Color(1.0, 0.86, 0.22))
+		_draw_four_star(bc, 6.8 + pulse * 1.0, Color(1.0, 0.99, 0.86))
+
+	func _draw_four_star(center: Vector2, r: float, fill: Color) -> void:
+		var inner := r * 0.34
+		var pts := PackedVector2Array([
+			center + Vector2(0, -r),
+			center + Vector2(inner, -inner),
+			center + Vector2(r, 0),
+			center + Vector2(inner, inner),
+			center + Vector2(0, r),
+			center + Vector2(-inner, inner),
+			center + Vector2(-r, 0),
+			center + Vector2(-inner, -inner),
+		])
+		draw_colored_polygon(pts, fill)
+		var closed := PackedVector2Array(pts)
+		closed.append(pts[0])
+		draw_polyline(closed, Color(0.12, 0.08, 0.06, fill.a * 0.85), 1.2, true)

@@ -18,8 +18,11 @@ var _deck_creatures_box: HFlowContainer
 var _deck_cards_grid: VBoxContainer
 var _deck_count_label: Label
 
+const CardDictionaryScene = preload("res://scenes/card_dictionary/card_dictionary.gd")
+
 var _collection_box: VBoxContainer
 var _history_box: VBoxContainer
+var _dictionary_tab: Control
 
 
 func _ready() -> void:
@@ -113,9 +116,15 @@ func _build_ui() -> void:
 	_status_badge.add_theme_font_size_override("font_size", 13)
 	h_row.add_child(_status_badge)
 
+	var dict_btn := Button.new()
+	dict_btn.text = "Từ Điển Thẻ"
+	dict_btn.custom_minimum_size = Vector2(124, 34)
+	dict_btn.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/card_dictionary/card_dictionary.tscn"))
+	h_row.add_child(dict_btn)
+
 	var creator_btn := Button.new()
-	creator_btn.text = "+ Tạo Thẻ Mới"
-	creator_btn.custom_minimum_size = Vector2(130, 34)
+	creator_btn.text = "+ Tạo & Sửa Thẻ"
+	creator_btn.custom_minimum_size = Vector2(142, 34)
 	creator_btn.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/card_creator/card_creator.tscn"))
 	h_row.add_child(creator_btn)
 
@@ -130,9 +139,17 @@ func _build_ui() -> void:
 	root.add_child(_tab_container)
 
 	_tab_container.add_child(_build_stages_tab())
+	_tab_container.add_child(_build_dictionary_tab())
 	_tab_container.add_child(_build_deck_builder_tab())
 	_tab_container.add_child(_build_collection_tab())
 	_tab_container.add_child(_build_history_tab())
+
+
+func _build_dictionary_tab() -> Control:
+	_dictionary_tab = CardDictionaryScene.new()
+	_dictionary_tab.name = "Từ Điển Thẻ"
+	_dictionary_tab.embedded_in_tab = true
+	return _dictionary_tab
 
 
 func _build_stages_tab() -> Control:
@@ -481,18 +498,52 @@ func _rebuild_collection() -> void:
 		_collection_box.add_child(lbl)
 
 	var h2 := Label.new()
-	h2.text = "\nKHO THẺ BÀI (%d Loại Bài)" % _session.catalog.cards.size()
+	h2.text = "\nKHO THẺ BÀI ĐANG SỞ HỮU (%d Loại Bài — bấm vào thẻ để chỉnh sửa)" % _session.catalog.cards.size()
 	h2.add_theme_font_size_override("font_size", 18)
 	h2.add_theme_color_override("font_color", Color(0.45, 0.85, 1.0))
 	_collection_box.add_child(h2)
 
-	for code in _session.catalog.cards.keys():
+	var flow := HFlowContainer.new()
+	flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	flow.add_theme_constant_override("h_separation", 14)
+	flow.add_theme_constant_override("v_separation", 14)
+	_collection_box.add_child(flow)
+
+	const COLL_SCALE := 1.12
+	var sw := CardUI.CARD_W * COLL_SCALE
+	var sh := CardUI.CARD_H * COLL_SCALE
+
+	var all_codes := _session.catalog.get_all_card_codes()
+	for idx in range(all_codes.size()):
+		var code := all_codes[idx]
 		var card: CardDef = _session.catalog.get_card(code)
+		if card == null:
+			continue
 		var qty := int(_session.owned_cards.get(code, 3))
-		var type_vi := "QUÁI VẬT" if card.is_creature_card() else "PHÉP"
-		var lbl := Label.new()
-		lbl.text = "x%d   [%s] %s — %s" % [qty, type_vi, card.display_name, card.description]
-		_collection_box.add_child(lbl)
+
+		var slot := Control.new()
+		slot.custom_minimum_size = Vector2(sw + 4, sh + 22)
+		flow.add_child(slot)
+
+		var card_ui := CardUI.new()
+		card_ui.position = Vector2(2, 0)
+		slot.add_child(card_ui)
+		card_ui.setup(idx, card, qty > 0, false, _session.catalog)
+		card_ui.set_display_scale(COLL_SCALE, true, false)
+		var edit_code := code
+		card_ui.card_inspected.connect(func(_c):
+			_session.pending_edit_card_code = edit_code
+			get_tree().change_scene_to_file("res://scenes/card_creator/card_creator.tscn")
+		)
+
+		var qty_lbl := Label.new()
+		qty_lbl.position = Vector2(0, sh + 2)
+		qty_lbl.size = Vector2(sw + 4, 18)
+		qty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		qty_lbl.text = "Sở hữu: x%d" % qty
+		qty_lbl.add_theme_font_size_override("font_size", 12)
+		qty_lbl.add_theme_color_override("font_color", Color(0.92, 0.96, 1.0))
+		slot.add_child(qty_lbl)
 
 
 func _load_history() -> void:
@@ -549,6 +600,8 @@ func _on_sync_pressed() -> void:
 		_refresh_profile_bar()
 		_rebuild_deck_builder()
 		_rebuild_collection()
+		if _dictionary_tab != null:
+			_dictionary_tab.refresh_dictionary()
 		_load_history()
 
 

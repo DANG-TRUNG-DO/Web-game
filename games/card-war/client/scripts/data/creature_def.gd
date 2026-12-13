@@ -45,3 +45,24 @@ static func from_dict(d: Dictionary) -> CreatureDef:
 	res.skill_description = str(d.get("skillDescription", d.get("skill_description", "")))
 	res.skill_condition = str(d.get("skillCondition", d.get("skill_condition", "ALWAYS")))
 	return res
+
+
+func to_dict() -> Dictionary:
+	return {
+		"code": code,
+		"name": display_name,
+		"faction": faction,
+		"baseHp": base_hp,
+		"baseAtk": base_atk,
+		"baseDef": base_def,
+		"rarity": rarity,
+		"spriteKey": sprite_key if not sprite_key.is_empty() else code,
+		"artworkPath": artwork_path,
+		"passiveCode": passive_code,
+		"passiveName": passive_name,
+		"passiveDescription": passive_description,
+		"skillCode": skill_code,
+		"skillName": skill_name,
+		"skillDescription": skill_description,
+		"skillCondition": skill_condition if not skill_condition.is_empty() else "ALWAYS",
+	}

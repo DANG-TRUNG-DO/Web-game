@@ -15,6 +15,7 @@ enum Mode {
 	HIT_BURN,
 	HIT_POISON,
 	KO_EXPLOSION,
+	SKILL_CAST,
 }
 
 var _mode: int = Mode.HIT_ATTACK
@@ -56,6 +57,16 @@ static func spawn_ko_explosion(parent: Node, pos: Vector2) -> void:
 	fx.z_index = 130
 	fx.global_position = pos
 	fx._setup(Mode.KO_EXPLOSION, 0.56)
+	parent.add_child(fx)
+
+
+static func spawn_skill_cast_burst(parent: Node, pos: Vector2) -> void:
+	if parent == null or not is_instance_valid(parent):
+		return
+	var fx := CombatVfx.new()
+	fx.z_index = 128
+	fx.global_position = pos
+	fx._setup(Mode.SKILL_CAST, 0.36)
 	parent.add_child(fx)
 
 
@@ -114,6 +125,8 @@ func _draw() -> void:
 			_draw_status_hit(t, Color(0.58, 0.22, 0.88), Color(0.46, 0.96, 0.44), false)
 		Mode.KO_EXPLOSION:
 			_draw_ko_explosion(t)
+		Mode.SKILL_CAST:
+			_draw_skill_cast(t)
 
 
 func _draw_attack_hit(t: float) -> void:
@@ -289,3 +302,30 @@ func _draw_diamond(center: Vector2, sz: float, rot: float, fill_col: Color, bord
 		center - n * (sz * 0.36),
 	])
 	draw_colored_polygon(inner, fill_col)
+
+
+func _draw_skill_cast(t: float) -> void:
+	var fade := 1.0 - pow(t, 1.3)
+	var ease_out := 1.0 - pow(1.0 - t, 3.0)
+
+	# Vòng ma trận dưới chân bung rộng
+	draw_set_transform(Vector2(0, 22), 0.0, Vector2(1.0, 0.36))
+	draw_arc(Vector2.ZERO, lerpf(24.0, 84.0, ease_out), 0.0, TAU, 32, Color(1.0, 0.88, 0.24, fade * 0.95), lerpf(6.0, 1.8, t))
+	draw_arc(Vector2.ZERO, lerpf(14.0, 58.0, ease_out), 0.0, TAU, 28, Color(0.42, 0.94, 1.0, fade * 0.85), lerpf(4.5, 1.2, t))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	# Hào quang ngôi sao bùng sáng tại tâm quái vật
+	if t < 0.75:
+		var bt := t / 0.75
+		var ba := 1.0 - bt
+		_draw_starburst(10, lerpf(20.0, 62.0, ease_out), lerpf(8.0, 22.0, ease_out), t * 2.6, Color(1.0, 0.86, 0.22, ba * 0.92))
+		_draw_starburst(10, lerpf(12.0, 42.0, ease_out), lerpf(5.0, 14.0, ease_out), -t * 2.0, Color(1.0, 0.98, 0.80, ba))
+
+	# Tia năng lượng bay vút lên
+	for p in _particles:
+		var dir: Vector2 = p["dir"]
+		var spd: float = float(p["speed"]) * 0.85
+		var pos := dir * (spd * ease_out) + Vector2(0.0, -34.0 * t)
+		var sz: float = float(p["size"]) * (1.1 - t * 0.7)
+		if sz > 0.8:
+			_draw_diamond(pos, sz, float(p["rot"]) + t * 3.0, Color(1.0, 0.94, 0.42, fade), Color(0.96, 0.52, 0.12, fade))

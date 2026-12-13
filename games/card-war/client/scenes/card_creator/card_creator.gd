@@ -8,7 +8,9 @@ extends Control
 const CUSTOM_ART_DIR := "user://custom_art"
 
 var _session: GameSession
-var _editing_code: String = "" # Rỗng = tạo mới; Có giá trị = đang sửa thẻ cũ
+var _editing_code: String = "" # Rỗng = tạo mới; Có giá trị = đang sửa thẻ (cả thẻ khởi tạo lẫn tự tạo)
+var _editing_creature_code: String = ""
+var _list_filter_mode: String = "ALL" # "ALL" | "DEFAULT" | "CUSTOM"
 
 # Form chung
 var _name_edit: LineEdit
@@ -78,7 +80,14 @@ var _file_dialog_target: String = "MODEL" # "MODEL" | "CARD"
 var _export_png_dialog: FileDialog
 
 const FACTIONS := ["NGÔ", "LỬA", "ĐẦM LẦY", "ĐỒNG BẰNG"]
-const RARITIES := ["THƯỜNG", "HIẾM", "SỬ THI"]
+const RARITIES := ["THƯỜNG", "HIẾM", "SỬ THI", "HUYỀN THOẠI", "THẦN THOẠI"]
+const RARITY_LABELS := [
+	"THƯỜNG (1★)",
+	"HIẾM (2★)",
+	"SỬ THI (3★)",
+	"HUYỀN THOẠI (4★)",
+	"THẦN THOẠI (5★)",
+]
 const SPRITE_KEYS := [
 	{"code": "corn_knight", "label": "Hiệp Sĩ Bắp"},
 	{"code": "flame_imp", "label": "Tiểu Quỷ Lửa"},
@@ -121,7 +130,14 @@ func _ready() -> void:
 	_session = GameSession.get_or_create()
 	_build_ui()
 	_on_type_changed(0)
-	_refresh_preview()
+	if not _session.pending_edit_card_code.is_empty():
+		var target_code := _session.pending_edit_card_code
+		_session.pending_edit_card_code = ""
+		var entry := _session.catalog.get_editable_entry(target_code)
+		if not entry.is_empty():
+			_load_entry_for_edit(entry)
+	else:
+		_refresh_preview()
 	_refresh_saved_list()
 
 
@@ -155,6 +171,12 @@ func _build_ui() -> void:
 	back_btn.custom_minimum_size = Vector2(146, 36)
 	back_btn.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/main_menu/main_menu.tscn"))
 	top_bar.add_child(back_btn)
+
+	var dict_btn := Button.new()
+	dict_btn.text = "Từ Điển Thẻ"
+	dict_btn.custom_minimum_size = Vector2(124, 36)
+	dict_btn.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/card_dictionary/card_dictionary.tscn"))
+	top_bar.add_child(dict_btn)
 
 	var title := Label.new()
 	title.text = "CÔNG CỤ TẠO & SỬA THẺ BÀI"
@@ -209,8 +231,8 @@ func _build_ui() -> void:
 	lbl_r.text = "Độ hiếm:"
 	row_type.add_child(lbl_r)
 	_rarity_opt = OptionButton.new()
-	for r in RARITIES:
-		_rarity_opt.add_item(r)
+	for r_lbl in RARITY_LABELS:
+		_rarity_opt.add_item(r_lbl)
 	_rarity_opt.item_selected.connect(func(_i): _refresh_preview())
 	row_type.add_child(_rarity_opt)
 
@@ -380,10 +402,30 @@ func _build_ui() -> void:
 	copy_json_btn.pressed.connect(_on_copy_json_pressed)
 	btn_row.add_child(copy_json_btn)
 
+	var saved_header := HBoxContainer.new()
+	saved_header.add_theme_constant_override("separation", 6)
+	right_col.add_child(saved_header)
+
 	var saved_title := Label.new()
-	saved_title.text = "Thẻ Tự Tạo Đã Lưu (bấm Sửa hoặc Xóa):"
-	saved_title.add_theme_font_size_override("font_size", 14)
-	right_col.add_child(saved_title)
+	saved_title.text = "Danh Sách Thẻ (Khởi Tạo & Tự Tạo):"
+	saved_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	saved_title.add_theme_font_size_override("font_size", 13)
+	saved_header.add_child(saved_title)
+
+	for f_info in [
+		{"mode": "ALL", "label": "Tất Cả"},
+		{"mode": "DEFAULT", "label": "Khởi Tạo"},
+		{"mode": "CUSTOM", "label": "Tự Tạo"},
+	]:
+		var f_btn := Button.new()
+		f_btn.text = str(f_info["label"])
+		f_btn.custom_minimum_size = Vector2(64, 26)
+		var m := str(f_info["mode"])
+		f_btn.pressed.connect(func():
+			_list_filter_mode = m
+			_refresh_saved_list()
+		)
+		saved_header.add_child(f_btn)
 
 	var saved_scroll := ScrollContainer.new()
 	saved_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -694,7 +736,10 @@ func _on_skill_preset_selected(idx: int) -> void:
 
 func _auto_fill_description() -> void:
 	if _type_opt.selected == 0:
-		_desc_edit.text = "Đặt lên Land trống. Nội tại [%s]: %s" % [_passive_name_edit.text, _passive_desc_edit.text]
+		_desc_edit.text = "NT [%s]: %s | KN [%s]: %s" % [
+			_passive_name_edit.text, _passive_desc_edit.text,
+			_skill_name_edit.text, _skill_desc_edit.text,
+		]
 	else:
 		var parts: PackedStringArray = PackedStringArray()
 		if int(_power_spin.value) > 0:
@@ -798,13 +843,13 @@ func _build_entry_dict(for_save: bool = false) -> Dictionary:
 		card_art_path = _card_art_path_edit.text.strip_edges()
 
 	if _type_opt.selected == 0:
-		var creature_code := code + "_unit"
+		var creature_code := _editing_creature_code if not _editing_creature_code.is_empty() else (code + "_unit")
 		var passive_code := str(PASSIVES[_passive_opt.selected]["code"])
 		var skill_code := str(SKILLS[_skill_opt.selected]["code"])
 		var skill_cond := str(SKILL_CONDS[_skill_cond_opt.selected]["code"])
 		var sprite_key := str(_sprite_choices[_sprite_opt.selected]["code"])
 		var effective_model_art := model_art_path if sprite_key == "__from_image__" else ""
-		var effective_sprite_key := code if sprite_key == "__from_image__" else sprite_key
+		var effective_sprite_key := ("img_" + code) if sprite_key == "__from_image__" else sprite_key
 		return {
 			"creature": {
 				"code": creature_code,
@@ -919,8 +964,7 @@ func _refresh_preview() -> void:
 	_preview_card = CardUI.new()
 	_preview_holder.add_child(_preview_card)
 	_preview_card.setup(0, card_def, true, false, temp_cat)
-	_preview_card.pivot_offset = Vector2.ZERO
-	_preview_card.scale = Vector2(1.48, 1.48)
+	_preview_card.set_display_scale(1.48, false)
 
 
 func _on_save_card_pressed() -> void:
@@ -928,11 +972,14 @@ func _on_save_card_pressed() -> void:
 	var entry := _build_entry_dict(true)
 	var card_code := str(entry["card"]["code"])
 	if _session.catalog.save_custom_entry(entry):
-		_session.owned_cards[card_code] = 3
+		_session.owned_cards[card_code] = maxi(3, int(_session.owned_cards.get(card_code, 3)))
 		if entry.has("creature"):
 			var c_code := str(entry["creature"]["code"])
+			_editing_creature_code = c_code
 			if not _session.owned_creatures.has(c_code):
 				_session.owned_creatures.append(c_code)
+		else:
+			_editing_creature_code = ""
 		_status_lbl.text = "%s thẻ [%s] thành công!" % ["Cập nhật" if is_update else "Đã tạo", str(entry["card"]["name"])]
 		_editing_code = card_code
 		_save_btn.text = "Cập Nhật Thẻ"
@@ -944,6 +991,7 @@ func _on_save_card_pressed() -> void:
 
 func _reset_to_create_mode() -> void:
 	_editing_code = ""
+	_editing_creature_code = ""
 	_raw_model_image = null
 	_model_art_path_edit.text = ""
 	_card_art_path_edit.text = ""
@@ -959,13 +1007,14 @@ func _reset_to_create_mode() -> void:
 func _load_entry_for_edit(entry: Dictionary) -> void:
 	var c: Dictionary = entry.get("card", {})
 	_editing_code = str(c.get("code", ""))
+	_editing_creature_code = ""
 	_name_edit.text = str(c.get("name", ""))
 	_desc_edit.text = str(c.get("description", ""))
 	_raw_model_image = null
 
 	var rarity := str(c.get("rarity", "THƯỜNG"))
-	var r_idx := RARITIES.find(rarity)
-	_rarity_opt.select(r_idx if r_idx >= 0 else 0)
+	var r_idx := clampi(CardUI.rarity_to_stars(rarity) - 1, 0, RARITIES.size() - 1)
+	_rarity_opt.select(r_idx)
 
 	var is_creature := str(c.get("cardType", "SPELL")) == "CREATURE"
 	_type_opt.select(0 if is_creature else 1)
@@ -974,11 +1023,28 @@ func _load_entry_for_edit(entry: Dictionary) -> void:
 	var card_art := str(c.get("artworkPath", ""))
 	if is_creature and entry.has("creature"):
 		var cr: Dictionary = entry["creature"]
+		_editing_creature_code = str(cr.get("code", c.get("creatureCode", "")))
 		var f_idx := FACTIONS.find(str(cr.get("faction", "NGÔ")))
 		_faction_opt.select(f_idx if f_idx >= 0 else 0)
 		_hp_spin.value = int(cr.get("baseHp", 40))
 		_atk_spin.value = int(cr.get("baseAtk", 10))
 		_def_spin.value = int(cr.get("baseDef", 2))
+
+		var p_code := str(cr.get("passiveCode", ""))
+		for i in range(PASSIVES.size()):
+			if str(PASSIVES[i]["code"]) == p_code:
+				_passive_opt.select(i)
+				break
+		var sk_code := str(cr.get("skillCode", ""))
+		for i in range(SKILLS.size()):
+			if str(SKILLS[i]["code"]) == sk_code:
+				_skill_opt.select(i)
+				break
+		var sc_code := str(cr.get("skillCondition", "ALWAYS"))
+		for i in range(SKILL_CONDS.size()):
+			if str(SKILL_CONDS[i]["code"]) == sc_code:
+				_skill_cond_opt.select(i)
+				break
 
 		_passive_name_edit.text = str(cr.get("passiveName", ""))
 		_passive_desc_edit.text = str(cr.get("passiveDescription", ""))
@@ -991,10 +1057,14 @@ func _load_entry_for_edit(entry: Dictionary) -> void:
 			_sprite_opt.select(0)
 		else:
 			var sk := str(cr.get("spriteKey", ""))
+			var matched_sprite := false
 			for i in range(_sprite_choices.size()):
 				if str(_sprite_choices[i]["code"]) == sk:
 					_sprite_opt.select(i)
+					matched_sprite = true
 					break
+			if not matched_sprite and _sprite_choices.size() > 1:
+				_sprite_opt.select(1)
 		_on_sprite_choice_changed(_sprite_opt.selected)
 
 		var same_art := (not model_art.is_empty() and card_art == model_art)
@@ -1022,7 +1092,8 @@ func _load_entry_for_edit(entry: Dictionary) -> void:
 	_sync_card_art_controls()
 	_save_btn.text = "Cập Nhật Thẻ"
 	_new_mode_btn.visible = true
-	_status_lbl.text = "Đang sửa thẻ [%s]" % _name_edit.text
+	var origin_tag := "Thẻ Khởi Tạo" if _session.catalog.is_default_card(_editing_code) else "Thẻ Tự Tạo"
+	_status_lbl.text = "Đang sửa %s: [%s]" % [origin_tag, _name_edit.text]
 	_refresh_preview()
 
 
@@ -1048,8 +1119,7 @@ func _on_export_png_selected(dest_path: String) -> void:
 	var shot_card := CardUI.new()
 	vp.add_child(shot_card)
 	shot_card.setup(0, card_def, true, false, temp_cat)
-	shot_card.pivot_offset = Vector2.ZERO
-	shot_card.scale = Vector2(2.0, 2.0)
+	shot_card.set_display_scale(2.0, false)
 
 	await RenderingServer.frame_post_draw
 	var img := vp.get_texture().get_image()
@@ -1062,43 +1132,93 @@ func _on_export_png_selected(dest_path: String) -> void:
 func _refresh_saved_list() -> void:
 	for ch in _saved_list_box.get_children():
 		ch.queue_free()
-	if _session.catalog.custom_entries.is_empty():
-		var lbl := Label.new()
-		lbl.text = "Chưa có thẻ tự tạo nào."
-		lbl.add_theme_color_override("font_color", Color(0.68, 0.72, 0.80))
-		_saved_list_box.add_child(lbl)
-		return
 
-	for entry in _session.catalog.custom_entries:
-		var c: Dictionary = entry.get("card", {})
-		var c_code := str(c.get("code", ""))
+	var all_codes := _session.catalog.get_all_card_codes()
+	var shown := 0
+
+	for c_code in all_codes:
+		var is_default := _session.catalog.is_default_card(c_code)
+		var is_modified := _session.catalog.has_custom_override(c_code)
+		if _list_filter_mode == "DEFAULT" and not is_default:
+			continue
+		if _list_filter_mode == "CUSTOM" and is_default:
+			continue
+
+		var card := _session.catalog.get_card(c_code)
+		if card == null:
+			continue
+		shown += 1
+
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 6)
 		_saved_list_box.add_child(row)
 
+		var origin_badge := "[TỰ TẠO]"
+		var lbl_col := Color(0.75, 0.92, 1.0)
+		if is_default:
+			if is_modified:
+				origin_badge = "[GỐC•ĐÃ SỬA]"
+				lbl_col = Color(1.0, 0.88, 0.34)
+			else:
+				origin_badge = "[GỐC]"
+				lbl_col = Color(0.88, 0.90, 0.96)
+
 		var lbl := Label.new()
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		lbl.clip_text = true
-		lbl.text = "[%s] %s" % [
-			"QUÁI" if str(c.get("cardType", "")) == "CREATURE" else "PHÉP",
-			str(c.get("name", c_code))
+		lbl.text = "%s [%s] %s (%s)" % [
+			origin_badge,
+			"QUÁI" if card.is_creature_card() else "PHÉP",
+			card.display_name,
+			CardUI.rarity_stars_text(card.rarity),
 		]
+		lbl.add_theme_font_size_override("font_size", 12)
+		lbl.add_theme_color_override("font_color", lbl_col)
 		row.add_child(lbl)
 
 		var edit_btn := Button.new()
 		edit_btn.text = "Sửa"
-		var entry_copy: Dictionary = entry.duplicate(true)
-		edit_btn.pressed.connect(func(): _load_entry_for_edit(entry_copy))
+		edit_btn.custom_minimum_size = Vector2(52, 28)
+		var code_copy := c_code
+		edit_btn.pressed.connect(func():
+			var entry := _session.catalog.get_editable_entry(code_copy)
+			if not entry.is_empty():
+				_load_entry_for_edit(entry)
+		)
 		row.add_child(edit_btn)
 
-		var del_btn := Button.new()
-		del_btn.text = "Xóa"
-		del_btn.pressed.connect(func():
-			_session.catalog.delete_custom_entry(c_code)
-			_session.owned_cards.erase(c_code)
-			if _editing_code == c_code:
-				_reset_to_create_mode()
-			_refresh_saved_list()
-			_status_lbl.text = "Đã xóa thẻ!"
-		)
-		row.add_child(del_btn)
+		if is_default:
+			if is_modified:
+				var reset_btn := Button.new()
+				reset_btn.text = "Khôi Phục"
+				reset_btn.custom_minimum_size = Vector2(78, 28)
+				reset_btn.pressed.connect(func():
+					_session.catalog.delete_custom_entry(code_copy)
+					_session.owned_cards[code_copy] = maxi(3, int(_session.owned_cards.get(code_copy, 3)))
+					if _editing_code == code_copy:
+						var restored := _session.catalog.get_editable_entry(code_copy)
+						if not restored.is_empty():
+							_load_entry_for_edit(restored)
+					_refresh_saved_list()
+					_status_lbl.text = "Đã khôi phục thẻ khởi tạo [%s] về mặc định!" % code_copy
+				)
+				row.add_child(reset_btn)
+		else:
+			var del_btn := Button.new()
+			del_btn.text = "Xóa"
+			del_btn.custom_minimum_size = Vector2(52, 28)
+			del_btn.pressed.connect(func():
+				_session.catalog.delete_custom_entry(code_copy)
+				_session.owned_cards.erase(code_copy)
+				if _editing_code == code_copy:
+					_reset_to_create_mode()
+				_refresh_saved_list()
+				_status_lbl.text = "Đã xóa thẻ tự tạo!"
+			)
+			row.add_child(del_btn)
+
+	if shown == 0:
+		var empty_lbl := Label.new()
+		empty_lbl.text = "Chưa có thẻ nào trong nhóm lọc này."
+		empty_lbl.add_theme_color_override("font_color", Color(0.68, 0.72, 0.80))
+		_saved_list_box.add_child(empty_lbl)

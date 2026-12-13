@@ -26,6 +26,7 @@ var owned_cards: Dictionary = {}
 var decks: Array[Dictionary] = []
 
 var selected_stage_index: int = 0
+var pending_edit_card_code: String = ""
 
 
 func _init() -> void:

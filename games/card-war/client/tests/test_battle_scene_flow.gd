@@ -13,7 +13,13 @@ func _run() -> void:
 	root.add_child(scene)
 
 	await process_frame
-	await process_frame
+	await create_timer(0.15).timeout
+
+	var ok := true
+	for h_card in scene._hand_card_uis:
+		if not is_equal_approx(h_card.scale.x, 0.5) or not is_equal_approx(h_card.scale.y, 0.5):
+			printerr("[LỖI] Thẻ trên tay lúc mới vào trận bị sai kích thước scale=%s (kỳ vọng 0.5)" % str(h_card.scale))
+			ok = false
 
 	# 1. Bấm Kết Thúc Lượt ngay ở Lượt 1
 	scene._on_end_turn_pressed()
@@ -24,7 +30,6 @@ func _run() -> void:
 		await create_timer(0.1).timeout
 		elapsed += 0.1
 
-	var ok := true
 	if scene._ai_running:
 		printerr("[LỖI] _ai_running vẫn bị kẹt true sau khi hết lượt AI!")
 		ok = false

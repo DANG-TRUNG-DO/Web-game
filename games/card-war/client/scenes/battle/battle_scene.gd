@@ -44,6 +44,7 @@ var _end_turn_btn: Button
 var _attack_all_btn: Button
 
 var _hand_container: HBoxContainer
+var _hand_card_uis: Array[CardUI] = []
 var _fx_layer: Node2D
 var _drag_overlay: _DragArrowOverlay
 var _result_overlay: Control
@@ -152,22 +153,22 @@ func _build_layout() -> void:
 
 	# 3. Vùng thả Phép toàn sân
 	var arena_drop := _ArenaDropZone.new()
-	arena_drop.position = Vector2(40, 86)
-	arena_drop.size = Vector2(1200, 390)
+	arena_drop.position = Vector2(40, 84)
+	arena_drop.size = Vector2(1200, 492)
 	arena_drop.card_dropped_on_arena.connect(_on_card_dropped_on_arena)
 	add_child(arena_drop)
 
 	# 4. Hàng 5 Ô Land Địch (Trên) & 5 Ô Land Người Chơi (Dưới) đối diện thẳng cột
 	var enemy_row := HBoxContainer.new()
-	enemy_row.position = Vector2(40, 90)
-	enemy_row.size = Vector2(1200, 186)
+	enemy_row.position = Vector2(40, 86)
+	enemy_row.size = Vector2(1200, 236)
 	enemy_row.add_theme_constant_override("separation", 20)
 	enemy_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(enemy_row)
 
 	var player_row := HBoxContainer.new()
-	player_row.position = Vector2(40, 286)
-	player_row.size = Vector2(1200, 186)
+	player_row.position = Vector2(40, 334)
+	player_row.size = Vector2(1200, 236)
 	player_row.add_theme_constant_override("separation", 20)
 	player_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(player_row)
@@ -193,7 +194,7 @@ func _build_layout() -> void:
 
 	# 5. Dòng hướng dẫn
 	_hint_label = Label.new()
-	_hint_label.position = Vector2(60, 476)
+	_hint_label.position = Vector2(60, 578)
 	_hint_label.size = Vector2(1160, 22)
 	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hint_label.add_theme_font_size_override("font_size", 13)
@@ -203,28 +204,28 @@ func _build_layout() -> void:
 	_hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_hint_label)
 
-	# 6. Khay bài trên tay
+	# 6. Khay bài trên tay (thu nhỏ chiều cao gấp đôi để dành không gian cho sân đấu)
 	var hand_bg := Panel.new()
-	hand_bg.position = Vector2(40, 502)
-	hand_bg.size = Vector2(1200, 210)
+	hand_bg.position = Vector2(40, 604)
+	hand_bg.size = Vector2(1200, 108)
 	var hand_style := StyleBoxFlat.new()
 	hand_style.bg_color = Color(0.08, 0.10, 0.16, 0.85)
 	hand_style.border_width_top = 3
 	hand_style.border_color = Color(0.28, 0.36, 0.56)
-	hand_style.corner_radius_top_left = 16
-	hand_style.corner_radius_top_right = 16
+	hand_style.corner_radius_top_left = 14
+	hand_style.corner_radius_top_right = 14
 	hand_bg.add_theme_stylebox_override("panel", hand_style)
 	hand_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(hand_bg)
 
 	var hand_center := CenterContainer.new()
-	hand_center.position = Vector2(40, 508)
-	hand_center.size = Vector2(1200, 202)
+	hand_center.position = Vector2(40, 608)
+	hand_center.size = Vector2(1200, 100)
 	hand_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(hand_center)
 
 	_hand_container = HBoxContainer.new()
-	_hand_container.add_theme_constant_override("separation", 12)
+	_hand_container.add_theme_constant_override("separation", 10)
 	_hand_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hand_center.add_child(_hand_container)
 
@@ -333,7 +334,13 @@ func _start_stage(stage_index: int) -> void:
 	_engine.match_started.connect(func(_s): _sync_board_slots())
 	_engine.board_updated.connect(_on_board_updated)
 	_engine.turn_changed.connect(_on_turn_changed)
-	_engine.step_changed.connect(func(_step): _refresh_hud(); _rebuild_hand(); _refresh_highlights())
+	_engine.step_changed.connect(func(_step):
+		if not _is_animating and not _ai_running:
+			_sync_board_slots()
+		_refresh_hud()
+		_rebuild_hand()
+		_refresh_highlights()
+	)
 	_engine.hand_updated.connect(_on_hand_updated)
 	_engine.creature_summoned.connect(_on_creature_summoned)
 	_engine.creature_recalled.connect(_on_creature_recalled)
@@ -384,13 +391,14 @@ func _sync_board_slots() -> void:
 			if not p_node.card_dropped_on_creature.is_connected(_on_card_dropped_on_creature):
 				p_node.card_dropped_on_creature.connect(_on_card_dropped_on_creature)
 			_creature_nodes[p_inst.id] = p_node
+			var interactive := _engine.turn_manager.is_player_active() and not _ai_running
 			var skill_chk := _engine.can_activate_skill(GameState.TEAM_PLAYER, p_inst.id)
 			var atk_chk := _engine.can_attack_with_creature(GameState.TEAM_PLAYER, p_inst.id)
 			p_slot.update_action_buttons(
-				_engine.can_recall_creature(GameState.TEAM_PLAYER, i),
-				bool(skill_chk["ok"]),
+				interactive and _engine.can_recall_creature(GameState.TEAM_PLAYER, i),
+				interactive and bool(skill_chk["ok"]),
 				str(skill_chk["reason"]),
-				bool(atk_chk["ok"])
+				interactive and bool(atk_chk["ok"])
 			)
 		else:
 			p_slot.clear_creature()
@@ -441,9 +449,15 @@ func _on_spell_cast(team: String, card: CardDef, _target_ids: PackedStringArray)
 	_enqueue_anim({"type": "banner", "text": "%s dùng phép: %s!" % [who, card.display_name]})
 
 
-func _on_skill_activated(team: String, _creature_id: String, skill_name: String) -> void:
+func _on_skill_activated(team: String, creature_id: String, skill_name: String) -> void:
 	var who := "Bạn" if team == GameState.TEAM_PLAYER else "Đối thủ"
-	_enqueue_anim({"type": "banner", "text": "%s kích hoạt kĩ năng đặc biệt: %s!" % [who, skill_name]})
+	_enqueue_anim({
+		"type": "skill_cast",
+		"team": team,
+		"creature_id": creature_id,
+		"skill_name": skill_name,
+		"banner": "%s kích hoạt kĩ năng đặc biệt: %s!" % [who, skill_name],
+	})
 
 
 func _on_attack_executed(attacker_id: String, target_id: String, target_land: int, hit_hero: bool) -> void:
@@ -531,6 +545,16 @@ func _process_anim_queue() -> void:
 			"banner":
 				_banner_label.text = str(ev["text"])
 				await get_tree().create_timer(0.14).timeout
+			"skill_cast":
+				_banner_label.text = str(ev.get("banner", ""))
+				var sc_id := str(ev.get("creature_id", ""))
+				var s_name := str(ev.get("skill_name", "Kĩ năng"))
+				if _creature_nodes.has(sc_id) and is_instance_valid(_creature_nodes[sc_id]):
+					var sc_node: CreatureNode = _creature_nodes[sc_id]
+					if sc_node.is_inside_tree():
+						await sc_node.play_skill_cast_anim(s_name, _fx_layer)
+				else:
+					await get_tree().create_timer(0.14).timeout
 			"attack":
 				var atk_id := str(ev["attacker_id"])
 				var target_id := str(ev["target_id"])
@@ -634,8 +658,8 @@ func _on_card_press_started(hand_index: int, card_global_rect: Rect2) -> void:
 	_drag_start_mouse = get_global_mouse_position()
 	_drag_origin_pos = card_global_rect.get_center()
 	_drag_last_x = _drag_start_mouse.x
-	if hand_index < _hand_container.get_child_count():
-		_drag_source_card = _hand_container.get_child(hand_index) as CardUI
+	if hand_index < _hand_card_uis.size():
+		_drag_source_card = _hand_card_uis[hand_index]
 
 
 func _process(delta: float) -> void:
@@ -731,7 +755,7 @@ func _finish_floating_card_drag(hand_idx: int, mouse_pos: Vector2) -> void:
 				_on_creature_card_dropped_on_land(hand_idx, i)
 				return
 	elif card_def.is_spell_card():
-		if not card_def.requires_target() and mouse_pos.y < 485.0:
+		if not card_def.requires_target() and mouse_pos.y < 596.0:
 			await _animate_card_drop_to(Vector2(640, 280))
 			if _engine.cast_spell(GameState.TEAM_PLAYER, hand_idx, ""):
 				_selected_hand_index = -1
@@ -961,11 +985,16 @@ func _run_ai_turn_async() -> void:
 func _rebuild_hand() -> void:
 	for child in _hand_container.get_children():
 		child.queue_free()
+	_hand_card_uis.clear()
 	if _engine == null or _engine.state == null:
 		return
 
 	var hand := _engine.state.player_deck.hand
 	var active := _engine.turn_manager.is_player_active() and not _is_animating and not _ai_running
+
+	const HAND_SCALE := 0.50
+	var slot_w := CardUI.CARD_W * HAND_SCALE + 4.0
+	var slot_h := CardUI.CARD_H * HAND_SCALE
 
 	for i in range(hand.size()):
 		var card: CardDef = hand[i]
@@ -975,11 +1004,21 @@ func _rebuild_hand() -> void:
 				playable = _engine.turn_manager.can_summon()
 			elif card.is_spell_card():
 				playable = _engine.turn_manager.can_cast_spell()
+
+		var slot := Control.new()
+		slot.custom_minimum_size = Vector2(slot_w, slot_h)
+		slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_hand_container.add_child(slot)
+
 		var card_ui := CardUI.new()
-		_hand_container.add_child(card_ui)
 		card_ui.setup(i, card, playable, i == _selected_hand_index, _catalog)
+		card_ui.position = Vector2(slot_w * 0.5 - CardUI.CARD_W * 0.5, slot_h - CardUI.CARD_H)
+		card_ui.set_display_scale(HAND_SCALE, true, false, 1.55)
+		card_ui.pivot_offset = Vector2(CardUI.CARD_W * 0.5, CardUI.CARD_H)
 		card_ui.card_clicked.connect(_on_card_clicked)
 		card_ui.card_press_started.connect(_on_card_press_started)
+		slot.add_child(card_ui)
+		_hand_card_uis.append(card_ui)
 
 
 func _refresh_hud() -> void:
@@ -1110,9 +1149,9 @@ class _BattlefieldBackdrop extends Control:
 	func _draw() -> void:
 		var w := size.x
 		var h := size.y
-		draw_rect(Rect2(0, 0, w, h * 0.48), Color(0.16, 0.28, 0.50))
-		draw_rect(Rect2(0, h * 0.40, w, h * 0.60), Color(0.20, 0.44, 0.28))
-		draw_line(Vector2(36, 281), Vector2(w - 36, 281), Color(0.95, 0.85, 0.45, 0.45), 3.0)
+		draw_rect(Rect2(0, 0, w, h * 0.46), Color(0.16, 0.28, 0.50))
+		draw_rect(Rect2(0, h * 0.455, w, h * 0.545), Color(0.20, 0.44, 0.28))
+		draw_line(Vector2(36, 328), Vector2(w - 36, 328), Color(0.95, 0.85, 0.45, 0.45), 3.0)
 
 
 class _ArenaDropZone extends Control:
