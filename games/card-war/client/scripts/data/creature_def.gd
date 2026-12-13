@@ -12,6 +12,7 @@ extends Resource
 @export var base_def: int = 2
 @export var rarity: String = "THƯỜNG"
 @export var sprite_key: String = ""
+@export var artwork_path: String = ""
 
 ## Nội tại (kĩ năng thụ động)
 @export var passive_code: String = ""
@@ -35,6 +36,7 @@ static func from_dict(d: Dictionary) -> CreatureDef:
 	res.base_def = int(d.get("baseDef", d.get("base_def", 2)))
 	res.rarity = str(d.get("rarity", "THƯỜNG"))
 	res.sprite_key = str(d.get("spriteKey", d.get("sprite_key", res.code)))
+	res.artwork_path = str(d.get("artworkPath", d.get("artwork_path", "")))
 	res.passive_code = str(d.get("passiveCode", d.get("passive_code", "")))
 	res.passive_name = str(d.get("passiveName", d.get("passive_name", "")))
 	res.passive_description = str(d.get("passiveDescription", d.get("passive_description", "")))

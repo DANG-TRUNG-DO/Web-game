@@ -83,7 +83,7 @@ class CardWarIntegrationTest {
         Map<String, Object> body = resp.getBody();
         assertThat(body).isNotNull();
         assertThat((List<?>) body.get("creatures")).hasSize(5);
-        assertThat((List<?>) body.get("cards")).hasSize(15);
+        assertThat((List<?>) body.get("cards")).hasSize(20);
         assertThat((List<?>) body.get("stages")).hasSize(3);
     }
 
@@ -189,6 +189,20 @@ class CardWarIntegrationTest {
         pool.shutdown();
 
         assertThat(statuses).containsExactlyInAnyOrder(HttpStatus.OK, HttpStatus.CONFLICT);
+
+        // Verify decks with > 15 cards (e.g., 18 cards) are accepted
+        Map<String, Object> refreshed = getPlayerState(jwt);
+        long latestVersion = ((Number) ((List<Map<String, Object>>) refreshed.get("decks")).get(0).get("version")).longValue();
+        List<String> largerDeckCards = new ArrayList<>(validCards);
+        largerDeckCards.addAll(List.of("mon_corn_knight", "mon_flame_imp", "mon_plains_pup"));
+        ResponseEntity<Map<String, Object>> largerResp = putDeck(jwt, deckId, Map.of(
+                "name", "Expanded 18-Card Deck",
+                "creatureCodes", validCreatures,
+                "cardCodes", largerDeckCards,
+                "version", latestVersion
+        ));
+        assertThat(largerResp.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat((List<?>) largerResp.getBody().get("cardCodes")).hasSize(18);
     }
 
     @Test

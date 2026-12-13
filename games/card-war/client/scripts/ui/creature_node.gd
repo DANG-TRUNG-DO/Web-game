@@ -10,8 +10,11 @@ var creature: CreatureInstance
 var is_highlighted: bool = false
 var highlight_color: Color = Color(1.0, 0.85, 0.25, 1.0)
 
+const BASE_ANCHOR_POS := Vector2(108, 66)
+const BASE_ANCHOR_SCALE := Vector2(0.76, 0.76)
+
 var _sprite_anchor: Node2D
-var _sprite: CartoonCreatureSprite
+var _sprite: CreatureModelHost
 var _highlight_panel: Panel
 var _name_label: Label
 var _hp_bar: ProgressBar
@@ -19,6 +22,8 @@ var _hp_label: Label
 var _stats_label: Label
 var _status_label: Label
 var _is_built: bool = false
+var _is_dying: bool = false
+var _active_tween: Tween = null
 
 
 func _ready() -> void:
@@ -31,9 +36,17 @@ func _ready() -> void:
 
 func setup(p_creature: CreatureInstance) -> void:
 	creature = p_creature
+	_is_dying = false
 	if not _is_built:
 		_build_ui()
-	_sprite.setup(creature.def.sprite_key, creature.def.faction, 1.0 if creature.team == GameState.TEAM_PLAYER else -1.0)
+	_reset_anchor_transform()
+	modulate = Color.WHITE
+	_sprite.setup(
+		creature.def.sprite_key,
+		creature.def.faction,
+		1.0 if creature.team == GameState.TEAM_PLAYER else -1.0,
+		creature.def.artwork_path
+	)
 	refresh_from_instance()
 
 
@@ -49,11 +62,11 @@ func _build_ui() -> void:
 	add_child(_highlight_panel)
 
 	_sprite_anchor = Node2D.new()
-	_sprite_anchor.position = Vector2(108, 66)
-	_sprite_anchor.scale = Vector2(0.76, 0.76)
+	_sprite_anchor.position = BASE_ANCHOR_POS
+	_sprite_anchor.scale = BASE_ANCHOR_SCALE
 	add_child(_sprite_anchor)
 
-	_sprite = CartoonCreatureSprite.new()
+	_sprite = CreatureModelHost.new()
 	_sprite_anchor.add_child(_sprite)
 
 	_name_label = Label.new()
@@ -166,10 +179,7 @@ func refresh_from_instance() -> void:
 		creature.def.skill_name, creature.def.skill_description
 	]
 
-	if not creature.is_alive():
-		_sprite.set_anim_state("Death")
-		modulate = Color(0.55, 0.55, 0.62, 0.65)
-	else:
+	if not _is_dying:
 		modulate = Color.WHITE
 
 
@@ -197,49 +207,111 @@ func get_fx_center() -> Vector2:
 	return _sprite_anchor.global_position
 
 
+func _kill_active_tween() -> void:
+	if _active_tween != null and _active_tween.is_valid():
+		_active_tween.kill()
+	_active_tween = null
+
+
+func _reset_anchor_transform() -> void:
+	_kill_active_tween()
+	if _sprite_anchor != null:
+		_sprite_anchor.position = BASE_ANCHOR_POS
+		_sprite_anchor.scale = BASE_ANCHOR_SCALE
+		_sprite_anchor.rotation = 0.0
+		_sprite_anchor.modulate = Color.WHITE
+
+
 func play_attack_anim(target_global_pos: Vector2) -> void:
 	if _sprite == null or not is_inside_tree():
 		return
+	_reset_anchor_transform()
 	_sprite.set_anim_state("Attack")
-	var start_pos := _sprite_anchor.position
-	var delta_vec := (target_global_pos - _sprite_anchor.global_position).normalized() * 48.0
-	var tw := create_tween()
-	tw.tween_property(_sprite_anchor, "position", start_pos + delta_vec, 0.13).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
-	tw.tween_property(_sprite_anchor, "position", start_pos, 0.16).set_ease(Tween.EASE_IN_OUT)
-	await tw.finished
-	if is_instance_valid(self) and creature != null and creature.is_alive():
-		_sprite.set_anim_state("Idle")
+
+	var dir := (target_global_pos - _sprite_anchor.global_position).normalized()
+	if dir.length_squared() < 0.01:
+		dir = Vector2(0.0, -1.0 if (creature != null and creature.team == GameState.TEAM_PLAYER) else 1.0)
+	var tilt_sign := 1.0 if (creature == null or creature.team == GameState.TEAM_PLAYER) else -1.0
+
+	var strike_tw := create_tween()
+	_active_tween = strike_tw
+	# 1) Lấy đà lùi nhẹ + nén người
+	strike_tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS - dir * 14.0, 0.08).set_ease(Tween.EASE_OUT)
+	strike_tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE * Vector2(0.90, 1.10), 0.08)
+	strike_tw.parallel().tween_property(_sprite_anchor, "rotation", -0.10 * tilt_sign, 0.08)
+	# 2) Lao mạnh tới điểm va chạm
+	strike_tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + dir * 66.0, 0.11).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+	strike_tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE * Vector2(1.16, 0.88), 0.11)
+	strike_tw.parallel().tween_property(_sprite_anchor, "rotation", 0.16 * tilt_sign, 0.11)
+	await strike_tw.finished
+
+	# 3) Hồi về vị trí cũ song song với lúc mục tiêu bật hiệu ứng trúng đòn
+	if is_instance_valid(self) and is_inside_tree():
+		var recover_tw := create_tween()
+		_active_tween = recover_tw
+		recover_tw.set_parallel(true)
+		recover_tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS, 0.17).set_ease(Tween.EASE_IN_OUT)
+		recover_tw.tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE, 0.17).set_ease(Tween.EASE_IN_OUT)
+		recover_tw.tween_property(_sprite_anchor, "rotation", 0.0, 0.17).set_ease(Tween.EASE_IN_OUT)
+		recover_tw.finished.connect(func():
+			if is_instance_valid(self) and creature != null and creature.is_alive() and not _is_dying:
+				_sprite.set_anim_state("Idle")
+		)
 
 
 func play_hit_anim(hp_dmg: int, shield_abs: int, source_type: String, fx_layer: Node) -> void:
 	if _sprite == null or not is_inside_tree():
 		return
+	_reset_anchor_transform()
 	_sprite.set_anim_state("Hit")
 	_sprite.trigger_hit_flash()
 
-	if shield_abs > 0 and hp_dmg == 0:
-		FloatingText.spawn(fx_layer, get_fx_center() + Vector2(0, -24), "CHẶN %d" % shield_abs, Color(0.45, 0.82, 1.0))
+	var blocked: bool = shield_abs > 0 and hp_dmg == 0
+	var fx_pos := get_fx_center()
+	CombatVfx.spawn_hit_impact(fx_layer, fx_pos, source_type, blocked)
+
+	if blocked:
+		FloatingText.spawn(fx_layer, fx_pos + Vector2(0, -28), "CHẶN %d" % shield_abs, Color(0.45, 0.88, 1.0))
 	elif hp_dmg > 0:
 		var prefix := ""
-		var col := Color(1.0, 0.34, 0.30)
+		var col := Color(1.0, 0.32, 0.28)
 		if source_type == "BURN":
 			prefix = "CHÁY "
 			col = Color(1.0, 0.56, 0.16)
 		elif source_type == "POISON":
 			prefix = "ĐỘC "
 			col = Color(0.68, 0.38, 1.0)
-		FloatingText.spawn(fx_layer, get_fx_center() + Vector2(0, -24), "%s-%d" % [prefix, hp_dmg], col)
+		FloatingText.spawn(fx_layer, fx_pos + Vector2(0, -28), "%s-%d" % [prefix, hp_dmg], col)
 
-	var base_x := _sprite_anchor.position.x
+	refresh_from_instance()
+
+	var knock_y := -15.0 if (creature != null and creature.team == GameState.TEAM_ENEMY) else 15.0
+	var knock_vec := Vector2(0.0, knock_y)
+	_sprite_anchor.modulate = Color(0.65, 1.75, 2.2, 1.0) if blocked else Color(2.15, 0.52, 0.48, 1.0)
+
 	var tw := create_tween()
-	tw.tween_property(_sprite_anchor, "position:x", base_x - 8.0, 0.04)
-	tw.tween_property(_sprite_anchor, "position:x", base_x + 8.0, 0.04)
-	tw.tween_property(_sprite_anchor, "position:x", base_x, 0.04)
+	_active_tween = tw
+	# Giật lùi + bẹp nhẹ + lắc ngang mạnh khi trúng đòn
+	tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + knock_vec + Vector2(-12.0, 0.0), 0.05).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE * Vector2(1.20, 0.80), 0.05)
+	tw.parallel().tween_property(_sprite_anchor, "rotation", -0.17, 0.05)
+
+	tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + knock_vec * 0.65 + Vector2(11.0, 0.0), 0.05)
+	tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE * Vector2(0.90, 1.10), 0.05)
+	tw.parallel().tween_property(_sprite_anchor, "rotation", 0.14, 0.05)
+
+	tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + knock_vec * 0.30 + Vector2(-7.0, 0.0), 0.05)
+	tw.parallel().tween_property(_sprite_anchor, "rotation", -0.08, 0.05)
+	tw.parallel().tween_property(_sprite_anchor, "modulate", Color.WHITE, 0.10)
+
+	tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS, 0.10).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE, 0.10).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(_sprite_anchor, "rotation", 0.0, 0.10).set_ease(Tween.EASE_OUT)
 	await tw.finished
+
 	if not is_instance_valid(self):
 		return
-	refresh_from_instance()
-	if creature != null and creature.is_alive():
+	if creature != null and creature.is_alive() and not _is_dying:
 		_sprite.set_anim_state("Idle")
 
 
@@ -268,11 +340,34 @@ func play_buff_anim(stat_name: String, amount: int, fx_layer: Node) -> void:
 
 
 func play_death_anim(fx_layer: Node) -> void:
-	if not is_inside_tree():
+	if not is_inside_tree() or _sprite == null:
 		return
+	_is_dying = true
+	_reset_anchor_transform()
 	_sprite.set_anim_state("Death")
-	FloatingText.spawn(fx_layer, get_fx_center() + Vector2(0, -18), "BẠI TRẬN!", Color(1.0, 0.25, 0.25))
-	await get_tree().create_timer(0.24).timeout
+
+	var fx_pos := get_fx_center()
+	CombatVfx.spawn_ko_explosion(fx_layer, fx_pos)
+	FloatingText.spawn(fx_layer, fx_pos + Vector2(0, -26), "BẠI TRẬN!", Color(1.0, 0.26, 0.22))
+
+	var fall_dir := -1.0 if (creature == null or creature.team == GameState.TEAM_PLAYER) else 1.0
+	_sprite_anchor.modulate = Color(2.2, 0.55, 0.42, 1.0)
+
+	var tw := create_tween()
+	_active_tween = tw
+	# Giai đoạn 1 (0.14s): Giật rung dữ dội & bật nảy lên khi trúng đòn kết liễu
+	tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + Vector2(-11.0, -10.0), 0.045)
+	tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE * Vector2(1.16, 0.86), 0.045)
+	tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + Vector2(11.0, -12.0), 0.045)
+	tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + Vector2(-6.0, -8.0), 0.045)
+
+	# Giai đoạn 2 (0.38s): Ngã nghiêng văng ra sau + thu nhỏ + tan biến mượt trong khói nổ
+	tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + Vector2(18.0 * fall_dir, 22.0), 0.38).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_BACK)
+	tw.parallel().tween_property(_sprite_anchor, "rotation", 0.82 * fall_dir, 0.38).set_ease(Tween.EASE_IN)
+	tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE * 0.20, 0.38).set_ease(Tween.EASE_IN)
+	tw.parallel().tween_property(_sprite_anchor, "modulate", Color(0.45, 0.42, 0.48, 1.0), 0.24)
+	tw.parallel().tween_property(self, "modulate:a", 0.0, 0.36).set_ease(Tween.EASE_IN)
+	await tw.finished
 
 
 func _gui_input(event: InputEvent) -> void:

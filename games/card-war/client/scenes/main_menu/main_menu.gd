@@ -14,7 +14,7 @@ var _deck_name_edit: LineEdit
 var _draft_creatures: Array[String] = []
 var _draft_cards: Array[String] = []
 var _deck_status_label: Label
-var _deck_creatures_box: HBoxContainer
+var _deck_creatures_box: HFlowContainer
 var _deck_cards_grid: VBoxContainer
 var _deck_count_label: Label
 
@@ -59,11 +59,17 @@ func _build_ui() -> void:
 	bg.color = Color(0.08, 0.11, 0.19, 1.0)
 	add_child(bg)
 
+	var margin := MarginContainer.new()
+	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 20)
+	margin.add_theme_constant_override("margin_right", 20)
+	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_bottom", 14)
+	add_child(margin)
+
 	var root := VBoxContainer.new()
-	root.position = Vector2(24, 16)
-	root.size = Vector2(1232, 688)
-	root.add_theme_constant_override("separation", 14)
-	add_child(root)
+	root.add_theme_constant_override("separation", 12)
+	margin.add_child(root)
 
 	# Thanh tiêu đề
 	var header_panel := PanelContainer.new()
@@ -91,14 +97,15 @@ func _build_ui() -> void:
 
 	var title := Label.new()
 	title.text = "ARCADIA: ĐẠI CHIẾN THẺ BÀI"
-	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_font_size_override("font_size", 20)
 	title.add_theme_color_override("font_color", Color(1.0, 0.86, 0.28))
 	h_row.add_child(title)
 
 	_profile_label = Label.new()
 	_profile_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_profile_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_profile_label.add_theme_font_size_override("font_size", 15)
+	_profile_label.clip_text = true
+	_profile_label.add_theme_font_size_override("font_size", 14)
 	_profile_label.add_theme_color_override("font_color", Color(0.94, 0.96, 1.0))
 	h_row.add_child(_profile_label)
 
@@ -252,17 +259,8 @@ func _build_deck_builder_tab() -> Control:
 	_deck_status_label.add_theme_color_override("font_color", Color(0.70, 0.88, 1.0))
 	page.add_child(_deck_status_label)
 
-	var c_title := Label.new()
-	c_title.text = "Quái vật đại diện (Chọn 3):"
-	c_title.add_theme_font_size_override("font_size", 15)
-	page.add_child(c_title)
-
-	_deck_creatures_box = HBoxContainer.new()
-	_deck_creatures_box.add_theme_constant_override("separation", 10)
-	page.add_child(_deck_creatures_box)
-
 	var card_title := Label.new()
-	card_title.text = "Lắp Bộ Bài 15 Lá (Quái Vật + Phép, tối đa 3 bản sao mỗi lá):"
+	card_title.text = "Lắp Bộ Bài (Tối thiểu 15 lá — Quái Vật + Phép, tối đa 3 bản sao mỗi lá):"
 	card_title.add_theme_font_size_override("font_size", 15)
 	page.add_child(card_title)
 
@@ -326,33 +324,17 @@ func _refresh_profile_bar() -> void:
 
 
 func _rebuild_deck_builder() -> void:
-	for ch in _deck_creatures_box.get_children():
-		ch.queue_free()
 	for ch in _deck_cards_grid.get_children():
 		ch.queue_free()
 
 	var deck := _session.get_active_deck()
-	_deck_count_label.text = "Quái đại diện: %d/3   |   Số lá: %d/15   |   Phiên bản: v%d" % [
-		_draft_creatures.size(), _draft_cards.size(), int(deck.get("version", 0))
+	_deck_count_label.text = "Số lá trong bộ bài: %d (Tối thiểu 15)   |   Phiên bản: v%d" % [
+		_draft_cards.size(), int(deck.get("version", 0))
 	]
-
-	for code in _session.catalog.creatures.keys():
-		var cdef: CreatureDef = _session.catalog.get_creature(code)
-		var owned := _session.owned_creatures.has(code)
-		var selected := _draft_creatures.has(code)
-		var btn := Button.new()
-		btn.text = "%s%s\nHP %d | ATK %d | %s" % [
-			("[ĐANG CHỌN] " if selected else ""),
-			cdef.display_name,
-			cdef.base_hp,
-			cdef.base_atk,
-			cdef.faction
-		]
-		btn.disabled = not owned
-		btn.custom_minimum_size = Vector2(220, 58)
-		var c_code := str(code)
-		btn.pressed.connect(func(): _toggle_draft_creature(c_code))
-		_deck_creatures_box.add_child(btn)
+	if _draft_cards.size() >= 15:
+		_deck_count_label.add_theme_color_override("font_color", Color(0.42, 0.96, 0.56))
+	else:
+		_deck_count_label.add_theme_color_override("font_color", Color(1.0, 0.68, 0.28))
 
 	for code in _session.catalog.cards.keys():
 		var card: CardDef = _session.catalog.get_card(code)
@@ -366,6 +348,7 @@ func _rebuild_deck_builder() -> void:
 		var type_vi := "QUÁI VẬT" if card.is_creature_card() else "PHÉP"
 		var lbl := Label.new()
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lbl.clip_text = true
 		lbl.text = "[%s] %s — %s   |   Sở hữu: %d" % [
 			type_vi, card.display_name, card.description, owned_qty
 		]
@@ -388,7 +371,7 @@ func _rebuild_deck_builder() -> void:
 		var plus_btn := Button.new()
 		plus_btn.text = "+"
 		plus_btn.custom_minimum_size = Vector2(36, 30)
-		plus_btn.disabled = in_deck >= mini(3, owned_qty) or _draft_cards.size() >= 15
+		plus_btn.disabled = in_deck >= mini(3, owned_qty) or _draft_cards.size() >= 60
 		plus_btn.pressed.connect(func(): _change_draft_card(cc, 1))
 		row.add_child(plus_btn)
 
@@ -402,7 +385,7 @@ func _toggle_draft_creature(code: String) -> void:
 
 
 func _change_draft_card(code: String, delta: int) -> void:
-	if delta > 0 and _draft_cards.size() < 15:
+	if delta > 0 and _draft_cards.size() < 60:
 		_draft_cards.append(code)
 	elif delta < 0:
 		var idx := _draft_cards.find(code)
@@ -419,10 +402,27 @@ func _count_in_draft(code: String) -> int:
 	return count
 
 
-func _on_save_deck_pressed() -> void:
-	if _draft_creatures.size() != 3 or _draft_cards.size() != 15:
-		_deck_status_label.text = "Bộ bài cần chọn đúng 3 quái vật đại diện và 15 lá bài!"
+func _ensure_valid_background_creatures() -> void:
+	if _draft_creatures.size() == 3:
 		return
+	_draft_creatures.clear()
+	for code in _session.owned_creatures:
+		if not _draft_creatures.has(code):
+			_draft_creatures.append(code)
+		if _draft_creatures.size() == 3:
+			break
+	for fallback in ["corn_knight", "flame_imp", "plains_pup"]:
+		if _draft_creatures.size() >= 3:
+			break
+		if not _draft_creatures.has(fallback):
+			_draft_creatures.append(fallback)
+
+
+func _on_save_deck_pressed() -> void:
+	if _draft_cards.size() < 15:
+		_deck_status_label.text = "Bộ bài cần có tối thiểu 15 lá bài (hiện có %d/15)!" % _draft_cards.size()
+		return
+	_ensure_valid_background_creatures()
 
 	var active := _session.get_active_deck()
 	var deck_id := str(active.get("id", ""))
@@ -431,13 +431,13 @@ func _on_save_deck_pressed() -> void:
 	if new_name.is_empty():
 		new_name = "Đội Hình Của Tôi"
 
-	if not _session.online_mode:
+	if not _session.online_mode or _session.has_custom_content(_draft_creatures, _draft_cards):
 		active["name"] = new_name
 		active["creatureCodes"] = _draft_creatures.duplicate()
 		active["cardCodes"] = _draft_cards.duplicate()
 		active["version"] = version + 1
-		_session.replace_deck(active)
-		_deck_status_label.text = "Đã lưu cục bộ (Chế độ Offline) — v%d" % (version + 1)
+		_session.save_local_custom_deck(active)
+		_deck_status_label.text = "Đã lưu bộ bài cục bộ (bao gồm thẻ tự tạo) — sẵn sàng chiến đấu!"
 		_rebuild_deck_builder()
 		return
 
@@ -469,6 +469,8 @@ func _rebuild_collection() -> void:
 		var c: CreatureDef = _session.catalog.get_creature(code)
 		var owned := _session.owned_creatures.has(code)
 		var lbl := Label.new()
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		lbl.text = "%s  %s [%s] — HP %d | ATK %d | DEF %d\n   • Nội tại (%s): %s\n   • Kĩ năng (%s): %s" % [
 			"[ĐÃ SỞ HỮU]" if owned else "[CHƯA MỞ]",
 			c.display_name, c.faction, c.base_hp, c.base_atk, c.base_def,

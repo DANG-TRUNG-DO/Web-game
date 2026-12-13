@@ -16,6 +16,7 @@ var _enemy_land_slots: Array[LandSlot] = []
 var _creature_nodes: Dictionary = {} # creature_id -> CreatureNode
 
 var _selected_hand_index: int = -1
+var _last_attack_land_index: int = 2
 var _anim_queue: Array[Dictionary] = []
 var _is_animating: bool = false
 var _ai_running: bool = false
@@ -67,10 +68,13 @@ func _build_layout() -> void:
 	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(backdrop)
 
-	# 1. Thanh HUD trên cùng
+	# 1. Thanh HUD trên cùng (co giãn vừa khít chiều ngang cửa sổ)
 	var hud_bar := PanelContainer.new()
-	hud_bar.position = Vector2(16, 8)
-	hud_bar.size = Vector2(1248, 50)
+	hud_bar.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	hud_bar.offset_left = 12
+	hud_bar.offset_top = 8
+	hud_bar.offset_right = -12
+	hud_bar.offset_bottom = 58
 	var hud_style := StyleBoxFlat.new()
 	hud_style.bg_color = Color(0.09, 0.11, 0.18, 0.92)
 	hud_style.border_width_left = 2
@@ -88,47 +92,49 @@ func _build_layout() -> void:
 	add_child(hud_bar)
 
 	var hud_row := HBoxContainer.new()
-	hud_row.add_theme_constant_override("separation", 12)
+	hud_row.add_theme_constant_override("separation", 8)
 	hud_bar.add_child(hud_row)
 
 	var menu_btn := Button.new()
 	menu_btn.text = "Menu"
-	menu_btn.custom_minimum_size = Vector2(68, 34)
+	menu_btn.custom_minimum_size = Vector2(58, 34)
 	menu_btn.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/main_menu/main_menu.tscn"))
 	hud_row.add_child(menu_btn)
 
 	_stage_selector = OptionButton.new()
-	_stage_selector.custom_minimum_size = Vector2(196, 32)
+	_stage_selector.custom_minimum_size = Vector2(165, 32)
+	_stage_selector.clip_text = true
 	for s in _catalog.stages:
 		_stage_selector.add_item("%s [%s]" % [s.display_name, s.difficulty])
 	_stage_selector.item_selected.connect(func(idx: int): _start_stage(idx))
 	hud_row.add_child(_stage_selector)
 
-	_player_hero_label = _make_hud_label("Chủ Tướng Ta: 100/100", Color(0.36, 0.92, 0.56), 14)
+	_player_hero_label = _make_hud_label("Ta: 100/100", Color(0.36, 0.92, 0.56), 13)
 	hud_row.add_child(_player_hero_label)
 
-	_enemy_hero_label = _make_hud_label("Chủ Tướng Địch: 100/100", Color(1.0, 0.45, 0.42), 14)
+	_enemy_hero_label = _make_hud_label("Địch: 100/100", Color(1.0, 0.45, 0.42), 13)
 	hud_row.add_child(_enemy_hero_label)
 
-	_turn_label = _make_hud_label("LƯỢT 1", Color(1.0, 0.88, 0.35), 15)
+	_turn_label = _make_hud_label("LƯỢT 1", Color(1.0, 0.88, 0.35), 14)
 	hud_row.add_child(_turn_label)
 
-	_step_label = _make_hud_label("Bước: 1. Đặt Quái Vật", Color(0.42, 0.86, 1.0), 14)
+	_step_label = _make_hud_label("Bước: 1. Đặt Quái Vật", Color(0.42, 0.86, 1.0), 13)
 	_step_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_step_label.clip_text = true
 	hud_row.add_child(_step_label)
 
-	_deck_label = _make_hud_label("Kho: 10 | Bỏ: 0", Color(0.84, 0.88, 0.96), 13)
+	_deck_label = _make_hud_label("Kho: 10 | Bỏ: 0", Color(0.84, 0.88, 0.96), 12)
 	hud_row.add_child(_deck_label)
 
 	_attack_all_btn = Button.new()
-	_attack_all_btn.text = "Đánh Tất Cả"
-	_attack_all_btn.custom_minimum_size = Vector2(106, 34)
+	_attack_all_btn.text = "Đánh Hết"
+	_attack_all_btn.custom_minimum_size = Vector2(90, 34)
 	_attack_all_btn.pressed.connect(_on_attack_all_pressed)
 	hud_row.add_child(_attack_all_btn)
 
 	_end_turn_btn = Button.new()
 	_end_turn_btn.text = "Kết Thúc Lượt"
-	_end_turn_btn.custom_minimum_size = Vector2(124, 34)
+	_end_turn_btn.custom_minimum_size = Vector2(118, 34)
 	_end_turn_btn.pressed.connect(_on_end_turn_pressed)
 	hud_row.add_child(_end_turn_btn)
 
@@ -441,6 +447,7 @@ func _on_skill_activated(team: String, _creature_id: String, skill_name: String)
 
 
 func _on_attack_executed(attacker_id: String, target_id: String, target_land: int, hit_hero: bool) -> void:
+	_last_attack_land_index = target_land
 	_enqueue_anim({
 		"type": "attack",
 		"attacker_id": attacker_id,
@@ -455,7 +462,7 @@ func _on_creature_damaged(creature_id: String, hp_dmg: int, shield_abs: int, sou
 
 
 func _on_hero_damaged(team: String, damage: int, _remaining: int) -> void:
-	_enqueue_anim({"type": "hero_hit", "team": team, "damage": damage})
+	_enqueue_anim({"type": "hero_hit", "team": team, "damage": damage, "land_index": _last_attack_land_index})
 
 
 func _on_creature_healed(creature_id: String, amount: int) -> void:
@@ -546,10 +553,15 @@ func _process_anim_queue() -> void:
 						)
 			"hero_hit":
 				var target_team := str(ev["team"])
+				var land_idx := clampi(int(ev.get("land_index", 2)), 0, GameState.LAND_COUNT - 1)
+				var slot_list := _enemy_land_slots if target_team == GameState.TEAM_ENEMY else _player_land_slots
 				var pos := Vector2(640, 120) if target_team == GameState.TEAM_ENEMY else Vector2(640, 440)
-				FloatingText.spawn(_fx_layer, pos, "TRỰC DIỆN -%d HP!" % int(ev["damage"]), Color(1.0, 0.25, 0.25))
+				if land_idx < slot_list.size() and is_instance_valid(slot_list[land_idx]):
+					pos = slot_list[land_idx].get_global_rect().get_center()
+				CombatVfx.spawn_hit_impact(_fx_layer, pos, "ATTACK", false)
+				FloatingText.spawn(_fx_layer, pos + Vector2(0, -22), "TRỰC DIỆN -%d HP!" % int(ev["damage"]), Color(1.0, 0.25, 0.25))
 				_refresh_hud()
-				await get_tree().create_timer(0.20).timeout
+				await get_tree().create_timer(0.24).timeout
 			"heal":
 				var cid := str(ev["creature_id"])
 				if _creature_nodes.has(cid) and is_instance_valid(_creature_nodes[cid]):
@@ -577,8 +589,10 @@ func _process_anim_queue() -> void:
 					await get_tree().create_timer(0.12).timeout
 			"death":
 				var cid := str(ev["creature_id"])
-				if _creature_nodes.has(cid) and is_instance_valid(_creature_nodes[cid]):
-					await (_creature_nodes[cid] as CreatureNode).play_death_anim(_fx_layer)
+				if _creature_nodes.has(cid):
+					var d_node: CreatureNode = _creature_nodes[cid]
+					if is_instance_valid(d_node) and d_node.is_inside_tree():
+						await d_node.play_death_anim(_fx_layer)
 			"match_end":
 				_show_result_overlay(str(ev["winner"]), ev["summary"])
 
@@ -972,8 +986,8 @@ func _refresh_hud() -> void:
 	if _engine == null or _engine.state == null:
 		return
 	var s := _engine.state
-	_player_hero_label.text = "Chủ Tướng Ta: %d/%d" % [s.player_hero_hp, s.player_hero_max_hp]
-	_enemy_hero_label.text = "Chủ Tướng Địch: %d/%d" % [s.enemy_hero_hp, s.enemy_hero_max_hp]
+	_player_hero_label.text = "Ta: %d/%d" % [s.player_hero_hp, s.player_hero_max_hp]
+	_enemy_hero_label.text = "Địch: %d/%d" % [s.enemy_hero_hp, s.enemy_hero_max_hp]
 	_turn_label.text = "LƯỢT %d" % s.turn_number
 	_step_label.text = "Bước: %s" % TurnManager.step_label(_engine.turn_manager.current_step)
 	_deck_label.text = "Kho: %d | Bỏ: %d" % [s.player_deck.draw_pile.size(), s.player_deck.discard_pile.size()]

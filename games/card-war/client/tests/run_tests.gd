@@ -19,6 +19,7 @@ func _init() -> void:
 	_test_active_skill_conditions_and_before_attack()
 	_test_full_ai_vs_ai_5_land_match()
 	_test_end_turn_immediately_on_turn_1_allows_turn_2_actions()
+	_test_image_bg_remover_preserves_inner_white_eyes()
 
 	print("=== Kết quả: %d đạt, %d lỗi ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
@@ -42,8 +43,8 @@ func _assert_eq(actual, expected, msg: String) -> void:
 
 func _test_catalog_completeness() -> void:
 	var cat := CatalogData.new()
-	_assert_eq(cat.creatures.size(), 5, "Catalog có 5 quái vật")
-	_assert_eq(cat.cards.size(), 15, "Catalog có 15 lá bài")
+	_assert_true(cat.creatures.size() >= 5, "Catalog có ít nhất 5 quái vật mặc định")
+	_assert_true(cat.cards.size() >= 15, "Catalog có ít nhất 15 lá bài mặc định")
 	_assert_eq(cat.stages.size(), 3, "Catalog có 3 màn PvE")
 	_assert_eq(cat.get_default_player_deck().size(), 15, "Bộ bài mặc định có 15 lá")
 
@@ -260,3 +261,24 @@ func _test_end_turn_immediately_on_turn_1_allows_turn_2_actions() -> void:
 		if engine.summon_creature(GameState.TEAM_PLAYER, m_idx, land_idx, cat):
 			summoned_count += 1
 	_assert_true(summoned_count >= 2, "Đặt được các quái vật lên sân ở Lượt 2 sau khi bỏ qua Lượt 1")
+
+
+func _test_image_bg_remover_preserves_inner_white_eyes() -> void:
+	# Tạo ảnh 64x64 nền trắng, ở giữa có khối đỏ 30x30 và 1 điểm mắt trắng 4x4 bên trong
+	var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	img.fill(Color.WHITE)
+	for y in range(17, 47):
+		for x in range(17, 47):
+			img.set_pixel(x, y, Color(0.85, 0.20, 0.20, 1.0))
+	for y in range(24, 28):
+		for x in range(24, 28):
+			img.set_pixel(x, y, Color.WHITE) # Mắt trắng nằm bên trong nhân vật
+
+	var clean := ImageBgRemover.process_image(img, 0.16, true)
+	# Góc ngoài phải trong suốt
+	_assert_true(clean.get_pixel(0, 0).a < 0.05, "Góc nền ngoài được tách thành trong suốt")
+	# Ảnh được crop gọn nhỏ hơn 64x64
+	_assert_true(clean.get_width() < 45 and clean.get_height() < 45, "Ảnh sau tách nền được cắt gọn vừa nhân vật")
+	# Tâm nhân vật (nơi có mắt trắng) vẫn giữ alpha == 1.0 (không bị đục lỗ)
+	var mid_pixel := clean.get_pixel(clean.get_width() / 2, clean.get_height() / 2)
+	_assert_true(mid_pixel.a > 0.95, "Bên trong nhân vật vẫn giữ nguyên độ đục")

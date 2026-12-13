@@ -19,17 +19,16 @@ public class PlayerProvisioningService {
     );
 
     public static final List<String> STARTER_DECK_CARDS = List.of(
-            "atk_claw_swipe", "atk_claw_swipe",
-            "atk_corn_smash", "atk_corn_smash",
-            "atk_pierce_fang",
-            "atk_flame_rush",
-            "atk_vampiric_bite",
+            "mon_corn_knight", "mon_corn_knight",
+            "mon_flame_imp", "mon_flame_imp",
+            "mon_plains_pup", "mon_plains_pup",
+            "mon_swamp_toad",
+            "mon_flame_drake",
             "spl_fireball", "spl_fireball",
             "spl_meteor_rain",
             "spl_zap_bolt",
             "buf_honey_heal", "buf_honey_heal",
-            "buf_bark_shield",
-            "buf_battle_cry"
+            "buf_bark_shield"
     );
 
     private static final Map<String, Integer> STARTER_CARD_QUANTITIES = buildStarterCards();
@@ -89,6 +88,11 @@ public class PlayerProvisioningService {
 
     private static Map<String, Integer> buildStarterCards() {
         Map<String, Integer> map = new LinkedHashMap<>();
+        map.put("mon_corn_knight", 3);
+        map.put("mon_flame_imp", 3);
+        map.put("mon_swamp_toad", 3);
+        map.put("mon_plains_pup", 3);
+        map.put("mon_flame_drake", 3);
         map.put("atk_claw_swipe", 3);
         map.put("atk_corn_smash", 3);
         map.put("atk_pierce_fang", 2);

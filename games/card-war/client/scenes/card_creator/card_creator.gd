@@ -1,26 +1,43 @@
 extends Control
 
-## Công cụ Tạo Thẻ Bài Mới (Card Creator) — Tiếng Việt 100%.
-## Cho phép nhập tên, loại thẻ, ảnh minh họa, thông số Quái vật / Phép,
-## xem trước UI trực tiếp (Live Preview), lưu vào game, hoặc xuất ảnh PNG / JSON.
+## Công cụ Tạo & Sửa Thẻ Bài (Card Creator) — Tiếng Việt 100%.
+## - Mã thẻ tự động sinh (không cần nhập tay).
+## - Tách riêng: Ảnh Model (tự động tách nền để đưa lên sân) & Ảnh trên Card (dùng theo Model hoặc tự import riêng).
+## - Hỗ trợ Sửa thẻ đã lưu, Preview Model (Idle/Attack/Hit), xuất PNG & JSON.
 
 const CUSTOM_ART_DIR := "user://custom_art"
 
 var _session: GameSession
+var _editing_code: String = "" # Rỗng = tạo mới; Có giá trị = đang sửa thẻ cũ
 
 # Form chung
-var _code_edit: LineEdit
 var _name_edit: LineEdit
 var _type_opt: OptionButton
 var _rarity_opt: OptionButton
-var _art_path_edit: LineEdit
 var _desc_edit: TextEdit
 var _status_lbl: Label
+var _save_btn: Button
+var _new_mode_btn: Button
 
-# Nhóm Quái vật
+# Ảnh Minh Họa Trên Mặt Thẻ (Card Artwork)
+var _card_use_model_art_chk: CheckBox
+var _card_art_path_edit: LineEdit
+var _card_pick_btn: Button
+var _card_clear_btn: Button
+
+# Nhóm Quái vật & Ảnh Tách Nền Tạo Model
 var _creature_box: VBoxContainer
 var _faction_opt: OptionButton
 var _sprite_opt: OptionButton
+var _sprite_choices: Array[Dictionary] = []
+var _model_art_row: HBoxContainer
+var _model_bg_row: HBoxContainer
+var _model_art_path_edit: LineEdit
+var _auto_bg_chk: CheckBox
+var _bg_tol_slider: HSlider
+var _bg_tol_lbl: Label
+var _raw_model_image: Image = null
+
 var _hp_spin: SpinBox
 var _atk_spin: SpinBox
 var _def_spin: SpinBox
@@ -48,8 +65,16 @@ var _pierce_chk: CheckBox
 # Xem trước & Danh sách thẻ đã tạo
 var _preview_holder: Control
 var _preview_card: CardUI
+var _preview_model_host: CreatureModelHost
+var _preview_mode: String = "CARD" # "CARD" | "MODEL"
+var _btn_pv_card: Button
+var _btn_pv_model: Button
+var _btn_test_atk: Button
+var _btn_test_hit: Button
 var _saved_list_box: VBoxContainer
+
 var _file_dialog: FileDialog
+var _file_dialog_target: String = "MODEL" # "MODEL" | "CARD"
 var _export_png_dialog: FileDialog
 
 const FACTIONS := ["NGÔ", "LỬA", "ĐẦM LẦY", "ĐỒNG BẰNG"]
@@ -108,11 +133,17 @@ func _build_ui() -> void:
 	bg.color = Color(0.08, 0.11, 0.19, 1.0)
 	add_child(bg)
 
+	var margin := MarginContainer.new()
+	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 18)
+	margin.add_theme_constant_override("margin_right", 18)
+	margin.add_theme_constant_override("margin_top", 12)
+	margin.add_theme_constant_override("margin_bottom", 12)
+	add_child(margin)
+
 	var root := VBoxContainer.new()
-	root.position = Vector2(20, 14)
-	root.size = Vector2(1240, 692)
-	root.add_theme_constant_override("separation", 12)
-	add_child(root)
+	root.add_theme_constant_override("separation", 10)
+	margin.add_child(root)
 
 	# Thanh tiêu đề
 	var top_bar := HBoxContainer.new()
@@ -121,26 +152,28 @@ func _build_ui() -> void:
 
 	var back_btn := Button.new()
 	back_btn.text = "← Quay Lại Menu"
-	back_btn.custom_minimum_size = Vector2(150, 38)
+	back_btn.custom_minimum_size = Vector2(146, 36)
 	back_btn.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/main_menu/main_menu.tscn"))
 	top_bar.add_child(back_btn)
 
 	var title := Label.new()
-	title.text = "CÔNG CỤ TẠO THẺ BÀI MỚI (CARD CREATOR)"
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.add_theme_font_size_override("font_size", 22)
+	title.text = "CÔNG CỤ TẠO & SỬA THẺ BÀI"
+	title.add_theme_font_size_override("font_size", 20)
 	title.add_theme_color_override("font_color", Color(1.0, 0.86, 0.28))
 	top_bar.add_child(title)
 
 	_status_lbl = Label.new()
-	_status_lbl.add_theme_font_size_override("font_size", 14)
+	_status_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_status_lbl.clip_text = true
+	_status_lbl.add_theme_font_size_override("font_size", 13)
 	_status_lbl.add_theme_color_override("font_color", Color(0.45, 0.92, 0.60))
 	top_bar.add_child(_status_lbl)
 
 	# Thân chính chia 2 cột
 	var body := HBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body.add_theme_constant_override("separation", 20)
+	body.add_theme_constant_override("separation", 18)
 	root.add_child(body)
 
 	# CỘT TRÁI: Form nhập liệu
@@ -151,10 +184,9 @@ func _build_ui() -> void:
 
 	var form := VBoxContainer.new()
 	form.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	form.add_theme_constant_override("separation", 10)
+	form.add_theme_constant_override("separation", 9)
 	form_scroll.add_child(form)
 
-	_code_edit = _add_line_row(form, "Mã thẻ (duy nhất):", "custom_card_01")
 	_name_edit = _add_line_row(form, "Tên thẻ hiển thị:", "Chiến Binh Bắp Vàng")
 
 	# Loại thẻ & Độ hiếm
@@ -169,7 +201,7 @@ func _build_ui() -> void:
 	_type_opt = OptionButton.new()
 	_type_opt.add_item("Quái Vật (CREATURE)")
 	_type_opt.add_item("Bài Phép (SPELL)")
-	_type_opt.custom_minimum_size = Vector2(210, 32)
+	_type_opt.custom_minimum_size = Vector2(200, 32)
 	_type_opt.item_selected.connect(_on_type_changed)
 	row_type.add_child(_type_opt)
 
@@ -182,31 +214,7 @@ func _build_ui() -> void:
 	_rarity_opt.item_selected.connect(func(_i): _refresh_preview())
 	row_type.add_child(_rarity_opt)
 
-	# Chọn ảnh minh họa
-	var row_art := HBoxContainer.new()
-	row_art.add_theme_constant_override("separation", 8)
-	form.add_child(row_art)
-	var lbl_art := Label.new()
-	lbl_art.text = "Ảnh minh họa:"
-	lbl_art.custom_minimum_size = Vector2(150, 0)
-	row_art.add_child(lbl_art)
-	_art_path_edit = LineEdit.new()
-	_art_path_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_art_path_edit.placeholder_text = "Chọn ảnh PNG / JPG / WebP từ máy..."
-	_art_path_edit.text_changed.connect(func(_t): _refresh_preview())
-	row_art.add_child(_art_path_edit)
-
-	var pick_art_btn := Button.new()
-	pick_art_btn.text = "Chọn Ảnh..."
-	pick_art_btn.pressed.connect(func(): _file_dialog.popup_centered_ratio(0.65))
-	row_art.add_child(pick_art_btn)
-
-	var clear_art_btn := Button.new()
-	clear_art_btn.text = "Xóa Ảnh"
-	clear_art_btn.pressed.connect(func(): _art_path_edit.text = ""; _refresh_preview())
-	row_art.add_child(clear_art_btn)
-
-	# Nhóm thông số Quái Vật
+	# Nhóm thông số Quái Vật (bao gồm phần tạo Model từ ảnh tách nền)
 	_creature_box = VBoxContainer.new()
 	_creature_box.add_theme_constant_override("separation", 8)
 	form.add_child(_creature_box)
@@ -218,6 +226,40 @@ func _build_ui() -> void:
 	form.add_child(_spell_box)
 	_build_spell_fields(_spell_box)
 
+	# Ảnh Minh Họa Trên Mặt Thẻ (tùy chọn lấy theo ảnh Model hoặc tự import riêng)
+	var row_card_art := HBoxContainer.new()
+	row_card_art.add_theme_constant_override("separation", 8)
+	form.add_child(row_card_art)
+	var lbl_cart := Label.new()
+	lbl_cart.text = "Ảnh trên Card:"
+	lbl_cart.custom_minimum_size = Vector2(150, 0)
+	row_card_art.add_child(lbl_cart)
+
+	_card_use_model_art_chk = CheckBox.new()
+	_card_use_model_art_chk.text = "Lấy theo ảnh Model"
+	_card_use_model_art_chk.button_pressed = true
+	_card_use_model_art_chk.toggled.connect(_on_card_use_model_toggled)
+	row_card_art.add_child(_card_use_model_art_chk)
+
+	_card_art_path_edit = LineEdit.new()
+	_card_art_path_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_card_art_path_edit.placeholder_text = "Ảnh riêng cho mặt thẻ (không tách nền)..."
+	_card_art_path_edit.text_changed.connect(func(_t): _refresh_preview())
+	row_card_art.add_child(_card_art_path_edit)
+
+	_card_pick_btn = Button.new()
+	_card_pick_btn.text = "Chọn Ảnh Card..."
+	_card_pick_btn.pressed.connect(func():
+		_file_dialog_target = "CARD"
+		_file_dialog.popup_centered_ratio(0.65)
+	)
+	row_card_art.add_child(_card_pick_btn)
+
+	_card_clear_btn = Button.new()
+	_card_clear_btn.text = "Xóa"
+	_card_clear_btn.pressed.connect(func(): _card_art_path_edit.text = ""; _refresh_preview())
+	row_card_art.add_child(_card_clear_btn)
+
 	# Mô tả thẻ
 	var row_desc := HBoxContainer.new()
 	row_desc.add_theme_constant_override("separation", 10)
@@ -227,33 +269,66 @@ func _build_ui() -> void:
 	lbl_d.custom_minimum_size = Vector2(150, 0)
 	row_desc.add_child(lbl_d)
 	_desc_edit = TextEdit.new()
-	_desc_edit.custom_minimum_size = Vector2(0, 64)
+	_desc_edit.custom_minimum_size = Vector2(0, 60)
 	_desc_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_desc_edit.text_changed.connect(_refresh_preview)
 	row_desc.add_child(_desc_edit)
 
 	var auto_desc_btn := Button.new()
 	auto_desc_btn.text = "Tự Gợi Ý\nMô Tả"
-	auto_desc_btn.custom_minimum_size = Vector2(90, 64)
+	auto_desc_btn.custom_minimum_size = Vector2(90, 60)
 	auto_desc_btn.pressed.connect(_auto_fill_description)
 	row_desc.add_child(auto_desc_btn)
 
-	# CỘT PHẢI: Live Preview + Nút Lưu / Xuất + Danh sách thẻ tự tạo
+	# CỘT PHẢI: Live Preview + Nút Lưu / Sửa / Xuất + Danh sách thẻ tự tạo
 	var right_col := VBoxContainer.new()
 	right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_col.size_flags_stretch_ratio = 1.0
-	right_col.add_theme_constant_override("separation", 12)
+	right_col.add_theme_constant_override("separation", 10)
 	body.add_child(right_col)
 
-	var pv_title := Label.new()
-	pv_title.text = "XEM TRƯỚC UI THẺ BÀI"
-	pv_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	pv_title.add_theme_font_size_override("font_size", 16)
-	pv_title.add_theme_color_override("font_color", Color(0.45, 0.86, 1.0))
-	right_col.add_child(pv_title)
+	var pv_bar := HBoxContainer.new()
+	pv_bar.add_theme_constant_override("separation", 6)
+	pv_bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	right_col.add_child(pv_bar)
+
+	_btn_pv_card = Button.new()
+	_btn_pv_card.text = "Xem Thẻ Bài"
+	_btn_pv_card.pressed.connect(func(): _set_preview_mode("CARD"))
+	pv_bar.add_child(_btn_pv_card)
+
+	_btn_pv_model = Button.new()
+	_btn_pv_model.text = "Preview Model"
+	_btn_pv_model.pressed.connect(func(): _set_preview_mode("MODEL"))
+	pv_bar.add_child(_btn_pv_model)
+
+	_btn_test_atk = Button.new()
+	_btn_test_atk.text = "Thử Đánh"
+	_btn_test_atk.visible = false
+	_btn_test_atk.pressed.connect(func():
+		if is_instance_valid(_preview_model_host):
+			_preview_model_host.set_anim_state("Attack")
+			await get_tree().create_timer(0.45).timeout
+			if is_instance_valid(_preview_model_host):
+				_preview_model_host.set_anim_state("Idle")
+	)
+	pv_bar.add_child(_btn_test_atk)
+
+	_btn_test_hit = Button.new()
+	_btn_test_hit.text = "Thử Trúng Đòn"
+	_btn_test_hit.visible = false
+	_btn_test_hit.pressed.connect(func():
+		if is_instance_valid(_preview_model_host):
+			_preview_model_host.set_anim_state("Hit")
+			_preview_model_host.trigger_hit_flash()
+			await get_tree().create_timer(0.32).timeout
+			if is_instance_valid(_preview_model_host):
+				_preview_model_host.set_anim_state("Idle")
+	)
+	pv_bar.add_child(_btn_test_hit)
 
 	var pv_panel := PanelContainer.new()
-	pv_panel.custom_minimum_size = Vector2(0, 326)
+	pv_panel.custom_minimum_size = Vector2(0, 316)
 	var pv_st := StyleBoxFlat.new()
 	pv_st.bg_color = Color(0.11, 0.14, 0.22, 1.0)
 	pv_st.border_width_left = 2
@@ -271,36 +346,43 @@ func _build_ui() -> void:
 	var pv_center := CenterContainer.new()
 	pv_panel.add_child(pv_center)
 	_preview_holder = Control.new()
-	_preview_holder.custom_minimum_size = Vector2(214, 304)
+	_preview_holder.custom_minimum_size = Vector2(214, 298)
 	pv_center.add_child(_preview_holder)
 
-	# Hàng nút Lưu / Xuất
+	# Hàng nút Lưu / Tạo Mới / Xuất
 	var btn_row := HBoxContainer.new()
-	btn_row.add_theme_constant_override("separation", 10)
+	btn_row.add_theme_constant_override("separation", 8)
 	right_col.add_child(btn_row)
 
-	var save_btn := Button.new()
-	save_btn.text = "Lưu Thẻ Vào Game"
-	save_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	save_btn.custom_minimum_size = Vector2(0, 42)
-	save_btn.pressed.connect(_on_save_card_pressed)
-	btn_row.add_child(save_btn)
+	_save_btn = Button.new()
+	_save_btn.text = "Lưu Thẻ Mới"
+	_save_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_save_btn.custom_minimum_size = Vector2(0, 40)
+	_save_btn.pressed.connect(_on_save_card_pressed)
+	btn_row.add_child(_save_btn)
+
+	_new_mode_btn = Button.new()
+	_new_mode_btn.text = "+ Tạo Mới"
+	_new_mode_btn.visible = false
+	_new_mode_btn.custom_minimum_size = Vector2(94, 40)
+	_new_mode_btn.pressed.connect(_reset_to_create_mode)
+	btn_row.add_child(_new_mode_btn)
 
 	var export_png_btn := Button.new()
-	export_png_btn.text = "Xuất Ảnh PNG"
-	export_png_btn.custom_minimum_size = Vector2(126, 42)
+	export_png_btn.text = "Xuất PNG"
+	export_png_btn.custom_minimum_size = Vector2(92, 40)
 	export_png_btn.pressed.connect(func(): _export_png_dialog.popup_centered_ratio(0.60))
 	btn_row.add_child(export_png_btn)
 
 	var copy_json_btn := Button.new()
-	copy_json_btn.text = "Chép JSON"
-	copy_json_btn.custom_minimum_size = Vector2(104, 42)
+	copy_json_btn.text = "JSON"
+	copy_json_btn.custom_minimum_size = Vector2(68, 40)
 	copy_json_btn.pressed.connect(_on_copy_json_pressed)
 	btn_row.add_child(copy_json_btn)
 
 	var saved_title := Label.new()
-	saved_title.text = "Thẻ Tự Tạo Đã Lưu:"
-	saved_title.add_theme_font_size_override("font_size", 15)
+	saved_title.text = "Thẻ Tự Tạo Đã Lưu (bấm Sửa hoặc Xóa):"
+	saved_title.add_theme_font_size_override("font_size", 14)
 	right_col.add_child(saved_title)
 
 	var saved_scroll := ScrollContainer.new()
@@ -334,7 +416,7 @@ func _build_creature_fields(parent: VBoxContainer) -> void:
 	r1.add_theme_constant_override("separation", 10)
 	parent.add_child(r1)
 	var l1 := Label.new()
-	l1.text = "Hệ & Hình dáng:"
+	l1.text = "Hệ & Nguồn Model:"
 	l1.custom_minimum_size = Vector2(150, 0)
 	r1.add_child(l1)
 
@@ -345,10 +427,85 @@ func _build_creature_fields(parent: VBoxContainer) -> void:
 	r1.add_child(_faction_opt)
 
 	_sprite_opt = OptionButton.new()
+	_sprite_choices.clear()
+	_sprite_choices.append({"code": "__from_image__", "label": "Tạo Model Từ Ảnh Tách Nền"})
+	_sprite_opt.add_item("Tạo Model Từ Ảnh Tách Nền")
+	for custom_model in CreatureModelHost.list_available_custom_models():
+		_sprite_choices.append({"code": custom_model, "label": "Model .tscn: " + custom_model})
+		_sprite_opt.add_item("Model .tscn: " + custom_model)
 	for s in SPRITE_KEYS:
+		_sprite_choices.append(s)
 		_sprite_opt.add_item(str(s["label"]))
-	_sprite_opt.item_selected.connect(func(_i): _refresh_preview())
+	_sprite_opt.item_selected.connect(_on_sprite_choice_changed)
 	r1.add_child(_sprite_opt)
+
+	# Ảnh để tách nền tạo Model
+	_model_art_row = HBoxContainer.new()
+	_model_art_row.add_theme_constant_override("separation", 8)
+	parent.add_child(_model_art_row)
+	var l_mart := Label.new()
+	l_mart.text = "Ảnh tạo Model:"
+	l_mart.custom_minimum_size = Vector2(150, 0)
+	_model_art_row.add_child(l_mart)
+
+	_model_art_path_edit = LineEdit.new()
+	_model_art_path_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_model_art_path_edit.placeholder_text = "Import ảnh nhân vật để tự động tách nền..."
+	_model_art_path_edit.editable = false
+	_model_art_row.add_child(_model_art_path_edit)
+
+	var pick_model_btn := Button.new()
+	pick_model_btn.text = "Chọn Ảnh Model..."
+	pick_model_btn.pressed.connect(func():
+		_file_dialog_target = "MODEL"
+		_file_dialog.popup_centered_ratio(0.65)
+	)
+	_model_art_row.add_child(pick_model_btn)
+
+	var clear_model_btn := Button.new()
+	clear_model_btn.text = "Xóa"
+	clear_model_btn.pressed.connect(func():
+		_raw_model_image = null
+		_model_art_path_edit.text = ""
+		_refresh_preview()
+	)
+	_model_art_row.add_child(clear_model_btn)
+
+	# Thanh chỉnh tách nền
+	_model_bg_row = HBoxContainer.new()
+	_model_bg_row.add_theme_constant_override("separation", 10)
+	parent.add_child(_model_bg_row)
+	var lbl_bg := Label.new()
+	lbl_bg.text = "Tách nền Model:"
+	lbl_bg.custom_minimum_size = Vector2(150, 0)
+	_model_bg_row.add_child(lbl_bg)
+
+	_auto_bg_chk = CheckBox.new()
+	_auto_bg_chk.text = "Tự tách nền"
+	_auto_bg_chk.button_pressed = true
+	_auto_bg_chk.toggled.connect(func(_b): _reprocess_raw_model_image())
+	_model_bg_row.add_child(_auto_bg_chk)
+
+	var tol_title := Label.new()
+	tol_title.text = "Độ nhạy:"
+	_model_bg_row.add_child(tol_title)
+
+	_bg_tol_slider = HSlider.new()
+	_bg_tol_slider.min_value = 0.05
+	_bg_tol_slider.max_value = 0.42
+	_bg_tol_slider.step = 0.01
+	_bg_tol_slider.value = 0.16
+	_bg_tol_slider.custom_minimum_size = Vector2(120, 24)
+	_bg_tol_slider.value_changed.connect(func(_v):
+		_bg_tol_lbl.text = "%d%%" % int(round(_bg_tol_slider.value * 100))
+		_reprocess_raw_model_image()
+	)
+	_model_bg_row.add_child(_bg_tol_slider)
+
+	_bg_tol_lbl = Label.new()
+	_bg_tol_lbl.text = "16%"
+	_bg_tol_lbl.custom_minimum_size = Vector2(40, 0)
+	_model_bg_row.add_child(_bg_tol_lbl)
 
 	var r2 := HBoxContainer.new()
 	r2.add_theme_constant_override("separation", 10)
@@ -361,7 +518,6 @@ func _build_creature_fields(parent: VBoxContainer) -> void:
 	_atk_spin = _add_spin(r2, 1, 40, 10)
 	_def_spin = _add_spin(r2, 0, 15, 2)
 
-	# Nội tại
 	var r3 := HBoxContainer.new()
 	r3.add_theme_constant_override("separation", 8)
 	parent.add_child(r3)
@@ -378,7 +534,6 @@ func _build_creature_fields(parent: VBoxContainer) -> void:
 	_passive_name_edit = _add_line_row(parent, "Tên Nội tại:", PASSIVES[0]["name"])
 	_passive_desc_edit = _add_line_row(parent, "Mô tả Nội tại:", PASSIVES[0]["desc"])
 
-	# Kĩ năng đặc biệt
 	var r4 := HBoxContainer.new()
 	r4.add_theme_constant_override("separation", 8)
 	parent.add_child(r4)
@@ -487,11 +642,36 @@ func _add_spin(parent: Control, min_v: int, max_v: int, val: int) -> SpinBox:
 
 
 func _on_type_changed(idx: int) -> void:
-	var is_creature := idx == 0
+	var is_creature := (idx == 0)
 	_creature_box.visible = is_creature
 	_spell_box.visible = not is_creature
-	_auto_fill_description()
+	_card_use_model_art_chk.visible = is_creature
+	_btn_pv_model.visible = is_creature
+	if not is_creature and _preview_mode == "MODEL":
+		_set_preview_mode("CARD")
+	_sync_card_art_controls()
+	if _editing_code.is_empty():
+		_auto_fill_description()
 	_refresh_preview()
+
+
+func _on_sprite_choice_changed(_idx: int) -> void:
+	var is_from_image := str(_sprite_choices[_sprite_opt.selected]["code"]) == "__from_image__"
+	_model_art_row.visible = is_from_image
+	_model_bg_row.visible = is_from_image
+	_refresh_preview()
+
+
+func _on_card_use_model_toggled(_pressed: bool) -> void:
+	_sync_card_art_controls()
+	_refresh_preview()
+
+
+func _sync_card_art_controls() -> void:
+	var use_model: bool = (_type_opt.selected == 0) and _card_use_model_art_chk.button_pressed
+	_card_art_path_edit.visible = not use_model
+	_card_pick_btn.visible = not use_model
+	_card_clear_btn.visible = not use_model
 
 
 func _on_passive_preset_selected(idx: int) -> void:
@@ -536,44 +716,95 @@ func _auto_fill_description() -> void:
 
 
 func _on_art_file_selected(src_path: String) -> void:
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(CUSTOM_ART_DIR))
-	var ext := src_path.get_extension().to_lower()
-	var safe_code := _code_edit.text.strip_edges().to_lower().replace(" ", "_")
-	if safe_code.is_empty():
-		safe_code = "art_%d" % Time.get_unix_time_from_system()
-	var dest_virtual := "%s/%s.%s" % [CUSTOM_ART_DIR, safe_code, ext]
-	var dest_abs := ProjectSettings.globalize_path(dest_virtual)
-	var bytes := FileAccess.get_file_as_bytes(src_path)
-	if not bytes.is_empty():
-		var f := FileAccess.open(dest_abs, FileAccess.WRITE)
-		if f != null:
-			f.store_buffer(bytes)
-			f.close()
-			_art_path_edit.text = dest_virtual
-			_status_lbl.text = "Đã nạp ảnh: %s" % src_path.get_file()
-			_refresh_preview()
+	if _file_dialog_target == "MODEL":
+		var raw := Image.load_from_file(src_path)
+		if raw == null or raw.is_empty():
+			_status_lbl.text = "Không đọc được file ảnh: %s" % src_path.get_file()
 			return
-	_art_path_edit.text = src_path
+		_raw_model_image = raw
+		_reprocess_raw_model_image(src_path.get_file())
+		if _type_opt.selected == 0 and _sprite_opt != null:
+			_sprite_opt.select(0)
+			_on_sprite_choice_changed(0)
+			_set_preview_mode("MODEL")
+	else:
+		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(CUSTOM_ART_DIR))
+		var ext := src_path.get_extension().to_lower()
+		var uid := "card_%d" % Time.get_ticks_msec()
+		var dest_virtual := "%s/%s.%s" % [CUSTOM_ART_DIR, uid, ext]
+		var bytes := FileAccess.get_file_as_bytes(src_path)
+		if not bytes.is_empty():
+			var f := FileAccess.open(ProjectSettings.globalize_path(dest_virtual), FileAccess.WRITE)
+			if f != null:
+				f.store_buffer(bytes)
+				f.close()
+				_card_art_path_edit.text = dest_virtual
+				_status_lbl.text = "Đã nạp ảnh mặt thẻ: %s" % src_path.get_file()
+				_refresh_preview()
+				return
+		_card_art_path_edit.text = src_path
+		_refresh_preview()
+
+
+func _reprocess_raw_model_image(orig_name: String = "") -> void:
+	if _raw_model_image == null or _raw_model_image.is_empty():
+		return
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(CUSTOM_ART_DIR))
+	var tag := _editing_code if not _editing_code.is_empty() else ("mdl_%d" % Time.get_ticks_msec())
+	var dest_virtual := "%s/%s_model.png" % [CUSTOM_ART_DIR, tag]
+	var dest_abs := ProjectSettings.globalize_path(dest_virtual)
+
+	var processed := ImageBgRemover.process_image(
+		_raw_model_image,
+		_bg_tol_slider.value if _bg_tol_slider != null else 0.16,
+		_auto_bg_chk.button_pressed if _auto_bg_chk != null else true
+	)
+	if processed.save_png(dest_abs) == OK:
+		_model_art_path_edit.text = dest_virtual
+		var label_part := orig_name if not orig_name.is_empty() else "model"
+		_status_lbl.text = "Đã tách nền %s (%dx%d)!" % [label_part, processed.get_width(), processed.get_height()]
 	_refresh_preview()
 
 
-func _build_entry_dict() -> Dictionary:
-	var code := _code_edit.text.strip_edges().to_lower().replace(" ", "_")
+func _set_preview_mode(mode: String) -> void:
+	_preview_mode = mode
+	if _btn_test_atk != null:
+		_btn_test_atk.visible = (mode == "MODEL")
+	if _btn_test_hit != null:
+		_btn_test_hit.visible = (mode == "MODEL")
+	_refresh_preview()
+
+
+func _generate_auto_code() -> String:
+	var prefix := "mon" if _type_opt.selected == 0 else "spl"
+	return "custom_%s_%d" % [prefix, Time.get_unix_time_from_system() * 100 + (Time.get_ticks_msec() % 100)]
+
+
+func _build_entry_dict(for_save: bool = false) -> Dictionary:
+	var code := _editing_code
 	if code.is_empty():
-		code = "custom_%d" % Time.get_unix_time_from_system()
+		code = _generate_auto_code() if for_save else "preview_card"
 	var display_name := _name_edit.text.strip_edges()
 	if display_name.is_empty():
 		display_name = "Thẻ Mới"
 	var rarity: String = str(RARITIES[_rarity_opt.selected])
-	var art_path := _art_path_edit.text.strip_edges()
 	var desc := _desc_edit.text.strip_edges()
+
+	var model_art_path := _model_art_path_edit.text.strip_edges()
+	var card_art_path := ""
+	if _type_opt.selected == 0 and _card_use_model_art_chk.button_pressed:
+		card_art_path = model_art_path
+	else:
+		card_art_path = _card_art_path_edit.text.strip_edges()
 
 	if _type_opt.selected == 0:
 		var creature_code := code + "_unit"
 		var passive_code := str(PASSIVES[_passive_opt.selected]["code"])
 		var skill_code := str(SKILLS[_skill_opt.selected]["code"])
 		var skill_cond := str(SKILL_CONDS[_skill_cond_opt.selected]["code"])
-		var sprite_key := str(SPRITE_KEYS[_sprite_opt.selected]["code"])
+		var sprite_key := str(_sprite_choices[_sprite_opt.selected]["code"])
+		var effective_model_art := model_art_path if sprite_key == "__from_image__" else ""
+		var effective_sprite_key := code if sprite_key == "__from_image__" else sprite_key
 		return {
 			"creature": {
 				"code": creature_code,
@@ -583,7 +814,8 @@ func _build_entry_dict() -> Dictionary:
 				"baseAtk": int(_atk_spin.value),
 				"baseDef": int(_def_spin.value),
 				"rarity": rarity,
-				"spriteKey": sprite_key,
+				"spriteKey": effective_sprite_key,
+				"artworkPath": effective_model_art,
 				"passiveCode": passive_code,
 				"passiveName": _passive_name_edit.text.strip_edges(),
 				"passiveDescription": _passive_desc_edit.text.strip_edges(),
@@ -600,7 +832,7 @@ func _build_entry_dict() -> Dictionary:
 				"power": int(_atk_spin.value),
 				"rarity": rarity,
 				"artworkKey": code,
-				"artworkPath": art_path,
+				"artworkPath": card_art_path,
 				"description": desc,
 				"effect": {"target": "EMPTY_LAND"},
 			},
@@ -634,7 +866,7 @@ func _build_entry_dict() -> Dictionary:
 				"power": int(_power_spin.value),
 				"rarity": rarity,
 				"artworkKey": code,
-				"artworkPath": art_path,
+				"artworkPath": card_art_path,
 				"description": desc,
 				"effect": eff,
 			},
@@ -646,21 +878,54 @@ func _refresh_preview() -> void:
 		return
 	for ch in _preview_holder.get_children():
 		ch.queue_free()
+	_preview_model_host = null
 
-	var entry := _build_entry_dict()
+	var entry := _build_entry_dict(false)
 	var temp_cat := CatalogData.new()
 	temp_cat.register_custom_entry(entry)
-	var card_def := CardDef.from_dict(entry["card"])
 
+	if _preview_mode == "MODEL" and entry.has("creature"):
+		var cr: Dictionary = entry["creature"]
+		var arena_bg := Panel.new()
+		arena_bg.position = Vector2(-6, 36)
+		arena_bg.size = Vector2(226, 200)
+		var st := StyleBoxFlat.new()
+		st.bg_color = Color(0.20, 0.44, 0.28, 1.0)
+		st.border_width_left = 3
+		st.border_width_top = 3
+		st.border_width_right = 3
+		st.border_width_bottom = 3
+		st.border_color = Color(0.36, 0.88, 0.50)
+		st.corner_radius_top_left = 12
+		st.corner_radius_top_right = 12
+		st.corner_radius_bottom_left = 12
+		st.corner_radius_bottom_right = 12
+		arena_bg.add_theme_stylebox_override("panel", st)
+		_preview_holder.add_child(arena_bg)
+
+		_preview_model_host = CreatureModelHost.new()
+		_preview_model_host.position = Vector2(113, 100)
+		_preview_model_host.scale = Vector2(1.25, 1.25)
+		arena_bg.add_child(_preview_model_host)
+		_preview_model_host.setup(
+			str(cr.get("spriteKey", "")),
+			str(cr.get("faction", "ĐỒNG BẰNG")),
+			1.0,
+			str(cr.get("artworkPath", ""))
+		)
+		return
+
+	var card_def := CardDef.from_dict(entry["card"])
 	_preview_card = CardUI.new()
 	_preview_holder.add_child(_preview_card)
 	_preview_card.setup(0, card_def, true, false, temp_cat)
 	_preview_card.pivot_offset = Vector2.ZERO
-	_preview_card.scale = Vector2(1.55, 1.55)
+	_preview_card.scale = Vector2(1.48, 1.48)
 
 
 func _on_save_card_pressed() -> void:
-	var entry := _build_entry_dict()
+	var is_update := not _editing_code.is_empty()
+	var entry := _build_entry_dict(true)
 	var card_code := str(entry["card"]["code"])
 	if _session.catalog.save_custom_entry(entry):
 		_session.owned_cards[card_code] = 3
@@ -668,14 +933,101 @@ func _on_save_card_pressed() -> void:
 			var c_code := str(entry["creature"]["code"])
 			if not _session.owned_creatures.has(c_code):
 				_session.owned_creatures.append(c_code)
-		_status_lbl.text = "Đã lưu thẻ [%s] vào Bộ Sưu Tập & Xây Bộ Bài!" % str(entry["card"]["name"])
+		_status_lbl.text = "%s thẻ [%s] thành công!" % ["Cập nhật" if is_update else "Đã tạo", str(entry["card"]["name"])]
+		_editing_code = card_code
+		_save_btn.text = "Cập Nhật Thẻ"
+		_new_mode_btn.visible = true
 		_refresh_saved_list()
 	else:
 		_status_lbl.text = "Lỗi: không thể lưu file custom_cards.json!"
 
 
+func _reset_to_create_mode() -> void:
+	_editing_code = ""
+	_raw_model_image = null
+	_model_art_path_edit.text = ""
+	_card_art_path_edit.text = ""
+	_card_use_model_art_chk.button_pressed = true
+	_name_edit.text = "Thẻ Mới"
+	_save_btn.text = "Lưu Thẻ Mới"
+	_new_mode_btn.visible = false
+	_status_lbl.text = "Đang ở chế độ Tạo Thẻ Mới (mã tự động sinh)."
+	_sync_card_art_controls()
+	_auto_fill_description()
+
+
+func _load_entry_for_edit(entry: Dictionary) -> void:
+	var c: Dictionary = entry.get("card", {})
+	_editing_code = str(c.get("code", ""))
+	_name_edit.text = str(c.get("name", ""))
+	_desc_edit.text = str(c.get("description", ""))
+	_raw_model_image = null
+
+	var rarity := str(c.get("rarity", "THƯỜNG"))
+	var r_idx := RARITIES.find(rarity)
+	_rarity_opt.select(r_idx if r_idx >= 0 else 0)
+
+	var is_creature := str(c.get("cardType", "SPELL")) == "CREATURE"
+	_type_opt.select(0 if is_creature else 1)
+	_on_type_changed(0 if is_creature else 1)
+
+	var card_art := str(c.get("artworkPath", ""))
+	if is_creature and entry.has("creature"):
+		var cr: Dictionary = entry["creature"]
+		var f_idx := FACTIONS.find(str(cr.get("faction", "NGÔ")))
+		_faction_opt.select(f_idx if f_idx >= 0 else 0)
+		_hp_spin.value = int(cr.get("baseHp", 40))
+		_atk_spin.value = int(cr.get("baseAtk", 10))
+		_def_spin.value = int(cr.get("baseDef", 2))
+
+		_passive_name_edit.text = str(cr.get("passiveName", ""))
+		_passive_desc_edit.text = str(cr.get("passiveDescription", ""))
+		_skill_name_edit.text = str(cr.get("skillName", ""))
+		_skill_desc_edit.text = str(cr.get("skillDescription", ""))
+
+		var model_art := str(cr.get("artworkPath", ""))
+		_model_art_path_edit.text = model_art
+		if not model_art.is_empty():
+			_sprite_opt.select(0)
+		else:
+			var sk := str(cr.get("spriteKey", ""))
+			for i in range(_sprite_choices.size()):
+				if str(_sprite_choices[i]["code"]) == sk:
+					_sprite_opt.select(i)
+					break
+		_on_sprite_choice_changed(_sprite_opt.selected)
+
+		var same_art := (not model_art.is_empty() and card_art == model_art)
+		_card_use_model_art_chk.button_pressed = same_art
+		_card_art_path_edit.text = "" if same_art else card_art
+	else:
+		var eff: Dictionary = c.get("effect", {})
+		_power_spin.value = int(c.get("power", 0))
+		_heal_spin.value = int(eff.get("heal", 0))
+		_shield_spin.value = int(eff.get("shield", 0))
+		_atk_buff_spin.value = int(eff.get("atk_buff", 0))
+		_draw_spin.value = int(eff.get("draw", 0))
+		_pierce_chk.button_pressed = bool(eff.get("armor_pierce", false))
+		var t_code := str(eff.get("target", "SINGLE_ENEMY"))
+		for i in range(SPELL_TARGETS.size()):
+			if str(SPELL_TARGETS[i]["code"]) == t_code:
+				_target_opt.select(i)
+				break
+		var st_code := str(eff.get("status", ""))
+		_status_type_opt.select(1 if st_code == "BURN" else (2 if st_code == "POISON" else 0))
+		_status_turns_spin.value = maxi(1, int(eff.get("status_turns", 2)))
+		_status_val_spin.value = maxi(1, int(eff.get("status_value", 4)))
+		_card_art_path_edit.text = card_art
+
+	_sync_card_art_controls()
+	_save_btn.text = "Cập Nhật Thẻ"
+	_new_mode_btn.visible = true
+	_status_lbl.text = "Đang sửa thẻ [%s]" % _name_edit.text
+	_refresh_preview()
+
+
 func _on_copy_json_pressed() -> void:
-	var json_str := JSON.stringify(_build_entry_dict(), "\t")
+	var json_str := JSON.stringify(_build_entry_dict(true), "\t")
 	DisplayServer.clipboard_set(json_str)
 	_status_lbl.text = "Đã sao chép JSON của thẻ vào Clipboard!"
 
@@ -688,7 +1040,7 @@ func _on_export_png_selected(dest_path: String) -> void:
 	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 	add_child(vp)
 
-	var entry := _build_entry_dict()
+	var entry := _build_entry_dict(false)
 	var temp_cat := CatalogData.new()
 	temp_cat.register_custom_entry(entry)
 	var card_def := CardDef.from_dict(entry["card"])
@@ -712,7 +1064,7 @@ func _refresh_saved_list() -> void:
 		ch.queue_free()
 	if _session.catalog.custom_entries.is_empty():
 		var lbl := Label.new()
-		lbl.text = "Chưa có thẻ tự tạo nào. Hãy nhập thông số và bấm 'Lưu Thẻ Vào Game'."
+		lbl.text = "Chưa có thẻ tự tạo nào."
 		lbl.add_theme_color_override("font_color", Color(0.68, 0.72, 0.80))
 		_saved_list_box.add_child(lbl)
 		return
@@ -721,24 +1073,32 @@ func _refresh_saved_list() -> void:
 		var c: Dictionary = entry.get("card", {})
 		var c_code := str(c.get("code", ""))
 		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 8)
+		row.add_theme_constant_override("separation", 6)
 		_saved_list_box.add_child(row)
 
 		var lbl := Label.new()
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		lbl.text = "[%s] %s (%s)" % [
+		lbl.clip_text = true
+		lbl.text = "[%s] %s" % [
 			"QUÁI" if str(c.get("cardType", "")) == "CREATURE" else "PHÉP",
-			str(c.get("name", c_code)),
-			c_code
+			str(c.get("name", c_code))
 		]
 		row.add_child(lbl)
+
+		var edit_btn := Button.new()
+		edit_btn.text = "Sửa"
+		var entry_copy: Dictionary = entry.duplicate(true)
+		edit_btn.pressed.connect(func(): _load_entry_for_edit(entry_copy))
+		row.add_child(edit_btn)
 
 		var del_btn := Button.new()
 		del_btn.text = "Xóa"
 		del_btn.pressed.connect(func():
 			_session.catalog.delete_custom_entry(c_code)
 			_session.owned_cards.erase(c_code)
+			if _editing_code == c_code:
+				_reset_to_create_mode()
 			_refresh_saved_list()
-			_status_lbl.text = "Đã xóa thẻ %s" % c_code
+			_status_lbl.text = "Đã xóa thẻ!"
 		)
 		row.add_child(del_btn)

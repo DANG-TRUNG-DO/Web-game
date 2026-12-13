@@ -5,6 +5,7 @@ extends RefCounted
 ## so Boot, MainMenu, and BattleScene stay cleanly coordinated without autoload coupling.
 
 const META_KEY := "arcadia_game_session"
+const LOCAL_CUSTOM_DECK_PATH := "user://custom_deck.json"
 
 var base_url: String = ApiClient.DEFAULT_BASE_URL
 var online_mode: bool = false
@@ -30,6 +31,7 @@ var selected_stage_index: int = 0
 func _init() -> void:
 	catalog = CatalogData.new()
 	_init_offline_defaults()
+	load_local_custom_deck()
 
 
 static func get_or_create() -> GameSession:
@@ -90,6 +92,7 @@ func apply_player_state(state_dict: Dictionary) -> void:
 	for d in state_dict.get("decks", []):
 		if d is Dictionary:
 			decks.append(d.duplicate(true))
+	load_local_custom_deck()
 
 
 func get_active_deck() -> Dictionary:
@@ -110,6 +113,41 @@ func replace_deck(updated_deck: Dictionary) -> void:
 	decks.append(updated_deck.duplicate(true))
 
 
+func save_local_custom_deck(deck_dict: Dictionary) -> void:
+	replace_deck(deck_dict)
+	var file := FileAccess.open(LOCAL_CUSTOM_DECK_PATH, FileAccess.WRITE)
+	if file != null:
+		file.store_string(JSON.stringify(deck_dict, "\t"))
+		file.close()
+
+
+func load_local_custom_deck() -> void:
+	if not FileAccess.file_exists(LOCAL_CUSTOM_DECK_PATH):
+		return
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(LOCAL_CUSTOM_DECK_PATH))
+	if not (parsed is Dictionary):
+		return
+	var card_codes: Array = parsed.get("cardCodes", [])
+	if card_codes.size() < 15:
+		return
+	# Giữ id deck thật của server nếu đã đăng nhập online để completeMatch vẫn hợp lệ
+	var server_deck_id := str(get_active_deck().get("id", ""))
+	if not server_deck_id.is_empty():
+		parsed["id"] = server_deck_id
+	replace_deck(parsed)
+
+
+func has_custom_content(creature_codes: Array, card_codes: Array) -> bool:
+	for entry in catalog.custom_entries:
+		var c_code := str(entry.get("card", {}).get("code", ""))
+		var cr_code := str(entry.get("creature", {}).get("code", ""))
+		if not c_code.is_empty() and card_codes.has(c_code):
+			return true
+		if not cr_code.is_empty() and creature_codes.has(cr_code):
+			return true
+	return false
+
+
 func get_active_creature_defs() -> Array[CreatureDef]:
 	var deck := get_active_deck()
 	var codes := PackedStringArray()
@@ -127,7 +165,7 @@ func get_active_deck_card_defs() -> Array[CardDef]:
 		if d.is_creature_card():
 			has_creature = true
 			break
-	if defs.size() >= 10 and has_creature:
+	if defs.size() >= 15 and has_creature:
 		return defs
 	return catalog.get_default_player_deck()
 

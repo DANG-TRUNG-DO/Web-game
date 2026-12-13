@@ -62,7 +62,29 @@ func _run() -> void:
 		printerr("[LỖI] Thả quái vật bị bật _is_animating gây chặn thao tác!")
 		ok = false
 
-	print("=== BattleScene End-Turn & Multi-Summon Test: %s (đặt %d quái ở Lượt 2, sau %.1fs) ===" % [
+	# 3. Kiểm thử thực tế hiệu ứng Tấn Công -> Trúng Đòn (CombatVfx) -> Bại Trận (KO Explosion)
+	var p_c: CreatureInstance = scene._engine.state.get_creature_at(GameState.TEAM_PLAYER, 0)
+	if p_c != null:
+		var e_c: CreatureInstance = scene._engine.state.get_creature_at(GameState.TEAM_ENEMY, 0)
+		if e_c == null:
+			var dummy_def: CreatureDef = scene._catalog.get_creature("flame_imp")
+			e_c = CreatureInstance.new("test_enemy_ko", GameState.TEAM_ENEMY, 0, dummy_def)
+			scene._engine.state.set_creature_at(GameState.TEAM_ENEMY, 0, e_c)
+			scene._sync_board_slots()
+		e_c.hp = 1
+		e_c.shield = 0
+		scene._engine.attack_opposite_land(GameState.TEAM_PLAYER, p_c.id)
+
+		var combat_wait := 0.0
+		while (scene._is_animating or scene._ai_running) and combat_wait < 6.0:
+			await create_timer(0.1).timeout
+			combat_wait += 0.1
+
+		if scene._enemy_land_slots[0].creature_node != null:
+			printerr("[LỖI] Quái vật đối thủ chưa được dọn sạch sau hiệu ứng Bại Trận!")
+			ok = false
+
+	print("=== BattleScene End-Turn, Multi-Summon & Combat VFX/KO Test: %s (đặt %d quái ở Lượt 2, sau %.1fs) ===" % [
 		"ĐẠT" if ok else "THẤT BẠI", placed, elapsed
 	])
 	quit(0 if ok else 1)
