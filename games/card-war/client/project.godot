@@ -1,0 +1,23 @@
+; Engine configuration file.
+; Generated for Arcadia Card War (Godot 4.3+ Single-Threaded Web Export)
+
+config_version=5
+
+[application]
+
+config/name="Arcadia Card War"
+config/description="2D Cartoon Turn-Based Card Battle & Creature Collection"
+run/main_scene="res://scenes/boot/boot.tscn"
+config/features=PackedStringArray("4.3", "GL Compatibility")
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"

@@ -1,0 +1,33 @@
+server:
+  port: ${CARDWAR_PORT:8081}
+
+spring:
+  application:
+    name: card-war-backend
+  datasource:
+    url: ${CARDWAR_DB_URL:jdbc:postgresql://localhost:5433/cardwar_db}
+    username: ${CARDWAR_DB_USER:cardwar}
+    password: ${CARDWAR_DB_PASSWORD:cardwar_dev}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+cardwar:
+  platform:
+    internal-api-url: ${PLATFORM_INTERNAL_API_URL:http://localhost:8098}
+    service-api-key: ${PLATFORM_SERVICE_API_KEY:cardwar-dev-service-key}
+  jwt:
+    issuer: card-war
+    audience: card-war
+    secret: ${CARDWAR_JWT_SECRET:dev-only-change-me-in-production-at-least-32-bytes-key}
+    ttl-seconds: 3600

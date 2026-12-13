@@ -1,0 +1,260 @@
+openapi: 3.0.3
+info:
+  title: Card War Game Backend API
+  version: 1.0.0
+  description: >
+    Game-specific REST API owned by Track B (games/card-war/backend).
+    Authenticated via Game-Scoped JWT (aud: card-war) obtained by exchanging
+    a single-use Platform Launch Ticket.
+
+servers:
+  - url: http://localhost:8081
+    description: Local Card War Backend
+
+security:
+  - gameBearerAuth: []
+
+paths:
+  /api/v1/sessions/exchange:
+    post:
+      summary: Exchange a Platform Launch Ticket for a Game-Scoped JWT
+      operationId: exchangeLaunchTicket
+      tags: [Session]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ticket, launchId]
+              properties:
+                ticket:
+                  type: string
+                launchId:
+                  type: string
+                  format: uuid
+      responses:
+        "200":
+          description: Game-Scoped JWT issued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionExchangeResponse"
+        "401":
+          description: Invalid or rejected launch ticket
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+
+  /api/v1/catalog:
+    get:
+      summary: Get all creature definitions, card definitions, and PvE stages
+      operationId: getCatalog
+      tags: [Catalog]
+      security: []
+      responses:
+        "200":
+          description: Game catalog definitions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  creatures:
+                    type: array
+                    items:
+                      type: object
+                  cards:
+                    type: array
+                    items:
+                      type: object
+                  stages:
+                    type: array
+                    items:
+                      type: object
+
+  /api/v1/player/state:
+    get:
+      summary: Get authenticated player's progression, collection, and decks
+      operationId: getPlayerState
+      tags: [Player]
+      responses:
+        "200":
+          description: Player state
+          content:
+            application/json:
+              schema:
+                type: object
+
+  /api/v1/player/decks/{deckId}:
+    put:
+      summary: Update a player's deck (enforces Optimistic Locking via version)
+      operationId: updateDeck
+      tags: [Deck]
+      parameters:
+        - name: deckId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateDeckRequest"
+      responses:
+        "200":
+          description: Deck updated
+        "400":
+          description: Deck rule validation failed
+        "409":
+          description: Optimistic locking version conflict
+
+  /api/v1/matches/complete:
+    post:
+      summary: Submit PvE match result (idempotent via Idempotency-Key header)
+      operationId: completeMatch
+      tags: [Match]
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompleteMatchRequest"
+      responses:
+        "200":
+          description: Match recorded and rewards calculated (or replayed idempotently)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompleteMatchResponse"
+
+  /api/v1/player/matches:
+    get:
+      summary: List player battle history (cursor pagination)
+      operationId: listPlayerMatches
+      tags: [Match]
+      parameters:
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: Battle history page
+
+components:
+  securitySchemes:
+    gameBearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    SessionExchangeResponse:
+      type: object
+      required: [accessToken, expiresIn, playerId, displayName]
+      properties:
+        accessToken:
+          type: string
+        expiresIn:
+          type: integer
+        playerId:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+        avatarUrl:
+          type: string
+          nullable: true
+
+    UpdateDeckRequest:
+      type: object
+      required: [name, creatureCodes, cardCodes, version]
+      properties:
+        name:
+          type: string
+        creatureCodes:
+          type: array
+          minItems: 3
+          maxItems: 3
+          items:
+            type: string
+        cardCodes:
+          type: array
+          minItems: 15
+          maxItems: 15
+          items:
+            type: string
+        version:
+          type: integer
+          format: int64
+
+    CompleteMatchRequest:
+      type: object
+      required: [stageCode, deckId, result, durationSeconds]
+      properties:
+        stageCode:
+          type: string
+        deckId:
+          type: string
+          format: uuid
+        result:
+          type: string
+          enum: [WIN, LOSS]
+        durationSeconds:
+          type: integer
+          minimum: 1
+
+    CompleteMatchResponse:
+      type: object
+      required: [matchId, result, score, expGained, goldGained, newLevel, totalExp, totalGold]
+      properties:
+        matchId:
+          type: string
+          format: uuid
+        result:
+          type: string
+          enum: [WIN, LOSS]
+        score:
+          type: integer
+        expGained:
+          type: integer
+        goldGained:
+          type: integer
+        newLevel:
+          type: integer
+        totalExp:
+          type: integer
+        totalGold:
+          type: integer
+
+    ProblemDetail:
+      type: object
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string

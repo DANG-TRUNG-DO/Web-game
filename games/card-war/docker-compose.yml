@@ -1,0 +1,52 @@
+services:
+  cardwar-postgres:
+    image: postgres:16-alpine
+    container_name: arcadia-cardwar-postgres
+    environment:
+      POSTGRES_DB: cardwar_db
+      POSTGRES_USER: cardwar
+      POSTGRES_PASSWORD: cardwar_dev
+    ports:
+      - "5433:5432"
+    volumes:
+      - cardwar_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cardwar -d cardwar_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  mock-platform-api:
+    image: node:22-alpine
+    container_name: arcadia-mock-platform-api
+    working_dir: /app
+    command: ["node", "server.mjs"]
+    environment:
+      PORT: 8098
+      SERVICE_API_KEY: cardwar-dev-service-key
+      GAME_SLUG: card-war
+    ports:
+      - "8098:8098"
+    volumes:
+      - ../../contracts/mocks/mock-platform/api:/app:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8098/health | grep -q '\"UP\"' || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  mock-platform-host:
+    image: nginx:1.27-alpine
+    container_name: arcadia-mock-platform-host
+    ports:
+      - "3098:80"
+    volumes:
+      - ../../contracts/mocks/mock-platform/host:/usr/share/nginx/html:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:80/ || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  cardwar_postgres_data:
