@@ -1,0 +1,457 @@
+class_name CatalogData
+extends RefCounted
+
+## Dữ liệu chuẩn hoàn toàn bằng Tiếng Việt cho Card War:
+## - 5 Quái vật (mỗi con có Nội tại riêng + Kĩ năng đặc biệt có điều kiện)
+## - 15 Lá bài trên tay (5 lá Quái vật + 10 lá Phép, không dùng Energy)
+## - 3 Màn PvE đấu với AI
+
+const CUSTOM_CARDS_PATH := "user://custom_cards.json"
+
+var creatures: Dictionary = {} # code -> CreatureDef
+var cards: Dictionary = {} # code -> CardDef
+var stages: Array[StageDef] = []
+var custom_entries: Array[Dictionary] = []
+
+
+func _init() -> void:
+	load_default_catalog()
+
+
+func load_default_catalog() -> void:
+	creatures.clear()
+	cards.clear()
+	stages.clear()
+	custom_entries.clear()
+
+	for c_dict in _default_creatures():
+		var c := CreatureDef.from_dict(c_dict)
+		creatures[c.code] = c
+
+	for card_dict in _default_cards():
+		var card := CardDef.from_dict(card_dict)
+		cards[card.code] = card
+
+	for s_dict in _default_stages():
+		stages.append(StageDef.from_dict(s_dict))
+
+	load_custom_cards()
+
+
+func load_custom_cards() -> void:
+	if not FileAccess.file_exists(CUSTOM_CARDS_PATH):
+		return
+	var text := FileAccess.get_file_as_string(CUSTOM_CARDS_PATH)
+	var parsed = JSON.parse_string(text)
+	if not (parsed is Array):
+		return
+	for item in parsed:
+		if not (item is Dictionary):
+			continue
+		custom_entries.append(item.duplicate(true))
+		register_custom_entry(item)
+
+
+func register_custom_entry(entry: Dictionary) -> void:
+	if entry.has("creature") and entry["creature"] is Dictionary:
+		var c_def := CreatureDef.from_dict(entry["creature"])
+		if not c_def.code.is_empty():
+			creatures[c_def.code] = c_def
+	if entry.has("card") and entry["card"] is Dictionary:
+		var card_def := CardDef.from_dict(entry["card"])
+		if not card_def.code.is_empty():
+			cards[card_def.code] = card_def
+
+
+func save_custom_entry(entry: Dictionary) -> bool:
+	var card_dict: Dictionary = entry.get("card", {})
+	var target_code := str(card_dict.get("code", ""))
+	if target_code.is_empty():
+		return false
+
+	var replaced := false
+	for i in range(custom_entries.size()):
+		var existing_card: Dictionary = custom_entries[i].get("card", {})
+		if str(existing_card.get("code", "")) == target_code:
+			custom_entries[i] = entry.duplicate(true)
+			replaced = true
+			break
+	if not replaced:
+		custom_entries.append(entry.duplicate(true))
+
+	register_custom_entry(entry)
+	return _write_custom_cards_file()
+
+
+func delete_custom_entry(card_code: String) -> bool:
+	for i in range(custom_entries.size() - 1, -1, -1):
+		var c_dict: Dictionary = custom_entries[i].get("card", {})
+		if str(c_dict.get("code", "")) == card_code:
+			custom_entries.remove_at(i)
+	_write_custom_cards_file()
+	load_default_catalog()
+	return true
+
+
+func _write_custom_cards_file() -> bool:
+	var file := FileAccess.open(CUSTOM_CARDS_PATH, FileAccess.WRITE)
+	if file == null:
+		return false
+	file.store_string(JSON.stringify(custom_entries, "\t"))
+	file.close()
+	return true
+
+
+func get_creature(code: String) -> CreatureDef:
+	return creatures.get(code, null)
+
+
+func get_card(code: String) -> CardDef:
+	return cards.get(code, null)
+
+
+func get_stage(code: String) -> StageDef:
+	for s in stages:
+		if s.code == code:
+			return s
+	return stages[0] if not stages.is_empty() else null
+
+
+func get_default_player_creatures() -> Array[CreatureDef]:
+	return [
+		get_creature("corn_knight"),
+		get_creature("flame_imp"),
+		get_creature("plains_pup"),
+	]
+
+
+func get_default_player_deck() -> Array[CardDef]:
+	# Bộ bài 15 lá gồm cả Quái vật (8 lá) và Phép (7 lá) để đặt lên 5 Land và phối hợp chiến thuật
+	var codes := [
+		"mon_corn_knight", "mon_corn_knight",
+		"mon_flame_imp", "mon_flame_imp",
+		"mon_plains_pup", "mon_plains_pup",
+		"mon_swamp_toad",
+		"mon_flame_drake",
+		"spl_fireball", "spl_fireball",
+		"spl_meteor_rain",
+		"spl_zap_bolt",
+		"buf_honey_heal", "buf_honey_heal",
+		"buf_bark_shield",
+	]
+	return build_card_list(codes)
+
+
+func build_creature_list(codes: PackedStringArray) -> Array[CreatureDef]:
+	var out: Array[CreatureDef] = []
+	for code in codes:
+		var def := get_creature(code)
+		if def != null:
+			out.append(def)
+	return out
+
+
+func build_card_list(codes: Array) -> Array[CardDef]:
+	var out: Array[CardDef] = []
+	for code in codes:
+		var def := get_card(str(code))
+		if def != null:
+			out.append(def)
+	return out
+
+
+static func _default_creatures() -> Array:
+	return [
+		{
+			"code": "corn_knight",
+			"name": "Hiệp Sĩ Bắp",
+			"faction": "NGÔ",
+			"baseHp": 44,
+			"baseAtk": 10,
+			"baseDef": 3,
+			"rarity": "HIẾM",
+			"spriteKey": "corn_knight",
+			"passiveCode": "TOUGH_HUSK",
+			"passiveName": "Vỏ Giáp Cứng",
+			"passiveDescription": "Khi đặt xuống nhận ngay 8 Giáp và miễn nhiễm Thiêu Đốt.",
+			"skillCode": "SHIELD_BASH",
+			"skillName": "Khiên Húc",
+			"skillDescription": "Cần có ít nhất 1 Giáp: Chuyển toàn bộ Giáp thành +4 ATK trong lượt này.",
+			"skillCondition": "HAS_SHIELD",
+		},
+		{
+			"code": "flame_imp",
+			"name": "Tiểu Quỷ Lửa",
+			"faction": "LỬA",
+			"baseHp": 32,
+			"baseAtk": 12,
+			"baseDef": 1,
+			"rarity": "THƯỜNG",
+			"spriteKey": "flame_imp",
+			"passiveCode": "BLAZING_AURA",
+			"passiveName": "Hào Quang Lửa",
+			"passiveDescription": "Khi đặt xuống nhận +2 ATK và kháng hiệu ứng Độc.",
+			"skillCode": "EMBER_SPARK",
+			"skillName": "Tia Lửa Đốt",
+			"skillDescription": "Hồi chiêu 2 lượt: Gây Thiêu Đốt (4 ST/lượt, 2 lượt) lên quái vật đối diện.",
+			"skillCondition": "NEED_OPPOSITE_ENEMY",
+		},
+		{
+			"code": "swamp_toad",
+			"name": "Ếch Đầm Lầy",
+			"faction": "ĐẦM LẦY",
+			"baseHp": 40,
+			"baseAtk": 8,
+			"baseDef": 2,
+			"rarity": "THƯỜNG",
+			"spriteKey": "swamp_toad",
+			"passiveCode": "VENOM_SKIN",
+			"passiveName": "Da Độc",
+			"passiveDescription": "Khi đặt xuống kháng Độc; kẻ tấn công trực diện sẽ bị Trúng Độc (3 ST, 2 lượt).",
+			"skillCode": "TOXIC_SPIT",
+			"skillName": "Phun Độc",
+			"skillDescription": "Khi HP dưới 70%: Gây 6 ST xuyên giáp và Độc lên quái vật đối diện.",
+			"skillCondition": "LOW_HP_70",
+		},
+		{
+			"code": "plains_pup",
+			"name": "Cún Cỏ Ba Lá",
+			"faction": "ĐỒNG BẰNG",
+			"baseHp": 36,
+			"baseAtk": 9,
+			"baseDef": 2,
+			"rarity": "THƯỜNG",
+			"spriteKey": "plains_pup",
+			"passiveCode": "PACK_SPIRIT",
+			"passiveName": "Tinh Thần Bầy Đàn",
+			"passiveDescription": "Khi đặt xuống hồi 4 HP cho bản thân và +2 ATK cho đồng minh ở Land bên cạnh.",
+			"skillCode": "HOWL_HEAL",
+			"skillName": "Tiếng Hú Hồi Phục",
+			"skillDescription": "Cần có ít nhất 1 đồng minh khác trên sân: Hồi 6 HP cho toàn bộ đồng minh.",
+			"skillCondition": "NEED_ALLY",
+		},
+		{
+			"code": "flame_drake",
+			"name": "Hỏa Long",
+			"faction": "LỬA",
+			"baseHp": 48,
+			"baseAtk": 13,
+			"baseDef": 2,
+			"rarity": "SỬ THI",
+			"spriteKey": "flame_drake",
+			"passiveCode": "PYRO_SCALE",
+			"passiveName": "Vảy Rồng Lửa",
+			"passiveDescription": "Khi đặt xuống tăng +3 ATK, +2 DEF và miễn nhiễm mọi hiệu ứng bất lợi.",
+			"skillCode": "DRAGON_ROAR",
+			"skillName": "Long Hống",
+			"skillDescription": "Dùng 1 lần mỗi trận: Tăng +5 ATK vĩnh viễn và gây 6 ST lên toàn bộ quái địch.",
+			"skillCondition": "ONCE_PER_MATCH",
+		},
+	]
+
+
+static func _default_cards() -> Array:
+	return [
+		# --- LÁ BÀI QUÁI VẬT (5) ---
+		{
+			"code": "mon_corn_knight",
+			"name": "Hiệp Sĩ Bắp",
+			"cardType": "CREATURE",
+			"creatureCode": "corn_knight",
+			"power": 10,
+			"rarity": "HIẾM",
+			"description": "Đặt lên Land trống. Nội tại: +8 Giáp, kháng Thiêu Đốt.",
+			"effect": {"target": "EMPTY_LAND"},
+		},
+		{
+			"code": "mon_flame_imp",
+			"name": "Tiểu Quỷ Lửa",
+			"cardType": "CREATURE",
+			"creatureCode": "flame_imp",
+			"power": 12,
+			"rarity": "THƯỜNG",
+			"description": "Đặt lên Land trống. Nội tại: +2 ATK, kháng Độc.",
+			"effect": {"target": "EMPTY_LAND"},
+		},
+		{
+			"code": "mon_swamp_toad",
+			"name": "Ếch Đầm Lầy",
+			"cardType": "CREATURE",
+			"creatureCode": "swamp_toad",
+			"power": 8,
+			"rarity": "THƯỜNG",
+			"description": "Đặt lên Land trống. Nội tại: Phản Độc khi bị đánh.",
+			"effect": {"target": "EMPTY_LAND"},
+		},
+		{
+			"code": "mon_plains_pup",
+			"name": "Cún Cỏ Ba Lá",
+			"cardType": "CREATURE",
+			"creatureCode": "plains_pup",
+			"power": 9,
+			"rarity": "THƯỜNG",
+			"description": "Đặt lên Land trống. Nội tại: +2 ATK cho Land kề bên.",
+			"effect": {"target": "EMPTY_LAND"},
+		},
+		{
+			"code": "mon_flame_drake",
+			"name": "Hỏa Long",
+			"cardType": "CREATURE",
+			"creatureCode": "flame_drake",
+			"power": 13,
+			"rarity": "SỬ THI",
+			"description": "Đặt lên Land trống. Nội tại: +3 ATK, +2 DEF, miễn nhiễm hiệu ứng.",
+			"effect": {"target": "EMPTY_LAND"},
+		},
+		# --- LÁ BÀI PHÉP (10) ---
+		{
+			"code": "spl_fireball",
+			"name": "Cầu Lửa Hoạt Hình",
+			"cardType": "SPELL",
+			"power": 12,
+			"rarity": "THƯỜNG",
+			"description": "Gây 12 sát thương & Thiêu Đốt (4/lượt, 2 lượt) lên 1 quái địch.",
+			"effect": {"target": "SINGLE_ENEMY", "status": "BURN", "status_turns": 2, "status_value": 4},
+		},
+		{
+			"code": "spl_meteor_rain",
+			"name": "Mưa Thiên Thạch Bắp",
+			"cardType": "SPELL",
+			"power": 8,
+			"rarity": "SỬ THI",
+			"description": "Oanh tạc 8 sát thương lên TẤT CẢ quái địch trên sân.",
+			"effect": {"target": "ALL_ENEMIES"},
+		},
+		{
+			"code": "spl_toxic_cloud",
+			"name": "Sương Độc Đầm Lầy",
+			"cardType": "SPELL",
+			"power": 5,
+			"rarity": "HIẾM",
+			"description": "Gây 5 ST & Trúng Độc (3/lượt, 2 lượt) lên TẤT CẢ quái địch.",
+			"effect": {"target": "ALL_ENEMIES", "status": "POISON", "status_turns": 2, "status_value": 3},
+		},
+		{
+			"code": "spl_zap_bolt",
+			"name": "Tia Sét Chớp",
+			"cardType": "SPELL",
+			"power": 7,
+			"rarity": "THƯỜNG",
+			"description": "Gây 7 ST lên 1 quái địch và rút thêm 1 lá bài.",
+			"effect": {"target": "SINGLE_ENEMY", "draw": 1},
+		},
+		{
+			"code": "spl_acid_splash",
+			"name": "Axit Xuyên Giáp",
+			"cardType": "SPELL",
+			"power": 14,
+			"rarity": "HIẾM",
+			"description": "Gây 14 sát thương xuyên giáp lên 1 quái địch.",
+			"effect": {"target": "SINGLE_ENEMY", "armor_pierce": true},
+		},
+		{
+			"code": "buf_honey_heal",
+			"name": "Mật Ong Thảo Nguyên",
+			"cardType": "SPELL",
+			"power": 0,
+			"rarity": "THƯỜNG",
+			"description": "Hồi phục 10 HP cho 1 đồng minh trên Land.",
+			"effect": {"target": "SINGLE_ALLY", "heal": 10},
+		},
+		{
+			"code": "buf_bark_shield",
+			"name": "Khiên Vỏ Cây",
+			"cardType": "SPELL",
+			"power": 0,
+			"rarity": "THƯỜNG",
+			"description": "Tạo 10 Giáp cho 1 đồng minh trên Land.",
+			"effect": {"target": "SINGLE_ALLY", "shield": 10},
+		},
+		{
+			"code": "buf_battle_cry",
+			"name": "Tù Và Chiến Trận",
+			"cardType": "SPELL",
+			"power": 0,
+			"rarity": "HIẾM",
+			"description": "Tăng +4 ATK vĩnh viễn cho 1 đồng minh.",
+			"effect": {"target": "SINGLE_ALLY", "atk_buff": 4},
+		},
+		{
+			"code": "buf_team_bloom",
+			"name": "Ánh Dương Đồng Đội",
+			"cardType": "SPELL",
+			"power": 0,
+			"rarity": "SỬ THI",
+			"description": "Hồi 7 HP và +5 Giáp cho TẤT CẢ đồng minh.",
+			"effect": {"target": "ALL_ALLIES", "heal": 7, "shield": 5},
+		},
+		{
+			"code": "buf_tactical_prep",
+			"name": "Mưu Lược Thông Minh",
+			"cardType": "SPELL",
+			"power": 0,
+			"rarity": "THƯỜNG",
+			"description": "Rút ngay 2 lá bài từ kho.",
+			"effect": {"target": "NONE", "draw": 2},
+		},
+	]
+
+
+static func _default_stages() -> Array:
+	return [
+		{
+			"code": "stage_novice",
+			"name": "Thảo Nguyên Khởi Đầu",
+			"difficulty": "TÂN THỦ",
+			"subtitle": "Làm quen chiến trường 5 Land cùng đội hình thảo nguyên.",
+			"enemyCreatures": ["plains_pup", "swamp_toad", "flame_imp"],
+			"enemyDeck": [
+				"mon_plains_pup", "mon_plains_pup", "mon_plains_pup",
+				"mon_swamp_toad", "mon_swamp_toad",
+				"mon_flame_imp", "mon_flame_imp",
+				"mon_corn_knight",
+				"spl_zap_bolt", "spl_zap_bolt",
+				"spl_fireball",
+				"buf_honey_heal", "buf_honey_heal",
+				"buf_bark_shield", "buf_tactical_prep",
+			],
+			"rewardExp": 50,
+			"rewardGold": 30,
+		},
+		{
+			"code": "stage_challenger",
+			"name": "Đầm Lầy Độc Địa",
+			"difficulty": "THÁCH ĐẤU",
+			"subtitle": "Coi chừng sương độc và hàng thủ kiên cố của Hiệp Sĩ Bắp!",
+			"enemyCreatures": ["corn_knight", "swamp_toad", "flame_imp"],
+			"enemyDeck": [
+				"mon_corn_knight", "mon_corn_knight",
+				"mon_swamp_toad", "mon_swamp_toad", "mon_swamp_toad",
+				"mon_flame_imp", "mon_flame_imp",
+				"mon_plains_pup",
+				"spl_toxic_cloud", "spl_toxic_cloud",
+				"spl_fireball", "spl_acid_splash",
+				"buf_honey_heal", "buf_bark_shield", "buf_battle_cry",
+			],
+			"rewardExp": 90,
+			"rewardGold": 60,
+		},
+		{
+			"code": "stage_boss",
+			"name": "Đỉnh Núi Lửa",
+			"difficulty": "TRÙM CUỐI",
+			"subtitle": "Hỏa Long dẫn đầu binh đoàn lửa càn quét cả 5 Land!",
+			"enemyCreatures": ["corn_knight", "flame_drake", "swamp_toad"],
+			"enemyDeck": [
+				"mon_flame_drake", "mon_flame_drake",
+				"mon_corn_knight", "mon_corn_knight",
+				"mon_flame_imp", "mon_flame_imp",
+				"mon_swamp_toad", "mon_plains_pup",
+				"spl_fireball", "spl_fireball",
+				"spl_meteor_rain", "spl_meteor_rain",
+				"spl_acid_splash", "buf_team_bloom", "buf_battle_cry",
+			],
+			"rewardExp": 150,
+			"rewardGold": 110,
+		},
+	]

@@ -1,0 +1,565 @@
+extends Control
+
+## Sảnh chính (MainMenu) hoàn toàn Tiếng Việt: Chọn Màn, Xây Bộ Bài, Bộ Sưu Tập, Lịch Sử Đấu.
+
+var _session: GameSession
+var _api: ApiClient
+
+var _profile_label: Label
+var _status_badge: Label
+var _tab_container: TabContainer
+
+# Bộ bài đang chỉnh sửa
+var _deck_name_edit: LineEdit
+var _draft_creatures: Array[String] = []
+var _draft_cards: Array[String] = []
+var _deck_status_label: Label
+var _deck_creatures_box: HBoxContainer
+var _deck_cards_grid: VBoxContainer
+var _deck_count_label: Label
+
+var _collection_box: VBoxContainer
+var _history_box: VBoxContainer
+
+
+func _ready() -> void:
+	_session = GameSession.get_or_create()
+	_api = ApiClient.new(_session.base_url, _session.access_token)
+	add_child(_api)
+
+	_load_deck_draft_from_session()
+	_build_ui()
+	_refresh_profile_bar()
+	_rebuild_deck_builder()
+	_rebuild_collection()
+	_load_history()
+
+
+func _load_deck_draft_from_session() -> void:
+	var active := _session.get_active_deck()
+	_draft_creatures.clear()
+	for c in active.get("creatureCodes", []):
+		_draft_creatures.append(str(c))
+	_draft_cards.clear()
+	for c in active.get("cardCodes", []):
+		var code := str(c)
+		if _session.catalog.get_card(code) != null:
+			_draft_cards.append(code)
+	if _draft_cards.size() < 15:
+		_draft_cards.clear()
+		for card in _session.catalog.get_default_player_deck():
+			_draft_cards.append(card.code)
+
+
+func _build_ui() -> void:
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+
+	var bg := ColorRect.new()
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0.08, 0.11, 0.19, 1.0)
+	add_child(bg)
+
+	var root := VBoxContainer.new()
+	root.position = Vector2(24, 16)
+	root.size = Vector2(1232, 688)
+	root.add_theme_constant_override("separation", 14)
+	add_child(root)
+
+	# Thanh tiêu đề
+	var header_panel := PanelContainer.new()
+	var h_style := StyleBoxFlat.new()
+	h_style.bg_color = Color(0.12, 0.16, 0.27, 1.0)
+	h_style.border_width_left = 3
+	h_style.border_width_top = 3
+	h_style.border_width_right = 3
+	h_style.border_width_bottom = 3
+	h_style.border_color = Color(0.32, 0.42, 0.65)
+	h_style.corner_radius_top_left = 12
+	h_style.corner_radius_top_right = 12
+	h_style.corner_radius_bottom_left = 12
+	h_style.corner_radius_bottom_right = 12
+	h_style.content_margin_left = 18
+	h_style.content_margin_right = 18
+	h_style.content_margin_top = 12
+	h_style.content_margin_bottom = 12
+	header_panel.add_theme_stylebox_override("panel", h_style)
+	root.add_child(header_panel)
+
+	var h_row := HBoxContainer.new()
+	h_row.add_theme_constant_override("separation", 18)
+	header_panel.add_child(h_row)
+
+	var title := Label.new()
+	title.text = "ARCADIA: ĐẠI CHIẾN THẺ BÀI"
+	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_color_override("font_color", Color(1.0, 0.86, 0.28))
+	h_row.add_child(title)
+
+	_profile_label = Label.new()
+	_profile_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_profile_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_profile_label.add_theme_font_size_override("font_size", 15)
+	_profile_label.add_theme_color_override("font_color", Color(0.94, 0.96, 1.0))
+	h_row.add_child(_profile_label)
+
+	_status_badge = Label.new()
+	_status_badge.add_theme_font_size_override("font_size", 13)
+	h_row.add_child(_status_badge)
+
+	var creator_btn := Button.new()
+	creator_btn.text = "+ Tạo Thẻ Mới"
+	creator_btn.custom_minimum_size = Vector2(130, 34)
+	creator_btn.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/card_creator/card_creator.tscn"))
+	h_row.add_child(creator_btn)
+
+	var sync_btn := Button.new()
+	sync_btn.text = "Đồng Bộ"
+	sync_btn.custom_minimum_size = Vector2(96, 34)
+	sync_btn.pressed.connect(_on_sync_pressed)
+	h_row.add_child(sync_btn)
+
+	_tab_container = TabContainer.new()
+	_tab_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	root.add_child(_tab_container)
+
+	_tab_container.add_child(_build_stages_tab())
+	_tab_container.add_child(_build_deck_builder_tab())
+	_tab_container.add_child(_build_collection_tab())
+	_tab_container.add_child(_build_history_tab())
+
+
+func _build_stages_tab() -> Control:
+	var page := VBoxContainer.new()
+	page.name = "Chiến Đấu (Chọn Màn)"
+	page.add_theme_constant_override("separation", 16)
+
+	var intro := Label.new()
+	intro.text = "Chọn ải PvE để bước vào chiến trường 5 Land (Không Energy — Mỗi quái vật đánh 1 lần/lượt vào ô đối diện):"
+	intro.add_theme_font_size_override("font_size", 15)
+	intro.add_theme_color_override("font_color", Color(0.86, 0.90, 0.98))
+	page.add_child(intro)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 18)
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	page.add_child(row)
+
+	for i in range(_session.catalog.stages.size()):
+		var stage: StageDef = _session.catalog.stages[i]
+		var card := PanelContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var st := StyleBoxFlat.new()
+		st.bg_color = Color(0.14, 0.18, 0.29, 1.0)
+		st.border_width_left = 3
+		st.border_width_top = 3
+		st.border_width_right = 3
+		st.border_width_bottom = 3
+		st.border_color = _difficulty_color(stage.difficulty)
+		st.corner_radius_top_left = 14
+		st.corner_radius_top_right = 14
+		st.corner_radius_bottom_left = 14
+		st.corner_radius_bottom_right = 14
+		st.content_margin_left = 20
+		st.content_margin_right = 20
+		st.content_margin_top = 20
+		st.content_margin_bottom = 20
+		card.add_theme_stylebox_override("panel", st)
+		row.add_child(card)
+
+		var vbox := VBoxContainer.new()
+		vbox.add_theme_constant_override("separation", 12)
+		card.add_child(vbox)
+
+		var diff := Label.new()
+		diff.text = "[ %s ]" % stage.difficulty
+		diff.add_theme_font_size_override("font_size", 14)
+		diff.add_theme_color_override("font_color", _difficulty_color(stage.difficulty))
+		vbox.add_child(diff)
+
+		var s_name := Label.new()
+		s_name.text = stage.display_name
+		s_name.add_theme_font_size_override("font_size", 22)
+		s_name.add_theme_color_override("font_color", Color.WHITE)
+		vbox.add_child(s_name)
+
+		var sub := Label.new()
+		sub.text = stage.subtitle
+		sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		sub.add_theme_font_size_override("font_size", 14)
+		sub.add_theme_color_override("font_color", Color(0.80, 0.85, 0.94))
+		vbox.add_child(sub)
+
+		var enemies_names: PackedStringArray = PackedStringArray()
+		for code in stage.enemy_creatures:
+			var def := _session.catalog.get_creature(code)
+			enemies_names.append(def.display_name if def != null else code)
+
+		var enemies_lbl := Label.new()
+		enemies_lbl.text = "Quái chủ lực của địch:\n• " + "\n• ".join(enemies_names)
+		enemies_lbl.add_theme_font_size_override("font_size", 14)
+		enemies_lbl.add_theme_color_override("font_color", Color(1.0, 0.78, 0.72))
+		vbox.add_child(enemies_lbl)
+
+		var reward_lbl := Label.new()
+		reward_lbl.text = "Thưởng chiến thắng: +%d EXP  |  +%d Vàng" % [stage.reward_exp, stage.reward_gold]
+		reward_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		reward_lbl.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+		reward_lbl.add_theme_font_size_override("font_size", 15)
+		reward_lbl.add_theme_color_override("font_color", Color(1.0, 0.88, 0.34))
+		vbox.add_child(reward_lbl)
+
+		var play_btn := Button.new()
+		play_btn.text = "VÀO TRẬN NGAY"
+		play_btn.custom_minimum_size = Vector2(0, 46)
+		var stage_idx := i
+		play_btn.pressed.connect(func(): _launch_battle(stage_idx))
+		vbox.add_child(play_btn)
+
+	return page
+
+
+func _build_deck_builder_tab() -> Control:
+	var page := VBoxContainer.new()
+	page.name = "Xây Bộ Bài"
+	page.add_theme_constant_override("separation", 12)
+
+	var top_bar := HBoxContainer.new()
+	top_bar.add_theme_constant_override("separation", 12)
+	page.add_child(top_bar)
+
+	var name_lbl := Label.new()
+	name_lbl.text = "Tên Bộ Bài:"
+	top_bar.add_child(name_lbl)
+
+	_deck_name_edit = LineEdit.new()
+	_deck_name_edit.text = str(_session.get_active_deck().get("name", "Đội Hình Khởi Đầu"))
+	_deck_name_edit.custom_minimum_size = Vector2(260, 34)
+	top_bar.add_child(_deck_name_edit)
+
+	_deck_count_label = Label.new()
+	_deck_count_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_deck_count_label.add_theme_font_size_override("font_size", 15)
+	top_bar.add_child(_deck_count_label)
+
+	var save_btn := Button.new()
+	save_btn.text = "Lưu Bộ Bài"
+	save_btn.custom_minimum_size = Vector2(140, 38)
+	save_btn.pressed.connect(_on_save_deck_pressed)
+	top_bar.add_child(save_btn)
+
+	_deck_status_label = Label.new()
+	_deck_status_label.add_theme_font_size_override("font_size", 13)
+	_deck_status_label.add_theme_color_override("font_color", Color(0.70, 0.88, 1.0))
+	page.add_child(_deck_status_label)
+
+	var c_title := Label.new()
+	c_title.text = "Quái vật đại diện (Chọn 3):"
+	c_title.add_theme_font_size_override("font_size", 15)
+	page.add_child(c_title)
+
+	_deck_creatures_box = HBoxContainer.new()
+	_deck_creatures_box.add_theme_constant_override("separation", 10)
+	page.add_child(_deck_creatures_box)
+
+	var card_title := Label.new()
+	card_title.text = "Lắp Bộ Bài 15 Lá (Quái Vật + Phép, tối đa 3 bản sao mỗi lá):"
+	card_title.add_theme_font_size_override("font_size", 15)
+	page.add_child(card_title)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	page.add_child(scroll)
+
+	_deck_cards_grid = VBoxContainer.new()
+	_deck_cards_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_deck_cards_grid.add_theme_constant_override("separation", 6)
+	scroll.add_child(_deck_cards_grid)
+
+	return page
+
+
+func _build_collection_tab() -> Control:
+	var scroll := ScrollContainer.new()
+	scroll.name = "Bộ Sưu Tập"
+	_collection_box = VBoxContainer.new()
+	_collection_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_collection_box.add_theme_constant_override("separation", 10)
+	scroll.add_child(_collection_box)
+	return scroll
+
+
+func _build_history_tab() -> Control:
+	var page := VBoxContainer.new()
+	page.name = "Lịch Sử Đấu"
+	page.add_theme_constant_override("separation", 10)
+
+	var refresh_btn := Button.new()
+	refresh_btn.text = "Tải Lại Lịch Sử"
+	refresh_btn.custom_minimum_size = Vector2(160, 34)
+	refresh_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	refresh_btn.pressed.connect(_load_history)
+	page.add_child(refresh_btn)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	page.add_child(scroll)
+
+	_history_box = VBoxContainer.new()
+	_history_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_history_box.add_theme_constant_override("separation", 8)
+	scroll.add_child(_history_box)
+
+	return page
+
+
+func _refresh_profile_bar() -> void:
+	var exp_needed := 100 * _session.level
+	_profile_label.text = "%s   •   Cấp %d (%d/%d EXP)   •   Vàng: %d" % [
+		_session.display_name, _session.level, _session.exp, exp_needed, _session.gold
+	]
+	if _session.online_mode:
+		_status_badge.text = "TRỰC TUYẾN (Backend :8081)"
+		_status_badge.add_theme_color_override("font_color", Color(0.32, 0.94, 0.52))
+	else:
+		_status_badge.text = "CHẾ ĐỘ OFFLINE"
+		_status_badge.add_theme_color_override("font_color", Color(1.0, 0.74, 0.28))
+
+
+func _rebuild_deck_builder() -> void:
+	for ch in _deck_creatures_box.get_children():
+		ch.queue_free()
+	for ch in _deck_cards_grid.get_children():
+		ch.queue_free()
+
+	var deck := _session.get_active_deck()
+	_deck_count_label.text = "Quái đại diện: %d/3   |   Số lá: %d/15   |   Phiên bản: v%d" % [
+		_draft_creatures.size(), _draft_cards.size(), int(deck.get("version", 0))
+	]
+
+	for code in _session.catalog.creatures.keys():
+		var cdef: CreatureDef = _session.catalog.get_creature(code)
+		var owned := _session.owned_creatures.has(code)
+		var selected := _draft_creatures.has(code)
+		var btn := Button.new()
+		btn.text = "%s%s\nHP %d | ATK %d | %s" % [
+			("[ĐANG CHỌN] " if selected else ""),
+			cdef.display_name,
+			cdef.base_hp,
+			cdef.base_atk,
+			cdef.faction
+		]
+		btn.disabled = not owned
+		btn.custom_minimum_size = Vector2(220, 58)
+		var c_code := str(code)
+		btn.pressed.connect(func(): _toggle_draft_creature(c_code))
+		_deck_creatures_box.add_child(btn)
+
+	for code in _session.catalog.cards.keys():
+		var card: CardDef = _session.catalog.get_card(code)
+		var owned_qty := int(_session.owned_cards.get(code, 3))
+		var in_deck := _count_in_draft(code)
+
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		_deck_cards_grid.add_child(row)
+
+		var type_vi := "QUÁI VẬT" if card.is_creature_card() else "PHÉP"
+		var lbl := Label.new()
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lbl.text = "[%s] %s — %s   |   Sở hữu: %d" % [
+			type_vi, card.display_name, card.description, owned_qty
+		]
+		row.add_child(lbl)
+
+		var minus_btn := Button.new()
+		minus_btn.text = "-"
+		minus_btn.custom_minimum_size = Vector2(36, 30)
+		minus_btn.disabled = in_deck <= 0
+		var cc := str(code)
+		minus_btn.pressed.connect(func(): _change_draft_card(cc, -1))
+		row.add_child(minus_btn)
+
+		var qty_lbl := Label.new()
+		qty_lbl.text = " %d / 3 " % in_deck
+		qty_lbl.custom_minimum_size = Vector2(56, 0)
+		qty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		row.add_child(qty_lbl)
+
+		var plus_btn := Button.new()
+		plus_btn.text = "+"
+		plus_btn.custom_minimum_size = Vector2(36, 30)
+		plus_btn.disabled = in_deck >= mini(3, owned_qty) or _draft_cards.size() >= 15
+		plus_btn.pressed.connect(func(): _change_draft_card(cc, 1))
+		row.add_child(plus_btn)
+
+
+func _toggle_draft_creature(code: String) -> void:
+	if _draft_creatures.has(code):
+		_draft_creatures.erase(code)
+	elif _draft_creatures.size() < 3:
+		_draft_creatures.append(code)
+	_rebuild_deck_builder()
+
+
+func _change_draft_card(code: String, delta: int) -> void:
+	if delta > 0 and _draft_cards.size() < 15:
+		_draft_cards.append(code)
+	elif delta < 0:
+		var idx := _draft_cards.find(code)
+		if idx >= 0:
+			_draft_cards.remove_at(idx)
+	_rebuild_deck_builder()
+
+
+func _count_in_draft(code: String) -> int:
+	var count := 0
+	for c in _draft_cards:
+		if c == code:
+			count += 1
+	return count
+
+
+func _on_save_deck_pressed() -> void:
+	if _draft_creatures.size() != 3 or _draft_cards.size() != 15:
+		_deck_status_label.text = "Bộ bài cần chọn đúng 3 quái vật đại diện và 15 lá bài!"
+		return
+
+	var active := _session.get_active_deck()
+	var deck_id := str(active.get("id", ""))
+	var version := int(active.get("version", 0))
+	var new_name := _deck_name_edit.text.strip_edges()
+	if new_name.is_empty():
+		new_name = "Đội Hình Của Tôi"
+
+	if not _session.online_mode:
+		active["name"] = new_name
+		active["creatureCodes"] = _draft_creatures.duplicate()
+		active["cardCodes"] = _draft_cards.duplicate()
+		active["version"] = version + 1
+		_session.replace_deck(active)
+		_deck_status_label.text = "Đã lưu cục bộ (Chế độ Offline) — v%d" % (version + 1)
+		_rebuild_deck_builder()
+		return
+
+	_deck_status_label.text = "Đang lưu bộ bài lên máy chủ (v%d)..." % version
+	var res := await _api.update_deck(deck_id, new_name, _draft_creatures, _draft_cards, version)
+	if res["ok"] and res["data"] is Dictionary:
+		_session.replace_deck(res["data"])
+		_load_deck_draft_from_session()
+		_deck_status_label.text = "Lưu thành công! Phiên bản mới: v%d" % int(res["data"].get("version", version + 1))
+		_rebuild_deck_builder()
+	elif int(res["status"]) == 409:
+		_deck_status_label.text = "Xung đột phiên bản (409)! Đang tải lại bộ bài mới nhất..."
+		await _on_sync_pressed()
+	else:
+		_deck_status_label.text = "Lưu thất bại: %s" % str(res["error"])
+
+
+func _rebuild_collection() -> void:
+	for ch in _collection_box.get_children():
+		ch.queue_free()
+
+	var h1 := Label.new()
+	h1.text = "QUÁI VẬT (%d / %d Đã Mở Khóa)" % [_session.owned_creatures.size(), _session.catalog.creatures.size()]
+	h1.add_theme_font_size_override("font_size", 18)
+	h1.add_theme_color_override("font_color", Color(1.0, 0.86, 0.30))
+	_collection_box.add_child(h1)
+
+	for code in _session.catalog.creatures.keys():
+		var c: CreatureDef = _session.catalog.get_creature(code)
+		var owned := _session.owned_creatures.has(code)
+		var lbl := Label.new()
+		lbl.text = "%s  %s [%s] — HP %d | ATK %d | DEF %d\n   • Nội tại (%s): %s\n   • Kĩ năng (%s): %s" % [
+			"[ĐÃ SỞ HỮU]" if owned else "[CHƯA MỞ]",
+			c.display_name, c.faction, c.base_hp, c.base_atk, c.base_def,
+			c.passive_name, c.passive_description,
+			c.skill_name, c.skill_description
+		]
+		lbl.add_theme_color_override("font_color", Color.WHITE if owned else Color(0.55, 0.58, 0.66))
+		_collection_box.add_child(lbl)
+
+	var h2 := Label.new()
+	h2.text = "\nKHO THẺ BÀI (%d Loại Bài)" % _session.catalog.cards.size()
+	h2.add_theme_font_size_override("font_size", 18)
+	h2.add_theme_color_override("font_color", Color(0.45, 0.85, 1.0))
+	_collection_box.add_child(h2)
+
+	for code in _session.catalog.cards.keys():
+		var card: CardDef = _session.catalog.get_card(code)
+		var qty := int(_session.owned_cards.get(code, 3))
+		var type_vi := "QUÁI VẬT" if card.is_creature_card() else "PHÉP"
+		var lbl := Label.new()
+		lbl.text = "x%d   [%s] %s — %s" % [qty, type_vi, card.display_name, card.description]
+		_collection_box.add_child(lbl)
+
+
+func _load_history() -> void:
+	for ch in _history_box.get_children():
+		ch.queue_free()
+
+	if not _session.online_mode:
+		var lbl := Label.new()
+		lbl.text = "Chế độ Offline: hãy bật Card War Backend (:8081) với profile 'dev' để lưu Lịch Sử Đấu."
+		lbl.add_theme_color_override("font_color", Color(0.85, 0.82, 0.68))
+		_history_box.add_child(lbl)
+		return
+
+	var res := await _api.fetch_match_history("", 20)
+	if not res["ok"] or not (res["data"] is Dictionary):
+		var err_lbl := Label.new()
+		err_lbl.text = "Không tải được lịch sử: %s" % str(res["error"])
+		_history_box.add_child(err_lbl)
+		return
+
+	var items: Array = res["data"].get("items", [])
+	if items.is_empty():
+		var empty_lbl := Label.new()
+		empty_lbl.text = "Chưa có trận đấu nào. Hãy chọn màn ở tab Chiến Đấu để bắt đầu!"
+		_history_box.add_child(empty_lbl)
+		return
+
+	for item in items:
+		if not (item is Dictionary):
+			continue
+		var lbl := Label.new()
+		var res_str := str(item.get("result", ""))
+		var res_vi := "THẮNG" if res_str == "WIN" else "THUA"
+		lbl.text = "[%s]  Ải: %s  |  Điểm: %d  |  +%d EXP  +%d Vàng  |  %d giây" % [
+			res_vi,
+			str(item.get("stageCode", "")),
+			int(item.get("score", 0)),
+			int(item.get("expGained", 0)),
+			int(item.get("goldGained", 0)),
+			int(item.get("durationSeconds", 0)),
+		]
+		lbl.add_theme_color_override("font_color", Color(0.36, 0.94, 0.54) if res_str == "WIN" else Color(1.0, 0.48, 0.44))
+		_history_box.add_child(lbl)
+
+
+func _on_sync_pressed() -> void:
+	if not _session.online_mode:
+		return
+	var res := await _api.fetch_player_state()
+	if res["ok"] and res["data"] is Dictionary:
+		_session.apply_player_state(res["data"])
+		_load_deck_draft_from_session()
+		_deck_name_edit.text = str(_session.get_active_deck().get("name", "Đội Hình Khởi Đầu"))
+		_refresh_profile_bar()
+		_rebuild_deck_builder()
+		_rebuild_collection()
+		_load_history()
+
+
+func _launch_battle(stage_idx: int) -> void:
+	_session.selected_stage_index = stage_idx
+	get_tree().change_scene_to_file("res://scenes/battle/battle_scene.tscn")
+
+
+static func _difficulty_color(diff: String) -> Color:
+	match diff:
+		"TRÙM CUỐI", "BOSS":
+			return Color(0.96, 0.30, 0.28)
+		"THÁCH ĐẤU", "CHALLENGER":
+			return Color(0.98, 0.72, 0.22)
+		_:
+			return Color(0.30, 0.86, 0.50)

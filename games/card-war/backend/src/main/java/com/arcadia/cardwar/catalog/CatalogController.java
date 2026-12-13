@@ -1,0 +1,74 @@
+package com.arcadia.cardwar.catalog;
+
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+import java.util.Map;
+
+@RestController
+@RequestMapping("/api/v1/catalog")
+public class CatalogController {
+
+    private final CreatureDefinitionRepository creatureRepo;
+    private final CardDefinitionRepository cardRepo;
+    private final StageDefinitionRepository stageRepo;
+
+    public CatalogController(
+            CreatureDefinitionRepository creatureRepo,
+            CardDefinitionRepository cardRepo,
+            StageDefinitionRepository stageRepo
+    ) {
+        this.creatureRepo = creatureRepo;
+        this.cardRepo = cardRepo;
+        this.stageRepo = stageRepo;
+    }
+
+    @GetMapping
+    public CatalogResponse getCatalog() {
+        List<CreatureDto> creatures = creatureRepo.findAllByOrderByIdAsc().stream()
+                .map(c -> new CreatureDto(
+                        c.getCode(), c.getName(), c.getFaction(),
+                        c.getBaseHp(), c.getBaseAtk(), c.getBaseDef(),
+                        c.getRarity(), c.getSpriteKey(), c.getPassiveCode(), c.getPassiveDescription()
+                ))
+                .toList();
+
+        List<CardDto> cards = cardRepo.findAllByOrderByIdAsc().stream()
+                .map(c -> new CardDto(
+                        c.getCode(), c.getName(), c.getCardType(),
+                        c.getEnergyCost(), c.getPower(), c.getEffectJson(),
+                        c.getRarity(), c.getArtworkKey(), c.getDescription()
+                ))
+                .toList();
+
+        List<StageDto> stages = stageRepo.findAllByOrderByIdAsc().stream()
+                .map(s -> new StageDto(
+                        s.getCode(), s.getName(), s.getDifficulty(), s.getSubtitle(),
+                        s.getEnemyCreatures(), s.getEnemyDeck(), s.getRewardExp(), s.getRewardGold()
+                ))
+                .toList();
+
+        return new CatalogResponse(creatures, cards, stages);
+    }
+
+    public record CatalogResponse(List<CreatureDto> creatures, List<CardDto> cards, List<StageDto> stages) {}
+
+    public record CreatureDto(
+            String code, String name, String faction,
+            int baseHp, int baseAtk, int baseDef,
+            String rarity, String spriteKey, String passiveCode, String passiveDescription
+    ) {}
+
+    public record CardDto(
+            String code, String name, String cardType,
+            int energyCost, int power, Map<String, Object> effect,
+            String rarity, String artworkKey, String description
+    ) {}
+
+    public record StageDto(
+            String code, String name, String difficulty, String subtitle,
+            List<String> enemyCreatures, List<String> enemyDeck, int rewardExp, int rewardGold
+    ) {}
+}
