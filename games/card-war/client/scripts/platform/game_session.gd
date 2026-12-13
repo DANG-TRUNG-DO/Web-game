@@ -80,6 +80,11 @@ func apply_player_state(state_dict: Dictionary) -> void:
 	for c in state_dict.get("cards", []):
 		if c is Dictionary and c.has("cardCode"):
 			owned_cards[str(c["cardCode"])] = int(c.get("quantity", 1))
+	for entry in catalog.custom_entries:
+		var c_dict: Dictionary = entry.get("card", {})
+		var c_code := str(c_dict.get("code", ""))
+		if not c_code.is_empty():
+			owned_cards[c_code] = 3
 
 	decks.clear()
 	for d in state_dict.get("decks", []):

@@ -84,30 +84,52 @@ func _rebuild_visuals() -> void:
 	name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(name_lbl)
 
-	# Khung thông số chính
+	# Khung thông số chính & Ảnh artwork (nếu có)
 	var art_box := ColorRect.new()
 	art_box.position = Vector2(10, 44)
-	art_box.size = Vector2(118, 50)
+	art_box.size = Vector2(118, 56)
 	art_box.color = Color(theme_col.r * 0.38, theme_col.g * 0.38, theme_col.b * 0.38, 1.0)
 	art_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(art_box)
 
-	var icon_lbl := Label.new()
-	icon_lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
-	icon_lbl.text = _badge_text(card_def, catalog)
-	icon_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	icon_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	icon_lbl.add_theme_font_size_override("font_size", 14)
-	icon_lbl.add_theme_color_override("font_color", Color(1.0, 0.96, 0.85))
-	icon_lbl.add_theme_color_override("font_outline_color", Color(0.08, 0.06, 0.12))
-	icon_lbl.add_theme_constant_override("outline_size", 4)
-	icon_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	art_box.add_child(icon_lbl)
+	var tex := _load_custom_texture(card_def.artwork_path)
+	if tex != null:
+		var tex_rect := TextureRect.new()
+		tex_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+		tex_rect.texture = tex
+		tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tex_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		art_box.add_child(tex_rect)
+
+		var badge_lbl := Label.new()
+		badge_lbl.position = Vector2(2, 36)
+		badge_lbl.size = Vector2(114, 18)
+		badge_lbl.text = _badge_text(card_def, catalog)
+		badge_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		badge_lbl.add_theme_font_size_override("font_size", 11)
+		badge_lbl.add_theme_color_override("font_color", Color(1.0, 0.96, 0.85))
+		badge_lbl.add_theme_color_override("font_outline_color", Color(0.08, 0.06, 0.12))
+		badge_lbl.add_theme_constant_override("outline_size", 4)
+		badge_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		art_box.add_child(badge_lbl)
+	else:
+		var icon_lbl := Label.new()
+		icon_lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
+		icon_lbl.text = _badge_text(card_def, catalog)
+		icon_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		icon_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		icon_lbl.add_theme_font_size_override("font_size", 14)
+		icon_lbl.add_theme_color_override("font_color", Color(1.0, 0.96, 0.85))
+		icon_lbl.add_theme_color_override("font_outline_color", Color(0.08, 0.06, 0.12))
+		icon_lbl.add_theme_constant_override("outline_size", 4)
+		icon_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		art_box.add_child(icon_lbl)
 
 	# Mô tả tiếng Việt
 	var desc_lbl := Label.new()
-	desc_lbl.position = Vector2(8, 98)
-	desc_lbl.size = Vector2(122, 72)
+	desc_lbl.position = Vector2(8, 102)
+	desc_lbl.size = Vector2(122, 68)
 	desc_lbl.text = card_def.description
 	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	desc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -180,6 +202,18 @@ func _get_drag_data(_at_position: Vector2) -> Variant:
 		"hand_index": hand_index,
 		"card_type": card_def.card_type,
 	}
+
+
+static func _load_custom_texture(path: String) -> Texture2D:
+	if path.is_empty():
+		return null
+	var abs_path := ProjectSettings.globalize_path(path) if path.begins_with("user://") or path.begins_with("res://") else path
+	if not FileAccess.file_exists(abs_path):
+		return null
+	var img := Image.load_from_file(abs_path)
+	if img == null or img.is_empty():
+		return null
+	return ImageTexture.create_from_image(img)
 
 
 static func _type_color(card: CardDef) -> Color:

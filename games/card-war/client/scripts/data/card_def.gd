@@ -12,6 +12,7 @@ extends Resource
 @export var power: int = 0
 @export var rarity: String = "THƯỜNG"
 @export var artwork_key: String = ""
+@export var artwork_path: String = "" # Đường dẫn file ảnh PNG/JPG/WebP tùy chỉnh (VD: user://custom_art/...)
 @export var description: String = ""
 @export var effect: Dictionary = {}
 
@@ -46,6 +47,7 @@ static func from_dict(d: Dictionary) -> CardDef:
 	res.power = int(d.get("power", 0))
 	res.rarity = str(d.get("rarity", "THƯỜNG"))
 	res.artwork_key = str(d.get("artworkKey", d.get("artwork_key", res.code)))
+	res.artwork_path = str(d.get("artworkPath", d.get("artwork_path", "")))
 	res.description = str(d.get("description", ""))
 	var eff = d.get("effect", d.get("effectJson", {}))
 	res.effect = eff.duplicate(true) if eff is Dictionary else {}

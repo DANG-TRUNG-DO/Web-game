@@ -6,9 +6,12 @@ extends RefCounted
 ## - 15 Lá bài trên tay (5 lá Quái vật + 10 lá Phép, không dùng Energy)
 ## - 3 Màn PvE đấu với AI
 
+const CUSTOM_CARDS_PATH := "user://custom_cards.json"
+
 var creatures: Dictionary = {} # code -> CreatureDef
 var cards: Dictionary = {} # code -> CardDef
 var stages: Array[StageDef] = []
+var custom_entries: Array[Dictionary] = []
 
 
 func _init() -> void:
@@ -19,6 +22,7 @@ func load_default_catalog() -> void:
 	creatures.clear()
 	cards.clear()
 	stages.clear()
+	custom_entries.clear()
 
 	for c_dict in _default_creatures():
 		var c := CreatureDef.from_dict(c_dict)
@@ -30,6 +34,72 @@ func load_default_catalog() -> void:
 
 	for s_dict in _default_stages():
 		stages.append(StageDef.from_dict(s_dict))
+
+	load_custom_cards()
+
+
+func load_custom_cards() -> void:
+	if not FileAccess.file_exists(CUSTOM_CARDS_PATH):
+		return
+	var text := FileAccess.get_file_as_string(CUSTOM_CARDS_PATH)
+	var parsed = JSON.parse_string(text)
+	if not (parsed is Array):
+		return
+	for item in parsed:
+		if not (item is Dictionary):
+			continue
+		custom_entries.append(item.duplicate(true))
+		register_custom_entry(item)
+
+
+func register_custom_entry(entry: Dictionary) -> void:
+	if entry.has("creature") and entry["creature"] is Dictionary:
+		var c_def := CreatureDef.from_dict(entry["creature"])
+		if not c_def.code.is_empty():
+			creatures[c_def.code] = c_def
+	if entry.has("card") and entry["card"] is Dictionary:
+		var card_def := CardDef.from_dict(entry["card"])
+		if not card_def.code.is_empty():
+			cards[card_def.code] = card_def
+
+
+func save_custom_entry(entry: Dictionary) -> bool:
+	var card_dict: Dictionary = entry.get("card", {})
+	var target_code := str(card_dict.get("code", ""))
+	if target_code.is_empty():
+		return false
+
+	var replaced := false
+	for i in range(custom_entries.size()):
+		var existing_card: Dictionary = custom_entries[i].get("card", {})
+		if str(existing_card.get("code", "")) == target_code:
+			custom_entries[i] = entry.duplicate(true)
+			replaced = true
+			break
+	if not replaced:
+		custom_entries.append(entry.duplicate(true))
+
+	register_custom_entry(entry)
+	return _write_custom_cards_file()
+
+
+func delete_custom_entry(card_code: String) -> bool:
+	for i in range(custom_entries.size() - 1, -1, -1):
+		var c_dict: Dictionary = custom_entries[i].get("card", {})
+		if str(c_dict.get("code", "")) == card_code:
+			custom_entries.remove_at(i)
+	_write_custom_cards_file()
+	load_default_catalog()
+	return true
+
+
+func _write_custom_cards_file() -> bool:
+	var file := FileAccess.open(CUSTOM_CARDS_PATH, FileAccess.WRITE)
+	if file == null:
+		return false
+	file.store_string(JSON.stringify(custom_entries, "\t"))
+	file.close()
+	return true
 
 
 func get_creature(code: String) -> CreatureDef:

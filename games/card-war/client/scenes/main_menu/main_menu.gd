@@ -106,6 +106,12 @@ func _build_ui() -> void:
 	_status_badge.add_theme_font_size_override("font_size", 13)
 	h_row.add_child(_status_badge)
 
+	var creator_btn := Button.new()
+	creator_btn.text = "+ Tạo Thẻ Mới"
+	creator_btn.custom_minimum_size = Vector2(130, 34)
+	creator_btn.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/card_creator/card_creator.tscn"))
+	h_row.add_child(creator_btn)
+
 	var sync_btn := Button.new()
 	sync_btn.text = "Đồng Bộ"
 	sync_btn.custom_minimum_size = Vector2(96, 34)
