@@ -54,7 +54,8 @@ public class SecurityConfig {
                                 "/actuator/health",
                                 "/api/v1/catalog",
                                 "/api/v1/sessions/exchange",
-                                "/api/v1/sessions/dev-login"
+                                "/api/v1/sessions/dev-login",
+                                "/ws/pvp"
                         ).permitAll()
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated()

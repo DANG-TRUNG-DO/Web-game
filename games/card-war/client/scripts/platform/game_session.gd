@@ -29,6 +29,14 @@ var decks: Array[Dictionary] = []
 var selected_stage_index: int = 0
 var pending_edit_card_code: String = ""
 
+## PvP Online Room state
+var pending_room_code: String = ""
+var battle_mode: String = "PVE" # "PVE" or "PVP"
+var pvp_room_code: String = ""
+var pvp_my_team: String = ""
+var pvp_initial_match_data: Dictionary = {}
+var pvp_client: Node = null
+
 
 func _init() -> void:
 	catalog = CatalogData.new()

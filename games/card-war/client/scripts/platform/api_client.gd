@@ -96,6 +96,28 @@ func fetch_match_history(cursor: String = "", limit: int = 20) -> Dictionary:
 	return await _request_json(HTTPClient.METHOD_GET, path)
 
 
+func create_pvp_room(deck_id: String = "") -> Dictionary:
+	var body := {}
+	if not deck_id.is_empty():
+		body["deckId"] = deck_id
+	return await _request_json(HTTPClient.METHOD_POST, "/api/v1/pvp/rooms", body)
+
+
+func join_pvp_room(room_code: String, deck_id: String = "") -> Dictionary:
+	var body := {"roomCode": room_code.strip_edges().to_upper()}
+	if not deck_id.is_empty():
+		body["deckId"] = deck_id
+	return await _request_json(HTTPClient.METHOD_POST, "/api/v1/pvp/rooms/join", body)
+
+
+func get_pvp_room(room_code: String) -> Dictionary:
+	return await _request_json(HTTPClient.METHOD_GET, "/api/v1/pvp/rooms/%s" % room_code.strip_edges().to_upper().uri_encode())
+
+
+func cancel_pvp_room(room_code: String) -> Dictionary:
+	return await _request_json(HTTPClient.METHOD_DELETE, "/api/v1/pvp/rooms/%s" % room_code.strip_edges().to_upper().uri_encode())
+
+
 func _request_json(
 	method: int,
 	path: String,

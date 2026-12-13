@@ -13,6 +13,10 @@ func _ready() -> void:
 	guest_button.pressed.connect(_on_guest_login_pressed)
 
 	if OS.has_feature("web"):
+		var raw_room := str(JavaScriptBridge.eval("(new URLSearchParams(window.location.search)).get('room') || ''"))
+		var clean_room := raw_room.strip_edges().to_upper()
+		if not clean_room.is_empty():
+			GameSession.get_or_create().pending_room_code = clean_room
 		status_label.text = "Chế độ Cổng Web: đang chờ vé từ Nền tảng..."
 		guest_button.visible = true
 		_auth_provider = WebBridgeAuth.new()

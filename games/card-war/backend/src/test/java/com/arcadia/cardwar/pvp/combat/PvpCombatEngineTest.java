@@ -1,0 +1,75 @@
+package com.arcadia.cardwar.pvp.combat;
+
+import com.arcadia.cardwar.catalog.CardDefinition;
+import com.arcadia.cardwar.catalog.CreatureDefinition;
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class PvpCombatEngineTest {
+
+    @Test
+    void openingHandHidesOpponentCardsAndAllowsSummonAttackAndTurnSwitch() {
+        CreatureDefinition imp = new CreatureDefinition();
+        imp.setCode("flame_imp");
+        imp.setName("Flame Imp");
+        imp.setFaction("FLAME");
+        imp.setBaseHp(30);
+        imp.setBaseAtk(10);
+        imp.setBaseDef(1);
+        imp.setRarity("COMMON");
+        imp.setSpriteKey("flame_imp");
+        imp.setPassiveCode("BLAZING_AURA");
+
+        CardDefinition monCard = new CardDefinition();
+        monCard.setCode("mon_flame_imp");
+        monCard.setName("Tiểu Quỷ Lửa");
+        monCard.setCardType("CREATURE");
+        monCard.setPower(12);
+        monCard.setEffectJson(Map.of("target", "EMPTY_LAND", "creatureCode", "flame_imp"));
+        monCard.setRarity("COMMON");
+        monCard.setArtworkKey("mon_flame_imp");
+        monCard.setDescription("Monster");
+
+        List<CardDefinition> deck = new ArrayList<>();
+        for (int i = 0; i < 15; i++) {
+            deck.add(monCard);
+        }
+
+        PvpCombatEngine engine = new PvpCombatEngine(
+                Map.of("flame_imp", imp),
+                Map.of("mon_flame_imp", monCard),
+                deck,
+                deck,
+                new Random(42)
+        );
+        engine.startMatch(PvpCombatEngine.TEAM_HOST);
+
+        Map<String, Object> hostSnap = engine.buildSnapshotFor(PvpCombatEngine.TEAM_HOST);
+        assertThat(hostSnap.get("isMyTurn")).isEqualTo(true);
+        assertThat((List<?>) hostSnap.get("myHand")).hasSize(5);
+        assertThat(hostSnap.get("enemyHandCount")).isEqualTo(5);
+        assertThat(hostSnap).doesNotContainKey("enemyHand");
+
+        // Guest cannot act on Host's turn
+        PvpCombatEngine.ActionOutcome wrongTurn = engine.summonCreature(PvpCombatEngine.TEAM_GUEST, 0, 0);
+        assertThat(wrongTurn.ok()).isFalse();
+
+        // Host summons on land 0, attacks empty opposite land -> damages Guest hero
+        PvpCombatEngine.ActionOutcome summon = engine.summonCreature(PvpCombatEngine.TEAM_HOST, 0, 0);
+        assertThat(summon.ok()).isTrue();
+
+        PvpCombatEngine.ActionOutcome attack = engine.attackWithCreature(PvpCombatEngine.TEAM_HOST, "H_1");
+        assertThat(attack.ok()).isTrue();
+        assertThat(engine.buildSnapshotFor(PvpCombatEngine.TEAM_GUEST).get("myHeroHp")).isEqualTo(88); // 100 - (10+2)
+
+        PvpCombatEngine.ActionOutcome endTurn = engine.endTurn(PvpCombatEngine.TEAM_HOST);
+        assertThat(endTurn.ok()).isTrue();
+        assertThat(engine.getActiveTeam()).isEqualTo(PvpCombatEngine.TEAM_GUEST);
+    }
+}

@@ -25,6 +25,22 @@ var _collection_box: VBoxContainer
 var _history_box: VBoxContainer
 var _dictionary_tab: Control
 
+# PvP Online Room UI
+var _pvp_client: PvpClient
+var _pvp_room_code_input: LineEdit
+var _pvp_status_label: Label
+var _pvp_code_label: Label
+var _pvp_link_label: Label
+var _pvp_lobby_box: PanelContainer
+var _pvp_host_label: Label
+var _pvp_guest_label: Label
+var _pvp_ready_btn: Button
+var _pvp_cancel_btn: Button
+var _pvp_copy_code_btn: Button
+var _pvp_copy_link_btn: Button
+var _pvp_current_room: Dictionary = {}
+var _pvp_is_ready: bool = false
+
 
 func _ready() -> void:
 	_session = GameSession.get_or_create()
@@ -37,6 +53,14 @@ func _ready() -> void:
 	_rebuild_deck_builder()
 	_rebuild_collection()
 	_load_history()
+
+	if not _session.pending_room_code.is_empty():
+		var code_to_join := _session.pending_room_code
+		_session.pending_room_code = ""
+		_tab_container.current_tab = 1
+		if _pvp_room_code_input != null:
+			_pvp_room_code_input.text = code_to_join
+		_on_pvp_join_pressed()
 
 
 func _load_deck_draft_from_session() -> void:
@@ -141,6 +165,7 @@ func _build_ui() -> void:
 	root.add_child(_tab_container)
 
 	_tab_container.add_child(_build_stages_tab())
+	_tab_container.add_child(_build_pvp_tab())
 	_tab_container.add_child(_build_dictionary_tab())
 	_tab_container.add_child(_build_deck_builder_tab())
 	_tab_container.add_child(_build_collection_tab())
@@ -614,8 +639,325 @@ func _on_sync_pressed() -> void:
 
 
 func _launch_battle(stage_idx: int) -> void:
+	_session.battle_mode = "PVE"
 	_session.selected_stage_index = stage_idx
 	get_tree().change_scene_to_file("res://scenes/battle/battle_scene.tscn")
+
+
+func _build_pvp_tab() -> Control:
+	var page := VBoxContainer.new()
+	page.name = "Đấu Online (PvP)"
+	page.add_theme_constant_override("separation", 14)
+
+	var intro := Label.new()
+	intro.text = "Tạo phòng đấu trực tuyến với bạn bè hoặc nhập Mã phòng / bấm Link mời để tham gia (Server-Authoritative):"
+	intro.add_theme_font_size_override("font_size", 15)
+	intro.add_theme_color_override("font_color", Color(0.86, 0.90, 0.98))
+	page.add_child(intro)
+
+	var top_row := HBoxContainer.new()
+	top_row.add_theme_constant_override("separation", 16)
+	page.add_child(top_row)
+
+	# Panel Tạo Phòng
+	var create_panel := PanelContainer.new()
+	create_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var cp_style := StyleBoxFlat.new()
+	cp_style.bg_color = Color(0.14, 0.18, 0.29, 1.0)
+	cp_style.border_width_left = 2
+	cp_style.border_width_top = 2
+	cp_style.border_width_right = 2
+	cp_style.border_width_bottom = 2
+	cp_style.border_color = Color(0.32, 0.65, 0.96)
+	cp_style.corner_radius_top_left = 12
+	cp_style.corner_radius_top_right = 12
+	cp_style.corner_radius_bottom_left = 12
+	cp_style.corner_radius_bottom_right = 12
+	cp_style.content_margin_left = 16
+	cp_style.content_margin_right = 16
+	cp_style.content_margin_top = 14
+	cp_style.content_margin_bottom = 14
+	create_panel.add_theme_stylebox_override("panel", cp_style)
+	top_row.add_child(create_panel)
+
+	var create_box := VBoxContainer.new()
+	create_box.add_theme_constant_override("separation", 10)
+	create_panel.add_child(create_box)
+
+	var create_title := Label.new()
+	create_title.text = "TẠO PHÒNG ĐẤU MỚI"
+	create_title.add_theme_font_size_override("font_size", 16)
+	create_title.add_theme_color_override("font_color", Color(1.0, 0.86, 0.28))
+	create_box.add_child(create_title)
+
+	var create_btn := Button.new()
+	create_btn.text = "+ Tạo Phòng Ngay"
+	create_btn.custom_minimum_size = Vector2(0, 40)
+	create_btn.pressed.connect(_on_pvp_create_pressed)
+	create_box.add_child(create_btn)
+
+	var code_row := HBoxContainer.new()
+	code_row.add_theme_constant_override("separation", 8)
+	create_box.add_child(code_row)
+
+	_pvp_code_label = Label.new()
+	_pvp_code_label.text = "Mã phòng: ---"
+	_pvp_code_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pvp_code_label.add_theme_font_size_override("font_size", 16)
+	_pvp_code_label.add_theme_color_override("font_color", Color(0.38, 0.96, 0.58))
+	code_row.add_child(_pvp_code_label)
+
+	_pvp_copy_code_btn = Button.new()
+	_pvp_copy_code_btn.text = "Copy Mã"
+	_pvp_copy_code_btn.disabled = true
+	_pvp_copy_code_btn.pressed.connect(_on_copy_room_code)
+	code_row.add_child(_pvp_copy_code_btn)
+
+	var link_row := HBoxContainer.new()
+	link_row.add_theme_constant_override("separation", 8)
+	create_box.add_child(link_row)
+
+	_pvp_link_label = Label.new()
+	_pvp_link_label.text = "Link mời: ---"
+	_pvp_link_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pvp_link_label.clip_text = true
+	_pvp_link_label.add_theme_font_size_override("font_size", 12)
+	_pvp_link_label.add_theme_color_override("font_color", Color(0.75, 0.84, 0.98))
+	link_row.add_child(_pvp_link_label)
+
+	_pvp_copy_link_btn = Button.new()
+	_pvp_copy_link_btn.text = "Copy Link"
+	_pvp_copy_link_btn.disabled = true
+	_pvp_copy_link_btn.pressed.connect(_on_copy_room_link)
+	link_row.add_child(_pvp_copy_link_btn)
+
+	# Panel Tham Gia Phòng
+	var join_panel := PanelContainer.new()
+	join_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	join_panel.add_theme_stylebox_override("panel", cp_style)
+	top_row.add_child(join_panel)
+
+	var join_box := VBoxContainer.new()
+	join_box.add_theme_constant_override("separation", 10)
+	join_panel.add_child(join_box)
+
+	var join_title := Label.new()
+	join_title.text = "THAM GIA BẰNG MÃ PHÒNG"
+	join_title.add_theme_font_size_override("font_size", 16)
+	join_title.add_theme_color_override("font_color", Color(0.45, 0.88, 1.0))
+	join_box.add_child(join_title)
+
+	_pvp_room_code_input = LineEdit.new()
+	_pvp_room_code_input.placeholder_text = "Nhập mã phòng (VD: K7P9M2)"
+	_pvp_room_code_input.max_length = 8
+	join_box.add_child(_pvp_room_code_input)
+
+	var join_btn := Button.new()
+	join_btn.text = "Vào Phòng"
+	join_btn.custom_minimum_size = Vector2(0, 40)
+	join_btn.pressed.connect(_on_pvp_join_pressed)
+	join_box.add_child(join_btn)
+
+	_pvp_status_label = Label.new()
+	_pvp_status_label.text = "Sẵn sàng đấu PvP."
+	_pvp_status_label.add_theme_font_size_override("font_size", 13)
+	_pvp_status_label.add_theme_color_override("font_color", Color(0.95, 0.85, 0.45))
+	page.add_child(_pvp_status_label)
+
+	# Panel Phòng Chờ (Lobby)
+	_pvp_lobby_box = PanelContainer.new()
+	_pvp_lobby_box.visible = false
+	_pvp_lobby_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_pvp_lobby_box.add_theme_stylebox_override("panel", cp_style)
+	page.add_child(_pvp_lobby_box)
+
+	var lobby_v := VBoxContainer.new()
+	lobby_v.add_theme_constant_override("separation", 12)
+	_pvp_lobby_box.add_child(lobby_v)
+
+	var lobby_title := Label.new()
+	lobby_title.text = "PHÒNG CHỜ ĐẤU TRỰC TUYẾN"
+	lobby_title.add_theme_font_size_override("font_size", 16)
+	lobby_title.add_theme_color_override("font_color", Color(1.0, 0.86, 0.28))
+	lobby_v.add_child(lobby_title)
+
+	_pvp_host_label = Label.new()
+	_pvp_host_label.add_theme_font_size_override("font_size", 15)
+	lobby_v.add_child(_pvp_host_label)
+
+	_pvp_guest_label = Label.new()
+	_pvp_guest_label.add_theme_font_size_override("font_size", 15)
+	lobby_v.add_child(_pvp_guest_label)
+
+	var lobby_actions := HBoxContainer.new()
+	lobby_actions.add_theme_constant_override("separation", 12)
+	lobby_v.add_child(lobby_actions)
+
+	_pvp_ready_btn = Button.new()
+	_pvp_ready_btn.text = "Sẵn Sàng Chiến Đấu"
+	_pvp_ready_btn.custom_minimum_size = Vector2(200, 44)
+	_pvp_ready_btn.pressed.connect(_on_pvp_ready_pressed)
+	lobby_actions.add_child(_pvp_ready_btn)
+
+	_pvp_cancel_btn = Button.new()
+	_pvp_cancel_btn.text = "Rời / Hủy Phòng"
+	_pvp_cancel_btn.custom_minimum_size = Vector2(150, 44)
+	_pvp_cancel_btn.pressed.connect(_on_pvp_cancel_pressed)
+	lobby_actions.add_child(_pvp_cancel_btn)
+
+	return page
+
+
+func _ensure_pvp_client() -> void:
+	if _pvp_client != null and is_instance_valid(_pvp_client):
+		return
+	_pvp_client = PvpClient.new()
+	add_child(_pvp_client)
+	_pvp_client.auth_ok.connect(_on_pvp_auth_ok)
+	_pvp_client.room_state_updated.connect(_on_pvp_room_state)
+	_pvp_client.match_started.connect(_on_pvp_match_started)
+	_pvp_client.ws_error.connect(_on_pvp_ws_error)
+	_pvp_client.connection_closed.connect(func():
+		_pvp_status_label.text = "Mất kết nối WebSocket phòng đấu."
+	)
+
+
+func _on_pvp_create_pressed() -> void:
+	if _session.access_token.is_empty():
+		_pvp_status_label.text = "Cần kết nối Backend (Online Mode) để tạo phòng."
+		return
+	_pvp_status_label.text = "Đang tạo phòng..."
+	var deck_id := str(_session.get_active_deck().get("id", ""))
+	var res := await _api.create_pvp_room(deck_id)
+	if not res["ok"] or not (res["data"] is Dictionary):
+		_pvp_status_label.text = "Tạo phòng thất bại (%d): %s" % [int(res.get("status", 0)), str(res.get("error", ""))]
+		return
+	_enter_pvp_lobby(res["data"])
+
+
+func _on_pvp_join_pressed() -> void:
+	if _session.access_token.is_empty():
+		_pvp_status_label.text = "Cần kết nối Backend (Online Mode) để vào phòng."
+		return
+	var code := _pvp_room_code_input.text.strip_edges().to_upper()
+	if code.is_empty():
+		_pvp_status_label.text = "Vui lòng nhập Mã phòng."
+		return
+	_pvp_status_label.text = "Đang vào phòng %s..." % code
+	var deck_id := str(_session.get_active_deck().get("id", ""))
+	var res := await _api.join_pvp_room(code, deck_id)
+	if not res["ok"] or not (res["data"] is Dictionary):
+		_pvp_status_label.text = "Không vào được phòng (%d): %s" % [int(res.get("status", 0)), str(res.get("error", ""))]
+		return
+	_enter_pvp_lobby(res["data"])
+
+
+func _enter_pvp_lobby(room: Dictionary) -> void:
+	_pvp_current_room = room
+	_pvp_is_ready = false
+	var code := str(room.get("roomCode", ""))
+	_pvp_code_label.text = "Mã phòng: %s" % code
+	_pvp_link_label.text = _build_invite_link(code)
+	_pvp_copy_code_btn.disabled = false
+	_pvp_copy_link_btn.disabled = false
+	_pvp_lobby_box.visible = true
+	_update_pvp_lobby_labels(room)
+	_ensure_pvp_client()
+	_pvp_client.connect_to_room(_session.base_url, _session.access_token, code)
+
+
+func _on_pvp_auth_ok(my_team: String, room_code: String) -> void:
+	_session.pvp_my_team = my_team
+	_session.pvp_room_code = room_code
+	_pvp_status_label.text = "Đã kết nối phòng %s (Phe: %s)." % [room_code, my_team]
+
+
+func _on_pvp_room_state(room: Dictionary) -> void:
+	_pvp_current_room = room
+	_update_pvp_lobby_labels(room)
+
+
+func _update_pvp_lobby_labels(room: Dictionary) -> void:
+	var host_name := str(room.get("hostDisplayName", "Chủ phòng"))
+	var host_ready := bool(room.get("hostReady", false))
+	_pvp_host_label.text = "Chủ phòng (HOST): %s  —  %s" % [
+		host_name,
+		"[ĐÃ SẴN SÀNG]" if host_ready else "[Chưa sẵn sàng]"
+	]
+	var guest_name = room.get("guestDisplayName", null)
+	if guest_name == null or str(guest_name).is_empty():
+		_pvp_guest_label.text = "Khách (GUEST): Đang chờ người chơi khác nhập mã hoặc bấm link..."
+		_pvp_ready_btn.disabled = true
+	else:
+		var guest_ready := bool(room.get("guestReady", false))
+		_pvp_guest_label.text = "Khách (GUEST): %s  —  %s" % [
+			str(guest_name),
+			"[ĐÃ SẴN SÀNG]" if guest_ready else "[Chưa sẵn sàng]"
+		]
+		_pvp_ready_btn.disabled = false
+	_pvp_ready_btn.text = "Hủy Sẵn Sàng" if _pvp_is_ready else "Sẵn Sàng Chiến Đấu"
+
+
+func _on_pvp_ready_pressed() -> void:
+	if _pvp_client == null:
+		return
+	_pvp_is_ready = not _pvp_is_ready
+	_pvp_client.send_set_ready(_pvp_is_ready)
+	_pvp_ready_btn.text = "Hủy Sẵn Sàng" if _pvp_is_ready else "Sẵn Sàng Chiến Đấu"
+
+
+func _on_pvp_cancel_pressed() -> void:
+	var code := str(_pvp_current_room.get("roomCode", ""))
+	if not code.is_empty():
+		await _api.cancel_pvp_room(code)
+	if _pvp_client != null:
+		_pvp_client.close_connection()
+	_pvp_lobby_box.visible = false
+	_pvp_code_label.text = "Mã phòng: ---"
+	_pvp_link_label.text = "Link mời: ---"
+	_pvp_copy_code_btn.disabled = true
+	_pvp_copy_link_btn.disabled = true
+	_pvp_status_label.text = "Đã rời phòng."
+
+
+func _on_pvp_match_started(data: Dictionary) -> void:
+	_session.battle_mode = "PVP"
+	_session.pvp_initial_match_data = data
+	if _pvp_client != null and _pvp_client.get_parent() == self:
+		remove_child(_pvp_client)
+		get_tree().root.add_child(_pvp_client)
+	_session.pvp_client = _pvp_client
+	get_tree().change_scene_to_file("res://scenes/battle/battle_scene.tscn")
+
+
+func _on_pvp_ws_error(code: String, message: String) -> void:
+	_pvp_status_label.text = "Lỗi [%s]: %s" % [code, message]
+
+
+func _build_invite_link(room_code: String) -> String:
+	if OS.has_feature("web"):
+		var ref_origin := str(JavaScriptBridge.eval("document.referrer ? new URL(document.referrer).origin : window.location.origin"))
+		if ref_origin.is_empty() or ref_origin == "null":
+			ref_origin = "http://localhost:3000"
+		if ref_origin.ends_with(":3001"):
+			return "%s/?room=%s" % [ref_origin, room_code]
+		return "%s/play/card-war?room=%s" % [ref_origin, room_code]
+	return "http://localhost:3000/play/card-war?room=%s" % room_code
+
+
+func _on_copy_room_code() -> void:
+	var code := str(_pvp_current_room.get("roomCode", ""))
+	if not code.is_empty():
+		DisplayServer.clipboard_set(code)
+		_pvp_status_label.text = "Đã copy mã phòng: %s" % code
+
+
+func _on_copy_room_link() -> void:
+	var code := str(_pvp_current_room.get("roomCode", ""))
+	if not code.is_empty():
+		var link := _build_invite_link(code)
+		DisplayServer.clipboard_set(link)
+		_pvp_status_label.text = "Đã copy link mời: %s" % link
 
 
 static func _difficulty_color(diff: String) -> Color:
