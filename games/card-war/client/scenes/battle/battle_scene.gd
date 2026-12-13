@@ -1,5 +1,7 @@
 extends Control
 
+const PvpClientScript = preload("res://scripts/platform/pvp_client.gd")
+
 ## BattleScene 5-Land (không Energy, toàn bộ Tiếng Việt).
 ## Quy trình 1 lượt: Rút bài (tự động) -> Đặt Quái Vật -> Dùng Phép -> Kĩ Năng -> Tấn Công -> Kết Thúc Lượt.
 
@@ -7,7 +9,7 @@ var _session: GameSession
 var _api: ApiClient
 var _catalog: CatalogData
 var _engine: CombatEngine
-var _pvp_client: PvpClient
+var _pvp_client: PvpClientScript
 var _current_stage_index: int = 0
 var _match_idempotency_key: String = ""
 var _match_start_msec: int = 0
@@ -1164,7 +1166,7 @@ func _show_result_overlay(winner: String, summary: Dictionary) -> void:
 func _init_pvp_match(initial_data: Dictionary) -> void:
 	if _stage_selector != null:
 		_stage_selector.visible = false
-	_pvp_client = _session.pvp_client as PvpClient
+	_pvp_client = _session.pvp_client as PvpClientScript
 	_pvp_client.action_result.connect(_on_pvp_action_result)
 	_pvp_client.state_snapshot.connect(_on_pvp_state_snapshot)
 	_pvp_client.match_ended.connect(_on_pvp_match_ended)
@@ -1330,7 +1332,9 @@ static func _make_hud_label(text: String, color: Color, font_size: int) -> Label
 	return lbl
 
 
-class _BattlefieldBackdrop extends Control:
+class _BattlefieldBackdrop extends Control
+
+const PvpClientScript = preload("res://scripts/platform/pvp_client.gd"):
 	func _draw() -> void:
 		var w := size.x
 		var h := size.y
@@ -1339,7 +1343,9 @@ class _BattlefieldBackdrop extends Control:
 		draw_line(Vector2(36, 328), Vector2(w - 36, 328), Color(0.95, 0.85, 0.45, 0.45), 3.0)
 
 
-class _ArenaDropZone extends Control:
+class _ArenaDropZone extends Control
+
+const PvpClientScript = preload("res://scripts/platform/pvp_client.gd"):
 	signal card_dropped_on_arena(hand_index: int)
 
 	func _can_drop_data(_at_position: Vector2, data: Variant) -> bool:
@@ -1350,7 +1356,9 @@ class _ArenaDropZone extends Control:
 			card_dropped_on_arena.emit(int(data.get("hand_index", -1)))
 
 
-class _DragArrowOverlay extends Control:
+class _DragArrowOverlay extends Control
+
+const PvpClientScript = preload("res://scripts/platform/pvp_client.gd"):
 	var _active: bool = false
 	var _origin: Vector2 = Vector2.ZERO
 	var _color: Color = Color(0.36, 0.96, 0.56)

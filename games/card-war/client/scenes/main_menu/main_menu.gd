@@ -20,13 +20,14 @@ var _deck_cards_grid: VBoxContainer
 var _deck_count_label: Label
 
 const CardDictionaryScene = preload("res://scenes/card_dictionary/card_dictionary.gd")
+const PvpClientScript = preload("res://scripts/platform/pvp_client.gd")
 
 var _collection_box: VBoxContainer
 var _history_box: VBoxContainer
 var _dictionary_tab: Control
 
 # PvP Online Room UI
-var _pvp_client: PvpClient
+var _pvp_client: PvpClientScript
 var _pvp_room_code_input: LineEdit
 var _pvp_status_label: Label
 var _pvp_code_label: Label
@@ -811,7 +812,7 @@ func _build_pvp_tab() -> Control:
 func _ensure_pvp_client() -> void:
 	if _pvp_client != null and is_instance_valid(_pvp_client):
 		return
-	_pvp_client = PvpClient.new()
+	_pvp_client = PvpClientScript.new()
 	add_child(_pvp_client)
 	_pvp_client.auth_ok.connect(_on_pvp_auth_ok)
 	_pvp_client.room_state_updated.connect(_on_pvp_room_state)
