@@ -9,6 +9,10 @@ var _failed: int = 0
 
 
 func _init() -> void:
+	call_deferred("_run_all")
+
+
+func _run_all() -> void:
 	print("=== Kiểm thử Combat Engine 5-Land (Tiếng Việt) ===")
 
 	_test_catalog_completeness()
@@ -18,6 +22,14 @@ func _init() -> void:
 	_test_passive_immunity_and_adjacent_buff_recall()
 	_test_active_skill_conditions_and_before_attack()
 	_test_full_ai_vs_ai_5_land_match()
+	_test_end_turn_immediately_on_turn_1_allows_turn_2_actions()
+	_test_image_bg_remover_preserves_inner_white_eyes()
+	_test_edit_and_restore_default_cards()
+	_test_card_ui_template_layout_and_stars()
+	_test_card_dictionary_renders_all_card_uis()
+	_test_scenes_instantiate_and_card_creator_edits_default()
+	_test_skill_ready_vfx_indicators()
+	_test_admin_roles_and_remote_catalog_sync()
 
 	print("=== Kết quả: %d đạt, %d lỗi ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
@@ -41,8 +53,8 @@ func _assert_eq(actual, expected, msg: String) -> void:
 
 func _test_catalog_completeness() -> void:
 	var cat := CatalogData.new()
-	_assert_eq(cat.creatures.size(), 5, "Catalog có 5 quái vật")
-	_assert_eq(cat.cards.size(), 15, "Catalog có 15 lá bài")
+	_assert_true(cat.creatures.size() >= 5, "Catalog có ít nhất 5 quái vật mặc định")
+	_assert_true(cat.cards.size() >= 15, "Catalog có ít nhất 15 lá bài mặc định")
 	_assert_eq(cat.stages.size(), 3, "Catalog có 3 màn PvE")
 	_assert_eq(cat.get_default_player_deck().size(), 15, "Bộ bài mặc định có 15 lá")
 
@@ -229,3 +241,269 @@ static func _find_card_idx(hand: Array[CardDef], code: String) -> int:
 		if hand[i].code == code:
 			return i
 	return 0
+
+
+func _test_end_turn_immediately_on_turn_1_allows_turn_2_actions() -> void:
+	var cat := CatalogData.new()
+	var engine := CombatEngine.new(1234)
+	var stage := cat.get_stage("stage_novice")
+	engine.start_match(stage, cat.get_default_player_deck(), cat.build_card_list(stage.enemy_deck))
+
+	# Vào trận bấm Kết Thúc Lượt ngay ở lượt 1 (chưa đặt quái nào)
+	_assert_eq(engine.state.turn_number, 1, "Bắt đầu ở Lượt 1")
+	engine.end_player_turn()
+	engine.run_full_ai_turn(cat)
+
+	_assert_eq(engine.state.turn_number, 2, "Chuyển sang Lượt 2 sau lượt AI")
+	_assert_true(engine.turn_manager.is_player_active(), "Người chơi được hành động ở Lượt 2")
+	_assert_true(engine.turn_manager.can_summon(), "Bước hiện tại là SUMMON (Đặt Quái Vật)")
+
+	# Đặt toàn bộ quái vật trên tay xuống các Land trống ở Lượt 2
+	var summoned_count := 0
+	for land_idx in range(GameState.LAND_COUNT):
+		var m_idx := -1
+		for h_i in range(engine.state.player_deck.hand.size()):
+			if engine.state.player_deck.hand[h_i].is_creature_card():
+				m_idx = h_i
+				break
+		if m_idx < 0:
+			break
+		if engine.summon_creature(GameState.TEAM_PLAYER, m_idx, land_idx, cat):
+			summoned_count += 1
+	_assert_true(summoned_count >= 2, "Đặt được các quái vật lên sân ở Lượt 2 sau khi bỏ qua Lượt 1")
+
+
+func _test_image_bg_remover_preserves_inner_white_eyes() -> void:
+	# Tạo ảnh 64x64 nền trắng, ở giữa có khối đỏ 30x30 và 1 điểm mắt trắng 4x4 bên trong
+	var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	img.fill(Color.WHITE)
+	for y in range(17, 47):
+		for x in range(17, 47):
+			img.set_pixel(x, y, Color(0.85, 0.20, 0.20, 1.0))
+	for y in range(24, 28):
+		for x in range(24, 28):
+			img.set_pixel(x, y, Color.WHITE) # Mắt trắng nằm bên trong nhân vật
+
+	var clean := ImageBgRemover.process_image(img, 0.16, true)
+	# Góc ngoài phải trong suốt
+	_assert_true(clean.get_pixel(0, 0).a < 0.05, "Góc nền ngoài được tách thành trong suốt")
+	# Ảnh được crop gọn nhỏ hơn 64x64
+	_assert_true(clean.get_width() < 45 and clean.get_height() < 45, "Ảnh sau tách nền được cắt gọn vừa nhân vật")
+	# Tâm nhân vật (nơi có mắt trắng) vẫn giữ alpha == 1.0 (không bị đục lỗ)
+	var mid_pixel := clean.get_pixel(clean.get_width() / 2, clean.get_height() / 2)
+	_assert_true(mid_pixel.a > 0.95, "Bên trong nhân vật vẫn giữ nguyên độ đục")
+
+
+func _test_edit_and_restore_default_cards() -> void:
+	# Sao lưu file user://custom_cards.json thực tế của người dùng (nếu có) trước khi kiểm thử
+	var had_backup := FileAccess.file_exists(CatalogData.CUSTOM_CARDS_PATH)
+	var backup_text := FileAccess.get_file_as_string(CatalogData.CUSTOM_CARDS_PATH) if had_backup else ""
+
+	var cat := CatalogData.new()
+	_assert_true(cat.is_default_card("mon_corn_knight"), "mon_corn_knight được nhận diện là thẻ khởi tạo")
+
+	var orig_entry := cat.get_editable_entry("mon_corn_knight")
+	_assert_true(orig_entry.has("card") and orig_entry.has("creature"), "Trích xuất được dữ liệu chỉnh sửa của thẻ khởi tạo")
+	_assert_eq(str(orig_entry["creature"]["code"]), "corn_knight", "Giữ nguyên mã creature_code gốc corn_knight")
+
+	var orig_hp := int(orig_entry["creature"]["baseHp"])
+	var edited := orig_entry.duplicate(true)
+	edited["creature"]["baseHp"] = 77
+	edited["creature"]["baseAtk"] = 19
+	edited["creature"]["baseDef"] = 6
+	edited["card"]["rarity"] = "HUYỀN THOẠI"
+	_assert_true(cat.save_custom_entry(edited), "Lưu bản chỉnh sửa của thẻ khởi tạo thành công")
+	_assert_true(cat.has_custom_override("mon_corn_knight"), "Ghi nhận trạng thái thẻ gốc đã được sửa")
+	_assert_eq(cat.get_creature("corn_knight").base_hp, 77, "HP của Hiệp Sĩ Bắp cập nhật trực tiếp lên 77")
+	_assert_eq(cat.get_card("mon_corn_knight").rarity, "HUYỀN THOẠI", "Độ hiếm thẻ gốc cập nhật thành HUYỀN THOẠI")
+
+	# Khôi phục thẻ khởi tạo về mặc định
+	cat.delete_custom_entry("mon_corn_knight")
+	_assert_true(not cat.has_custom_override("mon_corn_knight"), "Đã gỡ bản ghi đè của thẻ khởi tạo")
+	_assert_eq(cat.get_creature("corn_knight").base_hp, orig_hp, "Khôi phục đúng HP gốc của Hiệp Sĩ Bắp")
+
+	# Trả lại nguyên trạng user://custom_cards.json
+	if had_backup:
+		var f := FileAccess.open(CatalogData.CUSTOM_CARDS_PATH, FileAccess.WRITE)
+		if f != null:
+			f.store_string(backup_text)
+			f.close()
+	elif FileAccess.file_exists(CatalogData.CUSTOM_CARDS_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(CatalogData.CUSTOM_CARDS_PATH))
+
+
+func _test_card_ui_template_layout_and_stars() -> void:
+	_assert_eq(CardUI.rarity_to_stars("THƯỜNG"), 1, "Thẻ Thường / Normal có 1 sao")
+	_assert_eq(CardUI.rarity_to_stars("NORMAL"), 1, "NORMAL có 1 sao")
+	_assert_eq(CardUI.rarity_to_stars("HIẾM"), 2, "Thẻ Hiếm có 2 sao")
+	_assert_eq(CardUI.rarity_to_stars("SỬ THI"), 3, "Thẻ Sử Thi có 3 sao")
+	_assert_eq(CardUI.rarity_to_stars("HUYỀN THOẠI"), 4, "Thẻ Huyền Thoại có 4 sao")
+	_assert_eq(CardUI.rarity_to_stars("THẦN THOẠI"), 5, "Thẻ Thần Thoại có 5 sao")
+
+	var cat := CatalogData.new()
+	var card_ui := CardUI.new()
+	root.add_child(card_ui)
+	card_ui.setup(0, cat.get_card("mon_corn_knight"), true, false, cat)
+
+	var art_box := card_ui.get_node_or_null("ArtworkBox") as Control
+	_assert_true(art_box != null, "CardUI có khung ảnh ArtworkBox")
+	if art_box != null:
+		_assert_eq(int(round(art_box.size.y)), int(round(CardUI.CARD_H * 0.5)), "Chiều cao ảnh bằng đúng 1/2 chiều cao card (98/196)")
+
+	var name_lbl := card_ui.get_node_or_null("NameLabel") as Label
+	var hp_lbl := card_ui.get_node_or_null("HpLabel") as Label
+	var atk_lbl := card_ui.get_node_or_null("AtkLabel") as Label
+	var def_lbl := card_ui.get_node_or_null("DefLabel") as Label
+	var elem_icon := card_ui.get_node_or_null("ElementIcon") as TextureRect
+	var atk_icon := card_ui.get_node_or_null("AtkIcon") as TextureRect
+	var def_icon := card_ui.get_node_or_null("DefIcon") as TextureRect
+	var star_icon := card_ui.get_node_or_null("StarIcon_0") as TextureRect
+	var sp_box := card_ui.get_node_or_null("SkillPassiveBox") as RichTextLabel
+	var cdef := cat.get_creature("corn_knight")
+	_assert_true(name_lbl != null, "CardUI có NameLabel")
+	if name_lbl != null:
+		_assert_eq(name_lbl.vertical_alignment, VERTICAL_ALIGNMENT_CENTER, "Tên card căn giữa dọc")
+		_assert_true(name_lbl.get_theme_font_size("font_size") <= 7, "Tên card cỡ chữ nhỏ <= 7 (thực tế=%d)" % name_lbl.get_theme_font_size("font_size"))
+		_assert_true(name_lbl.size.y <= 14.0, "Ô tên card giảm 1/3 chiều cao (size.y=%s)" % str(name_lbl.size.y))
+	_assert_true(hp_lbl != null and hp_lbl.text == str(cdef.base_hp), "Góc trên trái hiển thị đúng HP")
+	_assert_true(atk_lbl != null and atk_lbl.text == str(cdef.base_atk), "Góc dưới trái hiển thị đúng ATK")
+	_assert_true(def_lbl != null and def_lbl.text == str(cdef.base_def), "Góc dưới phải hiển thị đúng DEF")
+	_assert_true(elem_icon != null and elem_icon.texture != null, "Hiển thị icon thuộc tính mới từ assets/art/icons")
+	_assert_true(atk_icon != null and atk_icon.texture != null and def_icon != null and def_icon.texture != null, "Hiển thị icon ATK/DEF mới từ assets/art/icons")
+	_assert_true(star_icon != null and star_icon.texture != null, "Hiển thị icon sao độ hiếm từ star.svg")
+	_assert_true(sp_box != null and sp_box.text.find(cdef.passive_name) >= 0 and sp_box.text.find(cdef.skill_name) >= 0, "Nửa dưới hiển thị đầy đủ Nội tại và Kĩ năng")
+	card_ui.free()
+
+	# Kiểm tra bài phép không vẽ vòng tròn HP góc trên trái & bỏ góc trên phải
+	var spell_ui := CardUI.new()
+	spell_ui.setup(0, cat.get_card("spl_fireball"), true, false, cat)
+	_assert_true(spell_ui.get_node_or_null("HpLabel") == null, "Bài phép không có nhãn/huy hiệu tròn góc trên trái")
+	_assert_true(spell_ui.get_node_or_null("ElementIcon") == null, "Bài phép bỏ phần góc trên bên phải")
+	spell_ui.free()
+
+
+func _test_card_dictionary_renders_all_card_uis() -> void:
+	var packed := load("res://scenes/card_dictionary/card_dictionary.tscn") as PackedScene
+	_assert_true(packed != null, "Nạp được scene Từ Điển Thẻ card_dictionary.tscn")
+	if packed == null:
+		return
+	var dict_scene: Control = packed.instantiate()
+	root.add_child(dict_scene)
+	var flow: HFlowContainer = dict_scene._cards_flow
+	var expected_count := GameSession.get_or_create().catalog.cards.size()
+	_assert_eq(flow.get_child_count(), expected_count, "Từ Điển Thẻ hiển thị đủ toàn bộ các loại thẻ trong Catalog")
+	var card_ui_count := 0
+	for slot in flow.get_children():
+		for sub in slot.get_children():
+			if sub is CardUI:
+				card_ui_count += 1
+	_assert_eq(card_ui_count, expected_count, "Mỗi thẻ trong Từ Điển đều được hiển thị dưới dạng CardUI")
+	dict_scene.free()
+
+
+func _test_scenes_instantiate_and_card_creator_edits_default() -> void:
+	var menu_packed := load("res://scenes/main_menu/main_menu.tscn") as PackedScene
+	_assert_true(menu_packed != null, "Nạp được main_menu.tscn")
+	var menu := menu_packed.instantiate()
+	root.add_child(menu)
+	_assert_true(menu._dictionary_tab != null, "MainMenu có tab Từ Điển Thẻ")
+	menu.free()
+
+	var session := GameSession.get_or_create()
+	session.set_roles(["PLAYER"])
+	var creator_packed := load("res://scenes/card_creator/card_creator.tscn") as PackedScene
+	_assert_true(creator_packed != null, "Nạp được card_creator.tscn")
+	var blocked_creator := creator_packed.instantiate()
+	root.add_child(blocked_creator)
+	_assert_true(blocked_creator._save_btn.disabled, "Người chơi thường bị khóa nút lưu trong CardCreator")
+	blocked_creator.free()
+
+	session.set_roles(["PLAYER", "ADMIN"])
+	session.pending_edit_card_code = "mon_flame_drake"
+	var creator := creator_packed.instantiate()
+	root.add_child(creator)
+	_assert_eq(creator._editing_code, "mon_flame_drake", "CardCreator mở trực tiếp thẻ khởi tạo mon_flame_drake để sửa")
+	_assert_eq(creator._editing_creature_code, "flame_drake", "CardCreator giữ đúng creature_code flame_drake")
+	var built: Dictionary = creator._build_entry_dict(true)
+	_assert_eq(str(built["creature"]["code"]), "flame_drake", "Khi lưu thẻ gốc không bị đổi mã thành _unit")
+	_assert_eq(str(built["creature"]["passiveCode"]), "PYRO_SCALE", "Giữ đúng passiveCode của thẻ khởi tạo")
+	_assert_eq(str(built["creature"]["skillCode"]), "DRAGON_ROAR", "Giữ đúng skillCode của thẻ khởi tạo")
+	creator.free()
+	session.set_roles(["PLAYER"])
+
+
+func _test_skill_ready_vfx_indicators() -> void:
+	var cat := CatalogData.new()
+	var slot := LandSlot.new()
+	root.add_child(slot)
+	slot.setup(GameState.TEAM_PLAYER, 0)
+
+	var knight_def := cat.get_creature("corn_knight")
+	var inst := CreatureInstance.new("P_test_1", GameState.TEAM_PLAYER, 0, knight_def)
+	inst.shield = 8
+	var c_node := slot.bind_creature(inst)
+	_assert_true(c_node._hp_bar_bg.size.y <= 3.0 and is_equal_approx(c_node._hp_bar_bg.size.x, 168.0), "Thanh HP dạng line mỏng 2px và giữ đủ chiều rộng 168px")
+
+	# 1. Khi đủ điều kiện kĩ năng -> bật hào quang, hạt sao & nút ✦ Kĩ năng phát sáng
+	slot.update_action_buttons(true, true, "", true)
+	_assert_true(slot.is_skill_ready, "LandSlot bật trạng thái is_skill_ready khi kĩ năng sẵn sàng")
+	_assert_true(c_node.is_skill_ready, "CreatureNode bật trạng thái is_skill_ready")
+	_assert_true(c_node._skill_aura_back.visible and c_node._skill_sparks_front.visible, "Hào quang ma trận & hạt sao hiển thị quanh quái vật")
+	_assert_eq(slot._skill_btn.text, "✦ Kĩ năng", "Nút kĩ năng đổi sang ✦ Kĩ năng phát sáng")
+
+	# 2. Sau khi đã dùng kĩ năng trong lượt -> tắt hào quang & đổi nhãn Đã dùng
+	inst.skill_used_this_turn = true
+	slot.update_action_buttons(false, false, "Đã dùng kĩ năng trong lượt này", true)
+	_assert_true(not slot.is_skill_ready and not c_node.is_skill_ready, "Tắt hào quang sau khi đã kích hoạt kĩ năng")
+	_assert_true(not c_node._skill_aura_back.visible and not c_node._skill_sparks_front.visible, "Ẩn vòng ma trận & hạt sao khi kĩ năng không còn sẵn sàng")
+	_assert_eq(slot._skill_btn.text, "Đã dùng", "Nút kĩ năng hiển thị trạng thái Đã dùng")
+
+	# 3. Khi đang hồi chiêu -> hiển thị số lượt hồi
+	inst.skill_used_this_turn = false
+	inst.skill_cooldown_left = 2
+	slot.update_action_buttons(false, false, "Đang hồi chiêu (2 lượt)", true)
+	_assert_eq(slot._skill_btn.text, "Hồi (2L)", "Nút kĩ năng hiển thị số lượt hồi chiêu còn lại")
+
+	slot.free()
+
+
+func _test_admin_roles_and_remote_catalog_sync() -> void:
+	var sess := GameSession.new()
+	_assert_true(not sess.is_admin(), "Mặc định phiên người chơi không có quyền ADMIN")
+	sess.set_roles(["PLAYER", "ADMIN"])
+	_assert_true(sess.is_admin(), "GameSession nhận diện đúng quyền ADMIN")
+	sess.set_roles(["PLAYER"])
+	_assert_true(not sess.is_admin(), "Hạ quyền về PLAYER thì is_admin() trả về false")
+
+	var cat := CatalogData.new()
+	cat.apply_remote_catalog({
+		"creatures": [{
+			"code": "sky_phoenix",
+			"name": "Phượng Hoàng Bầu Trời",
+			"faction": "LỬA",
+			"baseHp": 46,
+			"baseAtk": 14,
+			"baseDef": 3,
+			"rarity": "HUYỀN THOẠI",
+			"spriteKey": "flame_drake",
+			"isCustom": true,
+		}],
+		"cards": [{
+			"code": "mon_sky_phoenix",
+			"name": "Phượng Hoàng Bầu Trời",
+			"cardType": "CREATURE",
+			"power": 14,
+			"rarity": "HUYỀN THOẠI",
+			"artworkKey": "mon_sky_phoenix",
+			"description": "Thẻ do Admin tạo",
+			"effect": {"target": "EMPTY_LAND", "creatureCode": "sky_phoenix"},
+			"isCustom": true,
+		}],
+	})
+	var remote_card := cat.get_card("mon_sky_phoenix")
+	_assert_true(remote_card != null, "CatalogData đồng bộ được thẻ mới do Admin tạo")
+	if remote_card != null:
+		_assert_eq(remote_card.creature_code, "sky_phoenix", "CardDef tự trích xuất creature_code từ effect.creatureCode")
+		_assert_eq(remote_card.display_name, "Phượng Hoàng Bầu Trời", "Tên thẻ đồng bộ chính xác")
+	var remote_cr := cat.get_creature("sky_phoenix")
+	_assert_true(remote_cr != null, "CatalogData đồng bộ được quái vật mới do Admin tạo")

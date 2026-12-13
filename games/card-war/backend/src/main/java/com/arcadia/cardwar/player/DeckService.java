@@ -20,7 +20,8 @@ import java.util.UUID;
 public class DeckService {
 
     public static final int REQUIRED_CREATURES = 3;
-    public static final int REQUIRED_CARDS = 15;
+    public static final int MIN_REQUIRED_CARDS = 15;
+    public static final int MAX_ALLOWED_CARDS = 60;
     public static final int MAX_COPIES_PER_CARD = 3;
 
     private final PlayerDeckRepository deckRepo;
@@ -82,8 +83,12 @@ public class DeckService {
     }
 
     private void validateCards(UUID playerId, List<String> cardCodes) {
-        if (cardCodes == null || cardCodes.size() != REQUIRED_CARDS) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid Deck", "Deck must contain exactly 15 cards");
+        if (cardCodes == null || cardCodes.size() < MIN_REQUIRED_CARDS || cardCodes.size() > MAX_ALLOWED_CARDS) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "Invalid Deck",
+                    "Deck must contain between " + MIN_REQUIRED_CARDS + " and " + MAX_ALLOWED_CARDS + " cards"
+            );
         }
         Map<String, Integer> ownedQty = new HashMap<>();
         for (PlayerCard pc : cardRepo.findByPlayerIdOrderByCardCodeAsc(playerId)) {
@@ -105,7 +110,7 @@ public class DeckService {
     public record UpdateDeckRequest(
             @NotBlank @Size(max = 80) String name,
             @NotNull @Size(min = 3, max = 3) List<String> creatureCodes,
-            @NotNull @Size(min = 15, max = 15) List<String> cardCodes,
+            @NotNull @Size(min = 15, max = 60) List<String> cardCodes,
             @NotNull Long version
     ) {}
 

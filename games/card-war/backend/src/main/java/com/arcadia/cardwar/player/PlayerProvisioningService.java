@@ -1,5 +1,9 @@
 package com.arcadia.cardwar.player;
 
+import com.arcadia.cardwar.catalog.CardDefinition;
+import com.arcadia.cardwar.catalog.CardDefinitionRepository;
+import com.arcadia.cardwar.catalog.CreatureDefinition;
+import com.arcadia.cardwar.catalog.CreatureDefinitionRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,17 +23,16 @@ public class PlayerProvisioningService {
     );
 
     public static final List<String> STARTER_DECK_CARDS = List.of(
-            "atk_claw_swipe", "atk_claw_swipe",
-            "atk_corn_smash", "atk_corn_smash",
-            "atk_pierce_fang",
-            "atk_flame_rush",
-            "atk_vampiric_bite",
+            "mon_corn_knight", "mon_corn_knight",
+            "mon_flame_imp", "mon_flame_imp",
+            "mon_plains_pup", "mon_plains_pup",
+            "mon_swamp_toad",
+            "mon_flame_drake",
             "spl_fireball", "spl_fireball",
             "spl_meteor_rain",
             "spl_zap_bolt",
             "buf_honey_heal", "buf_honey_heal",
-            "buf_bark_shield",
-            "buf_battle_cry"
+            "buf_bark_shield"
     );
 
     private static final Map<String, Integer> STARTER_CARD_QUANTITIES = buildStarterCards();
@@ -38,23 +41,29 @@ public class PlayerProvisioningService {
     private final PlayerCreatureRepository creatureRepo;
     private final PlayerCardRepository cardRepo;
     private final PlayerDeckRepository deckRepo;
+    private final CardDefinitionRepository cardDefRepo;
+    private final CreatureDefinitionRepository creatureDefRepo;
 
     public PlayerProvisioningService(
             PlayerProgressionRepository progressionRepo,
             PlayerCreatureRepository creatureRepo,
             PlayerCardRepository cardRepo,
-            PlayerDeckRepository deckRepo
+            PlayerDeckRepository deckRepo,
+            CardDefinitionRepository cardDefRepo,
+            CreatureDefinitionRepository creatureDefRepo
     ) {
         this.progressionRepo = progressionRepo;
         this.creatureRepo = creatureRepo;
         this.cardRepo = cardRepo;
         this.deckRepo = deckRepo;
+        this.cardDefRepo = cardDefRepo;
+        this.creatureDefRepo = creatureDefRepo;
     }
 
     @Transactional
     public PlayerProgression ensureProvisioned(UUID playerId, String displayName) {
         String safeName = (displayName == null || displayName.isBlank()) ? "CardWarPlayer" : displayName;
-        return progressionRepo.findById(playerId)
+        PlayerProgression prog = progressionRepo.findById(playerId)
                 .map(existing -> {
                     if (!existing.getDisplayName().equals(safeName)) {
                         existing.setDisplayName(safeName);
@@ -64,6 +73,24 @@ public class PlayerProvisioningService {
                     return existing;
                 })
                 .orElseGet(() -> provisionNewPlayer(playerId, safeName));
+        syncCustomCatalogToPlayer(playerId);
+        return prog;
+    }
+
+    /**
+     * Ensures every player automatically owns copies of all Admin-created custom cards and creatures.
+     */
+    private void syncCustomCatalogToPlayer(UUID playerId) {
+        for (CreatureDefinition creature : creatureDefRepo.findByCustomTrue()) {
+            if (!creatureRepo.existsByPlayerIdAndCreatureCode(playerId, creature.getCode())) {
+                creatureRepo.save(new PlayerCreature(playerId, creature.getCode()));
+            }
+        }
+        for (CardDefinition card : cardDefRepo.findByCustomTrue()) {
+            if (cardRepo.findByPlayerIdAndCardCode(playerId, card.getCode()).isEmpty()) {
+                cardRepo.save(new PlayerCard(playerId, card.getCode(), 3));
+            }
+        }
     }
 
     private PlayerProgression provisionNewPlayer(UUID playerId, String displayName) {
@@ -89,6 +116,11 @@ public class PlayerProvisioningService {
 
     private static Map<String, Integer> buildStarterCards() {
         Map<String, Integer> map = new LinkedHashMap<>();
+        map.put("mon_corn_knight", 3);
+        map.put("mon_flame_imp", 3);
+        map.put("mon_swamp_toad", 3);
+        map.put("mon_plains_pup", 3);
+        map.put("mon_flame_drake", 3);
         map.put("atk_claw_swipe", 3);
         map.put("atk_corn_smash", 3);
         map.put("atk_pierce_fang", 2);

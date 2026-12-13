@@ -21,8 +21,17 @@ public class BattleHistory {
     @Column(name = "player_id", nullable = false)
     private UUID playerId;
 
-    @Column(name = "stage_code", nullable = false)
+    @Column(name = "stage_code")
     private String stageCode;
+
+    @Column(nullable = false)
+    private String mode = "PVE";
+
+    @Column(name = "room_id")
+    private UUID roomId;
+
+    @Column(name = "opponent_player_id")
+    private UUID opponentPlayerId;
 
     @Column(name = "deck_id", nullable = false)
     private UUID deckId;
@@ -71,6 +80,27 @@ public class BattleHistory {
         this.playedAt = Instant.now();
     }
 
+    public static BattleHistory forPvp(
+            UUID idempotencyKey,
+            UUID playerId,
+            UUID opponentPlayerId,
+            UUID roomId,
+            UUID deckId,
+            String result,
+            int score,
+            int expGained,
+            int goldGained,
+            int durationSeconds
+    ) {
+        BattleHistory bh = new BattleHistory(
+                idempotencyKey, playerId, null, deckId, result, score, expGained, goldGained, durationSeconds
+        );
+        bh.mode = "PVP";
+        bh.roomId = roomId;
+        bh.opponentPlayerId = opponentPlayerId;
+        return bh;
+    }
+
     public UUID getId() { return id; }
     public UUID getIdempotencyKey() { return idempotencyKey; }
     public UUID getPlayerId() { return playerId; }
@@ -82,4 +112,7 @@ public class BattleHistory {
     public int getGoldGained() { return goldGained; }
     public int getDurationSeconds() { return durationSeconds; }
     public Instant getPlayedAt() { return playedAt; }
+    public String getMode() { return mode; }
+    public UUID getRoomId() { return roomId; }
+    public UUID getOpponentPlayerId() { return opponentPlayerId; }
 }

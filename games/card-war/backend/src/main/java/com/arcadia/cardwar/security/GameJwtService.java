@@ -12,6 +12,7 @@ import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -32,9 +33,23 @@ public class GameJwtService {
     }
 
     public String issueToken(UUID playerId, String displayName) {
+        return issueToken(playerId, displayName, List.of("PLAYER"));
+    }
+
+    public String issueToken(UUID playerId, String displayName, List<String> roles) {
         try {
             long now = Instant.now().getEpochSecond();
             long exp = now + jwtProps.ttlSeconds();
+            List<String> normalizedRoles = (roles == null || roles.isEmpty())
+                    ? List.of("PLAYER")
+                    : roles.stream()
+                            .filter(r -> r != null && !r.isBlank())
+                            .map(r -> r.trim().toUpperCase())
+                            .distinct()
+                            .toList();
+            if (normalizedRoles.isEmpty()) {
+                normalizedRoles = List.of("PLAYER");
+            }
 
             Map<String, Object> header = Map.of("alg", "HS256", "typ", "JWT");
             Map<String, Object> payload = new LinkedHashMap<>();
@@ -42,6 +57,7 @@ public class GameJwtService {
             payload.put("aud", jwtProps.audience());
             payload.put("sub", playerId.toString());
             payload.put("name", displayName);
+            payload.put("roles", normalizedRoles);
             payload.put("iat", now);
             payload.put("exp", exp);
 
@@ -89,7 +105,21 @@ public class GameJwtService {
 
             UUID playerId = UUID.fromString(String.valueOf(claims.get("sub")));
             String displayName = String.valueOf(claims.getOrDefault("name", "Player"));
-            return Optional.of(new GamePrincipal(playerId, displayName));
+            List<String> roles = List.of("PLAYER");
+            Object rawRoles = claims.get("roles");
+            if (rawRoles instanceof List<?> list && !list.isEmpty()) {
+                roles = list.stream()
+                        .map(String::valueOf)
+                        .map(String::trim)
+                        .filter(s -> !s.isEmpty())
+                        .map(String::toUpperCase)
+                        .distinct()
+                        .toList();
+                if (roles.isEmpty()) {
+                    roles = List.of("PLAYER");
+                }
+            }
+            return Optional.of(new GamePrincipal(playerId, displayName, roles));
         } catch (Exception ex) {
             return Optional.empty();
         }

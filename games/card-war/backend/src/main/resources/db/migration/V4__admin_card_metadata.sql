@@ -1,0 +1,15 @@
+-- V4: Metadata columns for Admin-created & edited cards/creatures
+
+ALTER TABLE creature_definitions
+    ADD COLUMN IF NOT EXISTS passive_name      VARCHAR(100) NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS skill_code        VARCHAR(64)  NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS skill_name        VARCHAR(100) NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS skill_description VARCHAR(255) NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS skill_condition   VARCHAR(64)  NOT NULL DEFAULT 'ALWAYS',
+    ADD COLUMN IF NOT EXISTS artwork_path      VARCHAR(255) NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS is_custom         BOOLEAN      NOT NULL DEFAULT FALSE;
+
+ALTER TABLE card_definitions
+    ADD COLUMN IF NOT EXISTS artwork_path VARCHAR(255) NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS is_custom    BOOLEAN      NOT NULL DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS updated_at   TIMESTAMPTZ  NOT NULL DEFAULT NOW();

@@ -121,19 +121,18 @@ func summon_creature(team: String, hand_index: int, land_index: int, catalog: Ca
 	if not check["ok"]:
 		return false
 
-	# Nếu ô Land đang có quái vật vừa đặt nhầm trong lượt này -> thu hồi trả về tay trước!
+	var deck := state.get_deck(team)
+	var card: CardDef = deck.hand[hand_index]
+	var c_def := catalog.get_creature(card.creature_code)
+	if c_def == null:
+		return false
+
+	# Lấy lá bài ra khỏi tay trước để nếu ô Land đang có quái vừa đặt thì thu hồi không bị chặn bởi HAND_LIMIT
+	deck.hand.remove_at(hand_index)
+
 	var existing := state.get_creature_at(team, land_index)
 	if existing != null and existing.is_alive() and existing.summoned_this_turn:
 		recall_creature(team, land_index)
-
-	var deck := state.get_deck(team)
-	var card: CardDef = deck.hand[hand_index]
-	deck.hand.remove_at(hand_index)
-
-	var c_def := catalog.get_creature(card.creature_code)
-	if c_def == null:
-		deck.hand.insert(hand_index, card)
-		return false
 
 	var uid := "%s_%d" % ["P" if team == GameState.TEAM_PLAYER else "E", _next_uid]
 	_next_uid += 1

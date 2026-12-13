@@ -4,16 +4,25 @@ const LocalDevAuth = preload("res://scripts/platform/local_dev_auth.gd")
 const WebBridgeAuth = preload("res://scripts/platform/web_bridge_auth.gd")
 
 @onready var status_label: Label = $CenterContainer/VBox/StatusLabel
+@onready var guest_button: Button = $CenterContainer/VBox/GuestButton
 
 var _auth_provider: AuthProvider
 
 
 func _ready() -> void:
+	guest_button.pressed.connect(_on_guest_login_pressed)
+
 	if OS.has_feature("web"):
+		var raw_room := str(JavaScriptBridge.eval("(new URLSearchParams(window.location.search)).get('room') || ''"))
+		var clean_room := raw_room.strip_edges().to_upper()
+		if not clean_room.is_empty():
+			GameSession.get_or_create().pending_room_code = clean_room
 		status_label.text = "Chế độ Cổng Web: đang chờ vé từ Nền tảng..."
+		guest_button.visible = true
 		_auth_provider = WebBridgeAuth.new()
 	else:
 		status_label.text = "Chế độ LocalDev: đang đăng nhập..."
+		guest_button.visible = false
 		_auth_provider = LocalDevAuth.new()
 
 	add_child(_auth_provider)
@@ -24,23 +33,59 @@ func _ready() -> void:
 
 func _on_authenticated(session_data: Dictionary) -> void:
 	var session := GameSession.get_or_create()
+	if session_data.has("baseUrl"):
+		session.base_url = str(session_data["baseUrl"])
+	elif OS.has_feature("web"):
+		session.base_url = WebBridgeAuth._resolve_backend_base_url()
 	session.player_id = str(session_data.get("playerId", session.player_id))
 	session.display_name = str(session_data.get("displayName", session.display_name))
 	if session.display_name == "LocalDevPlayer":
 		session.display_name = "Người Chơi"
+	if session_data.has("roles"):
+		session.set_roles(session_data.get("roles"))
+	else:
+		session.set_roles(["PLAYER"])
 	session.access_token = str(session_data.get("accessToken", ""))
 
+	await _connect_backend_and_enter_menu(session)
+
+
+func _on_auth_failed(code: String, message: String) -> void:
+	status_label.text = "Đăng nhập cổng thất bại [%s]: %s\nBạn có thể bấm nút bên dưới để vào bằng Tài Khoản Tạm!" % [code, message]
+	guest_button.visible = true
+
+
+func _on_guest_login_pressed() -> void:
+	guest_button.disabled = true
+	status_label.text = "Đang đăng nhập Tài Khoản Tạm..."
+	var session := GameSession.get_or_create()
+	session.player_id = "11111111-2222-3333-4444-555555555555"
+	session.display_name = "Tài Khoản Tạm"
+	session.set_roles(["PLAYER"])
+	session.access_token = ""
+	if OS.has_feature("web"):
+		session.base_url = WebBridgeAuth._resolve_backend_base_url()
+	await _connect_backend_and_enter_menu(session)
+
+
+func _connect_backend_and_enter_menu(session: GameSession) -> void:
 	var api := ApiClient.new(session.base_url, session.access_token)
-	api.request_timeout = 2.0
+	api.request_timeout = 2.5
 	add_child(api)
 
-	if not OS.has_feature("web") and session.access_token.is_empty():
-		status_label.text = "Đang kết nối Máy chủ Card War (localhost:8081)..."
-		var login_res := await api.dev_login(session.player_id, session.display_name)
+	if session.access_token.is_empty():
+		status_label.text = "Đang kết nối Máy chủ Card War (%s)..." % session.base_url
+		var login_res := await api.dev_login(session.player_id, session.display_name, session.roles)
 		if login_res["ok"] and login_res["data"] is Dictionary:
 			session.access_token = str(login_res["data"].get("accessToken", ""))
 			session.display_name = str(login_res["data"].get("displayName", session.display_name))
+			if login_res["data"].has("roles"):
+				session.set_roles(login_res["data"].get("roles"))
 			api.access_token = session.access_token
+
+	var cat_res := await api.fetch_catalog()
+	if cat_res["ok"] and cat_res["data"] is Dictionary:
+		session.catalog.apply_remote_catalog(cat_res["data"])
 
 	if not session.access_token.is_empty():
 		var state_res := await api.fetch_player_state()
@@ -57,7 +102,3 @@ func _on_authenticated(session_data: Dictionary) -> void:
 
 	api.queue_free()
 	get_tree().change_scene_to_file("res://scenes/main_menu/main_menu.tscn")
-
-
-func _on_auth_failed(code: String, message: String) -> void:
-	status_label.text = "Đăng nhập thất bại [%s]: %s" % [code, message]

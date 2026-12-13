@@ -7,11 +7,14 @@ extends RefCounted
 ## - 3 Màn PvE đấu với AI
 
 const CUSTOM_CARDS_PATH := "user://custom_cards.json"
+const BUNDLED_CUSTOM_CARDS_PATH := "res://assets/data/custom_cards_bundle.json"
 
 var creatures: Dictionary = {} # code -> CreatureDef
 var cards: Dictionary = {} # code -> CardDef
 var stages: Array[StageDef] = []
 var custom_entries: Array[Dictionary] = []
+var default_creature_codes: PackedStringArray = PackedStringArray()
+var default_card_codes: PackedStringArray = PackedStringArray()
 
 
 func _init() -> void:
@@ -23,14 +26,18 @@ func load_default_catalog() -> void:
 	cards.clear()
 	stages.clear()
 	custom_entries.clear()
+	default_creature_codes.clear()
+	default_card_codes.clear()
 
 	for c_dict in _default_creatures():
 		var c := CreatureDef.from_dict(c_dict)
 		creatures[c.code] = c
+		default_creature_codes.append(c.code)
 
 	for card_dict in _default_cards():
 		var card := CardDef.from_dict(card_dict)
 		cards[card.code] = card
+		default_card_codes.append(card.code)
 
 	for s_dict in _default_stages():
 		stages.append(StageDef.from_dict(s_dict))
@@ -39,16 +46,31 @@ func load_default_catalog() -> void:
 
 
 func load_custom_cards() -> void:
-	if not FileAccess.file_exists(CUSTOM_CARDS_PATH):
+	_load_custom_cards_from(BUNDLED_CUSTOM_CARDS_PATH)
+	_load_custom_cards_from(CUSTOM_CARDS_PATH)
+
+
+func _load_custom_cards_from(file_path: String) -> void:
+	if not FileAccess.file_exists(file_path):
 		return
-	var text := FileAccess.get_file_as_string(CUSTOM_CARDS_PATH)
+	var text := FileAccess.get_file_as_string(file_path)
 	var parsed = JSON.parse_string(text)
 	if not (parsed is Array):
 		return
 	for item in parsed:
 		if not (item is Dictionary):
 			continue
-		custom_entries.append(item.duplicate(true))
+		var target_code := str(item.get("card", {}).get("code", ""))
+		var replaced := false
+		if not target_code.is_empty():
+			for i in range(custom_entries.size()):
+				var existing_code := str(custom_entries[i].get("card", {}).get("code", ""))
+				if existing_code == target_code:
+					custom_entries[i] = item.duplicate(true)
+					replaced = true
+					break
+		if not replaced:
+			custom_entries.append(item.duplicate(true))
 		register_custom_entry(item)
 
 
@@ -110,11 +132,86 @@ func get_card(code: String) -> CardDef:
 	return cards.get(code, null)
 
 
+func is_default_card(card_code: String) -> bool:
+	return default_card_codes.has(card_code)
+
+
+func has_custom_override(card_code: String) -> bool:
+	for entry in custom_entries:
+		var c_dict: Dictionary = entry.get("card", {})
+		if str(c_dict.get("code", "")) == card_code:
+			return true
+	return false
+
+
+func get_editable_entry(card_code: String) -> Dictionary:
+	var card := get_card(card_code)
+	if card == null:
+		return {}
+	var out: Dictionary = {
+		"card": card.to_dict(),
+	}
+	if card.is_creature_card():
+		var cr := get_creature(card.creature_code)
+		if cr != null:
+			out["creature"] = cr.to_dict()
+	return out
+
+
+func get_all_card_codes() -> PackedStringArray:
+	var out := PackedStringArray()
+	for code in default_card_codes:
+		if cards.has(code):
+			out.append(code)
+	for code in cards.keys():
+		var s := str(code)
+		if not out.has(s):
+			out.append(s)
+	return out
+
+
 func get_stage(code: String) -> StageDef:
 	for s in stages:
 		if s.code == code:
 			return s
 	return stages[0] if not stages.is_empty() else null
+
+
+func apply_remote_catalog(remote_dict: Dictionary) -> void:
+	if remote_dict.is_empty():
+		return
+	var remote_creatures = remote_dict.get("creatures", [])
+	if remote_creatures is Array:
+		for cr in remote_creatures:
+			if not (cr is Dictionary):
+				continue
+			var code := str(cr.get("code", ""))
+			if code.is_empty():
+				continue
+			if bool(cr.get("isCustom", false)) or not creatures.has(code):
+				creatures[code] = CreatureDef.from_dict(cr)
+
+	var remote_cards = remote_dict.get("cards", [])
+	if remote_cards is Array:
+		for c in remote_cards:
+			if not (c is Dictionary):
+				continue
+			var code := str(c.get("code", ""))
+			if code.is_empty():
+				continue
+			if bool(c.get("isCustom", false)) or not cards.has(code):
+				cards[code] = CardDef.from_dict(c)
+
+
+func upsert_remote_entry(card_dict: Dictionary, creature_dict: Variant = null) -> void:
+	if creature_dict is Dictionary and not creature_dict.is_empty():
+		var c_def := CreatureDef.from_dict(creature_dict)
+		if not c_def.code.is_empty():
+			creatures[c_def.code] = c_def
+	if not card_dict.is_empty():
+		var card_def := CardDef.from_dict(card_dict)
+		if not card_def.code.is_empty():
+			cards[card_def.code] = card_def
 
 
 func get_default_player_creatures() -> Array[CreatureDef]:

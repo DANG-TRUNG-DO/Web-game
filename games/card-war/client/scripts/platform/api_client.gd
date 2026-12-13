@@ -16,11 +16,14 @@ func _init(p_base_url: String = DEFAULT_BASE_URL, p_token: String = "") -> void:
 	access_token = p_token
 
 
-func dev_login(player_id: String, display_name: String) -> Dictionary:
-	return await _request_json(HTTPClient.METHOD_POST, "/api/v1/sessions/dev-login", {
+func dev_login(player_id: String, display_name: String, roles: Array = []) -> Dictionary:
+	var body := {
 		"playerId": player_id,
 		"displayName": display_name,
-	})
+	}
+	if not roles.is_empty():
+		body["roles"] = roles
+	return await _request_json(HTTPClient.METHOD_POST, "/api/v1/sessions/dev-login", body)
 
 
 func exchange_ticket(ticket: String, launch_id: String) -> Dictionary:
@@ -32,6 +35,18 @@ func exchange_ticket(ticket: String, launch_id: String) -> Dictionary:
 
 func fetch_catalog() -> Dictionary:
 	return await _request_json(HTTPClient.METHOD_GET, "/api/v1/catalog")
+
+
+func create_admin_card(payload: Dictionary) -> Dictionary:
+	return await _request_json(HTTPClient.METHOD_POST, "/api/v1/admin/cards", payload)
+
+
+func update_admin_card(card_code: String, payload: Dictionary) -> Dictionary:
+	return await _request_json(
+		HTTPClient.METHOD_PUT,
+		"/api/v1/admin/cards/%s" % card_code.uri_encode(),
+		payload
+	)
 
 
 func fetch_player_state() -> Dictionary:
@@ -79,6 +94,28 @@ func fetch_match_history(cursor: String = "", limit: int = 20) -> Dictionary:
 	if not cursor.is_empty():
 		path += "&cursor=" + cursor.uri_encode()
 	return await _request_json(HTTPClient.METHOD_GET, path)
+
+
+func create_pvp_room(deck_id: String = "") -> Dictionary:
+	var body := {}
+	if not deck_id.is_empty():
+		body["deckId"] = deck_id
+	return await _request_json(HTTPClient.METHOD_POST, "/api/v1/pvp/rooms", body)
+
+
+func join_pvp_room(room_code: String, deck_id: String = "") -> Dictionary:
+	var body := {"roomCode": room_code.strip_edges().to_upper()}
+	if not deck_id.is_empty():
+		body["deckId"] = deck_id
+	return await _request_json(HTTPClient.METHOD_POST, "/api/v1/pvp/rooms/join", body)
+
+
+func get_pvp_room(room_code: String) -> Dictionary:
+	return await _request_json(HTTPClient.METHOD_GET, "/api/v1/pvp/rooms/%s" % room_code.strip_edges().to_upper().uri_encode())
+
+
+func cancel_pvp_room(room_code: String) -> Dictionary:
+	return await _request_json(HTTPClient.METHOD_DELETE, "/api/v1/pvp/rooms/%s" % room_code.strip_edges().to_upper().uri_encode())
 
 
 func _request_json(

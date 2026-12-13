@@ -12,6 +12,7 @@ extends Resource
 @export var base_def: int = 2
 @export var rarity: String = "THƯỜNG"
 @export var sprite_key: String = ""
+@export var artwork_path: String = ""
 
 ## Nội tại (kĩ năng thụ động)
 @export var passive_code: String = ""
@@ -35,6 +36,7 @@ static func from_dict(d: Dictionary) -> CreatureDef:
 	res.base_def = int(d.get("baseDef", d.get("base_def", 2)))
 	res.rarity = str(d.get("rarity", "THƯỜNG"))
 	res.sprite_key = str(d.get("spriteKey", d.get("sprite_key", res.code)))
+	res.artwork_path = str(d.get("artworkPath", d.get("artwork_path", "")))
 	res.passive_code = str(d.get("passiveCode", d.get("passive_code", "")))
 	res.passive_name = str(d.get("passiveName", d.get("passive_name", "")))
 	res.passive_description = str(d.get("passiveDescription", d.get("passive_description", "")))
@@ -43,3 +45,24 @@ static func from_dict(d: Dictionary) -> CreatureDef:
 	res.skill_description = str(d.get("skillDescription", d.get("skill_description", "")))
 	res.skill_condition = str(d.get("skillCondition", d.get("skill_condition", "ALWAYS")))
 	return res
+
+
+func to_dict() -> Dictionary:
+	return {
+		"code": code,
+		"name": display_name,
+		"faction": faction,
+		"baseHp": base_hp,
+		"baseAtk": base_atk,
+		"baseDef": base_def,
+		"rarity": rarity,
+		"spriteKey": sprite_key if not sprite_key.is_empty() else code,
+		"artworkPath": artwork_path,
+		"passiveCode": passive_code,
+		"passiveName": passive_name,
+		"passiveDescription": passive_description,
+		"skillCode": skill_code,
+		"skillName": skill_name,
+		"skillDescription": skill_description,
+		"skillCondition": skill_condition if not skill_condition.is_empty() else "ALWAYS",
+	}

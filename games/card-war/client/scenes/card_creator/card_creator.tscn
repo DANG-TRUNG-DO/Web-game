@@ -1,8 +1,8 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://rctoj51er5ek"]
 
-[ext_resource type="Script" path="res://scenes/card_creator/card_creator.gd" id="1_creator"]
+[ext_resource type="Script" uid="uid://je8pd0kg4oek" path="res://scenes/card_creator/card_creator.gd" id="1_creator"]
 
-[node name="CardCreator" type="Control"]
+[node name="CardCreator" type="Control" unique_id=1739295249]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0

@@ -1,8 +1,8 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://bhrk1m1s5mest"]
 
-[ext_resource type="Script" path="res://scenes/boot/boot.gd" id="1_boot"]
+[ext_resource type="Script" uid="uid://clg4pgfrakp3" path="res://scenes/boot/boot.gd" id="1_boot"]
 
-[node name="Boot" type="Control"]
+[node name="Boot" type="Control" unique_id=620238090]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
@@ -11,7 +11,7 @@ grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_boot")
 
-[node name="Background" type="ColorRect" parent="."]
+[node name="Background" type="ColorRect" parent="." unique_id=2145566966]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -20,7 +20,7 @@ grow_horizontal = 2
 grow_vertical = 2
 color = Color(0.06, 0.09, 0.16, 1)
 
-[node name="CenterContainer" type="CenterContainer" parent="."]
+[node name="CenterContainer" type="CenterContainer" parent="." unique_id=764553212]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -28,16 +28,23 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 
-[node name="VBox" type="VBoxContainer" parent="CenterContainer"]
+[node name="VBox" type="VBoxContainer" parent="CenterContainer" unique_id=1193523737]
 layout_mode = 2
 theme_override_constants/separation = 12
 
-[node name="Title" type="Label" parent="CenterContainer/VBox"]
+[node name="Title" type="Label" parent="CenterContainer/VBox" unique_id=1864537578]
 layout_mode = 2
 text = "ARCADIA: ĐẠI CHIẾN THẺ BÀI"
 horizontal_alignment = 1
 
-[node name="StatusLabel" type="Label" parent="CenterContainer/VBox"]
+[node name="StatusLabel" type="Label" parent="CenterContainer/VBox" unique_id=1493626280]
 layout_mode = 2
 text = "Đang khởi tạo..."
 horizontal_alignment = 1
+
+[node name="GuestButton" type="Button" parent="CenterContainer/VBox"]
+visible = false
+custom_minimum_size = Vector2(260, 44)
+layout_mode = 2
+size_flags_horizontal = 4
+text = "Chơi Ngay (Tài Khoản Tạm)"

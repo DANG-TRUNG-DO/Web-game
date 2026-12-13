@@ -6,6 +6,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -18,6 +19,7 @@ import java.util.UUID;
 public class DevSessionController {
 
     private static final UUID DEFAULT_DEV_PLAYER_ID = UUID.fromString("11111111-2222-3333-4444-555555555555");
+    private static final UUID DEFAULT_DEV_ADMIN_ID = UUID.fromString("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
 
     private final SessionService sessionService;
 
@@ -28,11 +30,15 @@ public class DevSessionController {
     @PostMapping("/dev-login")
     public SessionService.SessionExchangeResponse devLogin(@RequestBody(required = false) DevLoginRequest request) {
         UUID playerId = (request != null && request.playerId() != null) ? request.playerId() : DEFAULT_DEV_PLAYER_ID;
+        boolean isDefaultDevAdmin = DEFAULT_DEV_ADMIN_ID.equals(playerId);
         String displayName = (request != null && request.displayName() != null && !request.displayName().isBlank())
                 ? request.displayName()
-                : "LocalDevPlayer";
-        return sessionService.createDevSession(playerId, displayName);
+                : (isDefaultDevAdmin ? "Admin" : "LocalDevPlayer");
+        List<String> roles = (request != null && request.roles() != null && !request.roles().isEmpty())
+                ? request.roles()
+                : (isDefaultDevAdmin ? List.of("PLAYER", "ADMIN") : List.of("PLAYER"));
+        return sessionService.createDevSession(playerId, displayName, roles);
     }
 
-    public record DevLoginRequest(UUID playerId, String displayName) {}
+    public record DevLoginRequest(UUID playerId, String displayName, List<String> roles) {}
 }

@@ -117,12 +117,17 @@ const server = http.createServer(async (req, res) => {
       consumedTickets.add(ticket);
     }
 
+    const isAdminTicket =
+      ticket.startsWith("admin-") || ticket.startsWith("reusable-dev-admin-ticket-");
+
     sendJson(res, 200, {
       launchId: crypto.randomUUID(),
-      playerId: "11111111-2222-3333-4444-555555555555",
-      displayName: "MockCardWarPlayer",
+      playerId: isAdminTicket
+        ? "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+        : "11111111-2222-3333-4444-555555555555",
+      displayName: isAdminTicket ? "MockCardWarAdmin" : "MockCardWarPlayer",
       avatarUrl: null,
-      roles: ["PLAYER"],
+      roles: isAdminTicket ? ["PLAYER", "ADMIN"] : ["PLAYER"],
       issuedAt: new Date().toISOString()
     });
     return;

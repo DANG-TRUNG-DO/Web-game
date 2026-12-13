@@ -1,0 +1,240 @@
+[
+	{
+		"card": {
+			"artworkKey": "custom_card_01",
+			"artworkPath": "res://assets/art/custom_art/card_3438220.jpg",
+			"cardType": "CREATURE",
+			"code": "custom_card_01",
+			"creatureCode": "custom_card_01_unit",
+			"description": "Đặt lên Land trống. Nội tại [Vỏ Giáp Cứng]: Khi đặt xuống nhận 8 Giáp và kháng Thiêu Đốt.",
+			"effect": {
+				"target": "EMPTY_LAND"
+			},
+			"name": "Golem",
+			"power": 10.0,
+			"rarity": "THƯỜNG"
+		},
+		"creature": {
+			"artworkPath": "res://assets/art/custom_art/custom_card_01_model.png",
+			"baseAtk": 10.0,
+			"baseDef": 10.0,
+			"baseHp": 20.0,
+			"code": "custom_card_01_unit",
+			"faction": "NGÔ",
+			"name": "Golem",
+			"passiveCode": "TOUGH_HUSK",
+			"passiveDescription": "Khi đặt xuống nhận 8 Giáp và kháng Thiêu Đốt.",
+			"passiveName": "Vỏ Giáp Cứng",
+			"rarity": "THƯỜNG",
+			"skillCode": "SHIELD_BASH",
+			"skillCondition": "ALWAYS",
+			"skillDescription": "Chuyển Giáp thành +4 ATK trong lượt.",
+			"skillName": "Khiên Húc",
+			"spriteKey": "img_custom_card_01"
+		}
+	},
+	{
+		"card": {
+			"artworkKey": "custom_card_02",
+			"artworkPath": "res://assets/art/custom_art/custom_card_01_clean.png",
+			"cardType": "CREATURE",
+			"code": "custom_card_02",
+			"creatureCode": "custom_card_02_unit",
+			"description": "Đặt lên Land trống. Nội tại [Vỏ Giáp Cứng]: Khi đặt xuống nhận 8 Giáp và kháng Thiêu Đốt.",
+			"effect": {
+				"target": "EMPTY_LAND"
+			},
+			"name": "Slime",
+			"power": 10.0,
+			"rarity": "THƯỜNG"
+		},
+		"creature": {
+			"artworkPath": "res://assets/art/custom_art/custom_card_01_clean.png",
+			"baseAtk": 10.0,
+			"baseDef": 2.0,
+			"baseHp": 10.0,
+			"code": "custom_card_02_unit",
+			"faction": "ĐỒNG BẰNG",
+			"name": "Slime",
+			"passiveCode": "VENOM_SKIN",
+			"passiveDescription": "Kháng Độc; kẻ đánh trực diện bị Trúng Độc (3 ST, 2 lượt).",
+			"passiveName": "Da Độc",
+			"rarity": "THƯỜNG",
+			"skillCode": "TOXIC_SPIT",
+			"skillCondition": "LOW_HP_70",
+			"skillDescription": "Gây 6 ST xuyên giáp & Độc lên địch đối diện.",
+			"skillName": "Phun Độc",
+			"spriteKey": "custom_card_02"
+		}
+	},
+	{
+		"card": {
+			"artworkKey": "custom_mon_179715761870",
+			"artworkPath": "",
+			"cardType": "CREATURE",
+			"code": "custom_mon_179715761870",
+			"creatureCode": "custom_mon_179715761870_unit",
+			"description": "Đặt lên Land trống. Nội tại [Vỏ Giáp Cứng]: Khi đặt xuống nhận 8 Giáp và kháng Thiêu Đốt.",
+			"effect": {
+				"target": "EMPTY_LAND"
+			},
+			"name": "Wood monster",
+			"power": 10.0,
+			"rarity": "THƯỜNG"
+		},
+		"creature": {
+			"artworkPath": "res://assets/art/custom_art/mdl_972845_model.png",
+			"baseAtk": 10.0,
+			"baseDef": 2.0,
+			"baseHp": 40.0,
+			"code": "custom_mon_179715761870_unit",
+			"faction": "ĐỒNG BẰNG",
+			"name": "Wood monster",
+			"passiveCode": "TOUGH_HUSK",
+			"passiveDescription": "Khi đặt xuống nhận 8 Giáp và kháng Thiêu Đốt.",
+			"passiveName": "Vỏ Giáp Cứng",
+			"rarity": "THƯỜNG",
+			"skillCode": "SHIELD_BASH",
+			"skillCondition": "ALWAYS",
+			"skillDescription": "Chuyển Giáp thành +4 ATK trong lượt.",
+			"skillName": "Khiên Húc",
+			"spriteKey": "custom_mon_179715761870"
+		}
+	},
+	{
+		"card": {
+			"artworkKey": "mon_swamp_toad",
+			"artworkPath": "res://assets/art/custom_art/card_2570531.webp",
+			"cardType": "CREATURE",
+			"code": "mon_swamp_toad",
+			"creatureCode": "swamp_toad",
+			"description": "Đặt lên Land trống. Nội tại: Phản Độc khi bị đánh.",
+			"effect": {
+				"target": "EMPTY_LAND"
+			},
+			"name": "Ếch Đầm Lầy",
+			"power": 8.0,
+			"rarity": "THƯỜNG"
+		},
+		"creature": {
+			"artworkPath": "res://assets/art/custom_art/mon_swamp_toad_model.png",
+			"baseAtk": 8.0,
+			"baseDef": 2.0,
+			"baseHp": 40.0,
+			"code": "swamp_toad",
+			"faction": "ĐẦM LẦY",
+			"name": "Ếch Đầm Lầy",
+			"passiveCode": "VENOM_SKIN",
+			"passiveDescription": "Khi đặt xuống kháng Độc; kẻ tấn công trực diện sẽ bị Trúng Độc (3 ST, 2 lượt).",
+			"passiveName": "Da Độc",
+			"rarity": "THƯỜNG",
+			"skillCode": "TOXIC_SPIT",
+			"skillCondition": "LOW_HP_70",
+			"skillDescription": "Khi HP dưới 70%: Gây 6 ST xuyên giáp và Độc lên quái vật đối diện.",
+			"skillName": "Phun Độc",
+			"spriteKey": "img_mon_swamp_toad"
+		}
+	},
+	{
+		"card": {
+			"artworkKey": "mon_flame_drake",
+			"artworkPath": "res://assets/art/custom_art/card_3082968.jpg",
+			"cardType": "CREATURE",
+			"code": "mon_flame_drake",
+			"creatureCode": "flame_drake",
+			"description": "Đặt lên Land trống. Nội tại: +3 ATK, +2 DEF, miễn nhiễm hiệu ứng.",
+			"effect": {
+				"target": "EMPTY_LAND"
+			},
+			"name": "Hỏa Long",
+			"power": 13.0,
+			"rarity": "SỬ THI"
+		},
+		"creature": {
+			"artworkPath": "res://assets/art/custom_art/mon_flame_drake_model.png",
+			"baseAtk": 13.0,
+			"baseDef": 2.0,
+			"baseHp": 48.0,
+			"code": "flame_drake",
+			"faction": "LỬA",
+			"name": "Hỏa Long",
+			"passiveCode": "PYRO_SCALE",
+			"passiveDescription": "Khi đặt xuống tăng +3 ATK, +2 DEF và miễn nhiễm mọi hiệu ứng bất lợi.",
+			"passiveName": "Vảy Rồng Lửa",
+			"rarity": "SỬ THI",
+			"skillCode": "DRAGON_ROAR",
+			"skillCondition": "ONCE_PER_MATCH",
+			"skillDescription": "Dùng 1 lần mỗi trận: Tăng +5 ATK vĩnh viễn và gây 6 ST lên toàn bộ quái địch.",
+			"skillName": "Long Hống",
+			"spriteKey": "img_mon_flame_drake"
+		}
+	},
+	{
+		"card": {
+			"artworkKey": "mon_plains_pup",
+			"artworkPath": "res://assets/art/custom_art/card_322962.jpg",
+			"cardType": "CREATURE",
+			"code": "mon_plains_pup",
+			"creatureCode": "plains_pup",
+			"description": "Đặt lên Land trống. Nội tại: +2 ATK cho Land kề bên.",
+			"effect": {
+				"target": "EMPTY_LAND"
+			},
+			"name": "Cún Cỏ Ba Lá",
+			"power": 9,
+			"rarity": "THƯỜNG"
+		},
+		"creature": {
+			"artworkPath": "res://assets/art/custom_art/mon_plains_pup_model.png",
+			"baseAtk": 9,
+			"baseDef": 2,
+			"baseHp": 36,
+			"code": "plains_pup",
+			"faction": "ĐỒNG BẰNG",
+			"name": "Cún Cỏ Ba Lá",
+			"passiveCode": "PACK_SPIRIT",
+			"passiveDescription": "Khi đặt xuống hồi 4 HP cho bản thân và +2 ATK cho đồng minh ở Land bên cạnh.",
+			"passiveName": "Tinh Thần Bầy Đàn",
+			"rarity": "THƯỜNG",
+			"skillCode": "HOWL_HEAL",
+			"skillCondition": "NEED_ALLY",
+			"skillDescription": "Cần có ít nhất 1 đồng minh khác trên sân: Hồi 6 HP cho toàn bộ đồng minh.",
+			"skillName": "Tiếng Hú Hồi Phục",
+			"spriteKey": "img_mon_plains_pup"
+		}
+	},
+	{
+		"card": {
+			"artworkKey": "mon_flame_imp",
+			"artworkPath": "res://assets/art/custom_art/card_782884.jpg",
+			"cardType": "CREATURE",
+			"code": "mon_flame_imp",
+			"creatureCode": "flame_imp",
+			"description": "Đặt lên Land trống. Nội tại: +2 ATK, kháng Độc.",
+			"effect": {
+				"target": "EMPTY_LAND"
+			},
+			"name": "Lửa chùa",
+			"power": 12,
+			"rarity": "THƯỜNG"
+		},
+		"creature": {
+			"artworkPath": "res://assets/art/custom_art/mon_flame_imp_model.png",
+			"baseAtk": 12,
+			"baseDef": 1,
+			"baseHp": 32,
+			"code": "flame_imp",
+			"faction": "LỬA",
+			"name": "Lửa chùa",
+			"passiveCode": "BLAZING_AURA",
+			"passiveDescription": "Khi đặt xuống nhận +2 ATK và kháng hiệu ứng Độc.",
+			"passiveName": "Hào Quang Lửa",
+			"rarity": "THƯỜNG",
+			"skillCode": "EMBER_SPARK",
+			"skillCondition": "NEED_OPPOSITE_ENEMY",
+			"skillDescription": "Hồi chiêu 2 lượt: Gây Thiêu Đốt (4 ST/lượt, 2 lượt) lên quái vật đối diện.",
+			"skillName": "Tia Lửa Đốt",
+			"spriteKey": "img_mon_flame_imp"
+		}
+	}
+]
