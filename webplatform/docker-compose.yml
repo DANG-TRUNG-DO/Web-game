@@ -7,7 +7,7 @@ services:
       POSTGRES_USER: arcadia
       POSTGRES_PASSWORD: arcadia_dev
     ports:
-      - "5432:5432"
+      - "5434:5432"
     volumes:
       - platform_postgres_data:/var/lib/postgresql/data
     healthcheck:
