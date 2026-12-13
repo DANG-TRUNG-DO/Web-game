@@ -1,0 +1,145 @@
+class_name GameSession
+extends RefCounted
+
+## Shared in-memory session & player state holder stored in Engine metadata
+## so Boot, MainMenu, and BattleScene stay cleanly coordinated without autoload coupling.
+
+const META_KEY := "arcadia_game_session"
+
+var base_url: String = ApiClient.DEFAULT_BASE_URL
+var online_mode: bool = false
+var access_token: String = ""
+var player_id: String = "11111111-2222-3333-4444-555555555555"
+var display_name: String = "LocalDevPlayer"
+
+var catalog: CatalogData
+var level: int = 1
+var exp: int = 0
+var gold: int = 50
+
+## Owned creatures: Array[String] of creature codes
+var owned_creatures: Array[String] = []
+## Owned cards: Dictionary card_code -> int quantity
+var owned_cards: Dictionary = {}
+## Decks: Array[Dictionary] {id, name, creatureCodes, cardCodes, active, version}
+var decks: Array[Dictionary] = []
+
+var selected_stage_index: int = 0
+
+
+func _init() -> void:
+	catalog = CatalogData.new()
+	_init_offline_defaults()
+
+
+static func get_or_create() -> GameSession:
+	if Engine.has_meta(META_KEY):
+		var existing = Engine.get_meta(META_KEY)
+		if existing is GameSession:
+			return existing
+	var fresh := GameSession.new()
+	Engine.set_meta(META_KEY, fresh)
+	return fresh
+
+
+func _init_offline_defaults() -> void:
+	level = 1
+	exp = 0
+	gold = 50
+	owned_creatures = ["corn_knight", "flame_imp", "plains_pup"]
+	owned_cards.clear()
+	for code in catalog.cards.keys():
+		owned_cards[code] = 3
+	var starter_cards: Array[String] = []
+	for c in catalog.get_default_player_deck():
+		starter_cards.append(c.code)
+	decks = [{
+		"id": "00000000-0000-0000-0000-000000000001",
+		"name": "Đội Hình Khởi Đầu",
+		"creatureCodes": ["corn_knight", "flame_imp", "plains_pup"],
+		"cardCodes": starter_cards,
+		"active": true,
+		"version": 0,
+	}]
+
+
+func apply_player_state(state_dict: Dictionary) -> void:
+	if state_dict.is_empty():
+		return
+	display_name = str(state_dict.get("displayName", display_name))
+	level = int(state_dict.get("level", level))
+	exp = int(state_dict.get("exp", exp))
+	gold = int(state_dict.get("gold", gold))
+
+	owned_creatures.clear()
+	for c in state_dict.get("creatures", []):
+		if c is Dictionary and c.has("creatureCode"):
+			owned_creatures.append(str(c["creatureCode"]))
+
+	owned_cards.clear()
+	for c in state_dict.get("cards", []):
+		if c is Dictionary and c.has("cardCode"):
+			owned_cards[str(c["cardCode"])] = int(c.get("quantity", 1))
+
+	decks.clear()
+	for d in state_dict.get("decks", []):
+		if d is Dictionary:
+			decks.append(d.duplicate(true))
+
+
+func get_active_deck() -> Dictionary:
+	if decks.is_empty():
+		_init_offline_defaults()
+	for d in decks:
+		if bool(d.get("active", false)):
+			return d
+	return decks[0]
+
+
+func replace_deck(updated_deck: Dictionary) -> void:
+	var target_id := str(updated_deck.get("id", ""))
+	for i in range(decks.size()):
+		if str(decks[i].get("id", "")) == target_id:
+			decks[i] = updated_deck.duplicate(true)
+			return
+	decks.append(updated_deck.duplicate(true))
+
+
+func get_active_creature_defs() -> Array[CreatureDef]:
+	var deck := get_active_deck()
+	var codes := PackedStringArray()
+	for c in deck.get("creatureCodes", []):
+		codes.append(str(c))
+	var defs := catalog.build_creature_list(codes)
+	return defs if defs.size() == 3 else catalog.get_default_player_creatures()
+
+
+func get_active_deck_card_defs() -> Array[CardDef]:
+	var deck := get_active_deck()
+	var defs := catalog.build_card_list(deck.get("cardCodes", []))
+	var has_creature := false
+	for d in defs:
+		if d.is_creature_card():
+			has_creature = true
+			break
+	if defs.size() >= 10 and has_creature:
+		return defs
+	return catalog.get_default_player_deck()
+
+
+static func generate_uuid_v4() -> String:
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var b := PackedByteArray()
+	b.resize(16)
+	for i in range(16):
+		b[i] = rng.randi_range(0, 255)
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x" % [
+		b[0], b[1], b[2], b[3],
+		b[4], b[5],
+		b[6], b[7],
+		b[8], b[9],
+		b[10], b[11], b[12], b[13], b[14], b[15],
+	]

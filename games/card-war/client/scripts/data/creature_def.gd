@@ -1,28 +1,45 @@
 class_name CreatureDef
 extends Resource
 
+## Định nghĩa Sinh vật / Quái thú (không dùng Energy).
+## Có Nội tại (kích hoạt ngay khi đặt xuống Land) và Kĩ năng đặc biệt (dùng ở bước Kĩ năng).
+
 @export var code: String = ""
 @export var display_name: String = ""
-@export var faction: String = "PLAINS" # PLAINS, CORN, SWAMP, FLAME
+@export var faction: String = "ĐỒNG BẰNG" # ĐỒNG BẰNG, NGÔ, ĐẦM LẦY, LỬA
 @export var base_hp: int = 35
 @export var base_atk: int = 8
 @export var base_def: int = 2
-@export var rarity: String = "COMMON"
+@export var rarity: String = "THƯỜNG"
 @export var sprite_key: String = ""
+
+## Nội tại (kĩ năng thụ động)
 @export var passive_code: String = ""
+@export var passive_name: String = ""
 @export var passive_description: String = ""
+
+## Kĩ năng đặc biệt (kĩ năng chủ động kích hoạt ở bước SKILL trước khi tấn công)
+@export var skill_code: String = ""
+@export var skill_name: String = ""
+@export var skill_description: String = ""
+@export var skill_condition: String = "" # VD: ALWAYS, LOW_HP_50, NEED_ALLY, ONCE_PER_MATCH, COOLDOWN_2
 
 
 static func from_dict(d: Dictionary) -> CreatureDef:
 	var res := CreatureDef.new()
 	res.code = str(d.get("code", ""))
 	res.display_name = str(d.get("name", d.get("displayName", res.code)))
-	res.faction = str(d.get("faction", "PLAINS"))
+	res.faction = str(d.get("faction", "ĐỒNG BẰNG"))
 	res.base_hp = int(d.get("baseHp", d.get("base_hp", 35)))
 	res.base_atk = int(d.get("baseAtk", d.get("base_atk", 8)))
 	res.base_def = int(d.get("baseDef", d.get("base_def", 2)))
-	res.rarity = str(d.get("rarity", "COMMON"))
+	res.rarity = str(d.get("rarity", "THƯỜNG"))
 	res.sprite_key = str(d.get("spriteKey", d.get("sprite_key", res.code)))
 	res.passive_code = str(d.get("passiveCode", d.get("passive_code", "")))
+	res.passive_name = str(d.get("passiveName", d.get("passive_name", "")))
 	res.passive_description = str(d.get("passiveDescription", d.get("passive_description", "")))
+	res.skill_code = str(d.get("skillCode", d.get("skill_code", "")))
+	res.skill_name = str(d.get("skillName", d.get("skill_name", "")))
+	res.skill_description = str(d.get("skillDescription", d.get("skill_description", "")))
+	res.skill_condition = str(d.get("skillCondition", d.get("skill_condition", "ALWAYS")))
 	return res

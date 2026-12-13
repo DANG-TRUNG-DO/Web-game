@@ -10,10 +10,10 @@ var _auth_provider: AuthProvider
 
 func _ready() -> void:
 	if OS.has_feature("web"):
-		status_label.text = "Web Portal Mode: waiting for Platform LAUNCH_TICKET..."
+		status_label.text = "Chế độ Cổng Web: đang chờ vé từ Nền tảng..."
 		_auth_provider = WebBridgeAuth.new()
 	else:
-		status_label.text = "Editor LocalDevMode: signing in locally..."
+		status_label.text = "Chế độ LocalDev: đang đăng nhập..."
 		_auth_provider = LocalDevAuth.new()
 
 	add_child(_auth_provider)
@@ -23,16 +23,41 @@ func _ready() -> void:
 
 
 func _on_authenticated(session_data: Dictionary) -> void:
-	var name_str: String = str(session_data.get("displayName", "Player"))
-	var mode_str: String = "Web" if OS.has_feature("web") else "LocalDevMode"
-	status_label.text = "Ready (%s) — Welcome, %s!" % [mode_str, name_str]
-	Engine.set_meta("arcadia_session", session_data)
-	call_deferred("_enter_battle_scene")
+	var session := GameSession.get_or_create()
+	session.player_id = str(session_data.get("playerId", session.player_id))
+	session.display_name = str(session_data.get("displayName", session.display_name))
+	if session.display_name == "LocalDevPlayer":
+		session.display_name = "Người Chơi"
+	session.access_token = str(session_data.get("accessToken", ""))
 
+	var api := ApiClient.new(session.base_url, session.access_token)
+	api.request_timeout = 2.0
+	add_child(api)
 
-func _enter_battle_scene() -> void:
-	get_tree().change_scene_to_file("res://scenes/battle/battle_scene.tscn")
+	if not OS.has_feature("web") and session.access_token.is_empty():
+		status_label.text = "Đang kết nối Máy chủ Card War (localhost:8081)..."
+		var login_res := await api.dev_login(session.player_id, session.display_name)
+		if login_res["ok"] and login_res["data"] is Dictionary:
+			session.access_token = str(login_res["data"].get("accessToken", ""))
+			session.display_name = str(login_res["data"].get("displayName", session.display_name))
+			api.access_token = session.access_token
+
+	if not session.access_token.is_empty():
+		var state_res := await api.fetch_player_state()
+		if state_res["ok"] and state_res["data"] is Dictionary:
+			session.apply_player_state(state_res["data"])
+			session.online_mode = true
+			status_label.text = "Đã kết nối! Xin chào, %s (Cấp %d)" % [session.display_name, session.level]
+		else:
+			session.online_mode = false
+			status_label.text = "Chế độ Offline — Xin chào, %s!" % session.display_name
+	else:
+		session.online_mode = false
+		status_label.text = "Chế độ Offline — Xin chào, %s!" % session.display_name
+
+	api.queue_free()
+	get_tree().change_scene_to_file("res://scenes/main_menu/main_menu.tscn")
 
 
 func _on_auth_failed(code: String, message: String) -> void:
-	status_label.text = "Auth failed [%s]: %s" % [code, message]
+	status_label.text = "Đăng nhập thất bại [%s]: %s" % [code, message]

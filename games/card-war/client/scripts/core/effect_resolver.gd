@@ -1,7 +1,7 @@
 class_name EffectResolver
 extends RefCounted
 
-## Pure stateless combat math & status resolution.
+## Bộ tính toán sát thương, giáp, hồi máu và hiệu ứng trạng thái thuần túy.
 
 
 static func calculate_damage(raw_damage: int, target: CreatureInstance, armor_pierce: bool = false) -> int:
@@ -58,20 +58,22 @@ static func apply_atk_buff(target: CreatureInstance, amount: int) -> int:
 	return amount
 
 
-static func apply_status(target: CreatureInstance, status_type: String, turns: int, value: int) -> bool:
+static func apply_status(target: CreatureInstance, status_type: String, turns: int, value: int) -> Dictionary:
 	if target == null or not target.is_alive() or status_type.is_empty() or turns <= 0:
-		return false
+		return {"applied": false, "immune": false}
+	if target.is_immune_to(status_type):
+		return {"applied": false, "immune": true}
 	for s in target.statuses:
 		if str(s.get("type", "")) == status_type:
 			s["turns"] = maxi(int(s.get("turns", 0)), turns)
 			s["value"] = maxi(int(s.get("value", 0)), value)
-			return true
+			return {"applied": true, "immune": false}
 	target.statuses.append({
 		"type": status_type,
 		"turns": turns,
 		"value": value,
 	})
-	return true
+	return {"applied": true, "immune": false}
 
 
 static func tick_statuses(target: CreatureInstance) -> Array[Dictionary]:

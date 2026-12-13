@@ -1,105 +1,167 @@
 class_name EnemyAI
 extends RefCounted
 
-## Picks legal, sensible actions for the AI team given current GameState & Energy.
-## Prioritizes:
-## 1) Healing / Shielding low-HP allies (< 55% HP)
-## 2) Lethal or lowest-HP enemy elimination with Attack / Spell cards
-## 3) AoE spells when 2+ player creatures are alive
-## 4) Buffs / Draw cards when affordable
+## AI tuân thủ đúng quy trình 1 Round:
+## 1) Đặt quái vật lên các ô Land trống (ưu tiên chặn trước mặt quái địch mạnh nhất)
+## 2) Dùng lá bài Phép có ích
+## 3) Kích hoạt Kĩ năng đặc biệt của quái vật (trước khi tấn công)
+## 4) Cho từng quái vật trên Land tấn công ô đối diện
 
 
-static func choose_next_action(state: GameState, team: String = GameState.TEAM_ENEMY) -> Dictionary:
-	var deck := state.get_deck(team)
-	var energy := state.get_energy(team)
-	var allies := state.get_alive_creatures(team)
-	var enemies := state.get_alive_creatures(state.get_enemy_team(team))
+static func build_ai_action_plan(state: GameState, team: String = GameState.TEAM_ENEMY) -> Array[Dictionary]:
+	## Trả về danh sách các hành động tuần tự để UI chạy animation mượt mà,
+	## hoặc dùng execute_ai_turn() cho chế độ headless.
+	return []
 
-	if allies.is_empty() or enemies.is_empty() or deck.hand.is_empty():
+
+static func execute_ai_turn(engine: CombatEngine, catalog: CatalogData) -> void:
+	var state := engine.state
+	var team := GameState.TEAM_ENEMY
+
+	# 1. ĐẶT QUÁI VẬT LÊN CÁC LAND TRỐNG
+	var safety := 0
+	while safety < 6 and not engine.turn_manager.is_game_over():
+		safety += 1
+		var empty_lands := state.get_empty_land_indices(team)
+		if empty_lands.is_empty():
+			break
+		var monster_idx := _find_best_monster_in_hand(state.get_deck(team).hand, catalog)
+		if monster_idx < 0:
+			break
+		var target_land := _pick_best_land_to_summon(state, team, empty_lands)
+		if not engine.summon_creature(team, monster_idx, target_land, catalog):
+			break
+
+	# 2. DÙNG LÁ BÀI PHÉP
+	safety = 0
+	while safety < 6 and not engine.turn_manager.is_game_over():
+		safety += 1
+		var spell_act := pick_next_spell(state, team)
+		if spell_act.is_empty():
+			break
+		if not engine.cast_spell(team, int(spell_act["hand_index"]), str(spell_act["target_id"])):
+			break
+
+	# 3. KÍCH HOẠT KĨ NĂNG ĐẶC BIỆT (trước khi tấn công)
+	for land_idx in range(GameState.LAND_COUNT):
+		if engine.turn_manager.is_game_over():
+			break
+		var c := state.get_creature_at(team, land_idx)
+		if c != null and c.is_alive():
+			var chk := engine.can_activate_skill(team, c.id)
+			if chk["ok"]:
+				engine.activate_skill(team, c.id)
+
+	# 4. TẤN CÔNG Ô LAND ĐỐI DIỆN (mỗi quái vật 1 lần/lượt)
+	for land_idx in range(GameState.LAND_COUNT):
+		if engine.turn_manager.is_game_over():
+			break
+		var c := state.get_creature_at(team, land_idx)
+		if c != null and c.is_alive() and not c.has_attacked_this_turn:
+			engine.attack_opposite_land(team, c.id)
+
+
+static func pick_next_monster_summon(state: GameState, team: String, catalog: CatalogData) -> Dictionary:
+	var empty_lands := state.get_empty_land_indices(team)
+	if empty_lands.is_empty():
 		return {}
+	var idx := _find_best_monster_in_hand(state.get_deck(team).hand, catalog)
+	if idx < 0:
+		return {}
+	return {"hand_index": idx, "land_index": _pick_best_land_to_summon(state, team, empty_lands)}
 
-	var best_score: float = -1.0
-	var best_action: Dictionary = {}
 
-	var strongest_ally := _pick_highest_atk(allies)
-	var wounded_ally := _pick_lowest_hp_ratio(allies)
-	var weakest_enemy := _pick_lowest_hp(enemies)
+static func pick_next_spell(state: GameState, team: String) -> Dictionary:
+	var deck := state.get_deck(team)
+	var allies := state.get_alive_creatures(team)
+	var enemy_team := state.get_enemy_team(team)
+	var enemies := state.get_alive_creatures(enemy_team)
+
+	var best_score := 0.0
+	var best := {}
 
 	for i in range(deck.hand.size()):
 		var card: CardDef = deck.hand[i]
-		if card.energy_cost > energy:
+		if not card.is_spell_card():
 			continue
-
-		var target_mode := card.get_target_mode()
+		var mode := card.get_target_mode()
 		var score := 0.0
-		var attacker_id := strongest_ally.id if card.requires_attacker() else ""
 		var target_id := ""
 
-		if card.card_type == "ATTACK":
-			target_id = weakest_enemy.id
-			var expected_dmg := card.power + strongest_ally.atk
-			if strongest_ally.def.passive_code == "BLAZING_AURA":
-				expected_dmg += 2
-			score = 40.0 + float(expected_dmg)
-			if expected_dmg >= weakest_enemy.hp + weakest_enemy.shield:
-				score += 50.0 # Prioritize lethal!
-		elif card.card_type == "SPELL":
-			if target_mode == "ALL_ENEMIES":
-				score = 35.0 + float(card.power * enemies.size())
-				if enemies.size() >= 2:
-					score += 25.0
-				if not str(card.effect.get("status", "")).is_empty():
-					score += 12.0 * float(enemies.size())
-			else:
-				target_id = weakest_enemy.id
-				score = 38.0 + float(card.power)
-				if card.power >= weakest_enemy.hp + weakest_enemy.shield:
-					score += 48.0
-				if int(card.effect.get("draw", 0)) > 0:
-					score += 8.0
-		elif card.card_type == "BUFF":
+		if card.power > 0:
+			if mode == "ALL_ENEMIES":
+				if enemies.is_empty():
+					continue
+				score = float(card.power * enemies.size()) + 15.0
+			elif mode == "SINGLE_ENEMY":
+				if enemies.is_empty():
+					continue
+				var weakest := _pick_lowest_hp(enemies)
+				target_id = weakest.id
+				score = float(card.power) + (30.0 if card.power >= weakest.hp + weakest.shield else 10.0)
+		else:
 			var heal_amt := int(card.effect.get("heal", 0))
 			var shield_amt := int(card.effect.get("shield", 0))
 			var atk_buff := int(card.effect.get("atk_buff", 0))
 			var draw_amt := int(card.effect.get("draw", 0))
-
-			if target_mode == "ALL_ALLIES":
-				var avg_missing := 0.0
-				for a in allies:
-					avg_missing += float(a.max_hp - a.hp)
-				score = 20.0 + avg_missing * 1.4 + float(shield_amt * allies.size())
-				if wounded_ally.hp_ratio() < 0.65:
-					score += 30.0
-			elif target_mode == "SINGLE_ALLY":
-				if heal_amt > 0:
-					if wounded_ally.hp >= wounded_ally.max_hp:
-						continue # Don't waste pure heal on full HP
-					target_id = wounded_ally.id
-					score = 30.0 + float(mini(heal_amt, wounded_ally.max_hp - wounded_ally.hp)) * 2.0
-					if wounded_ally.hp_ratio() < 0.55:
-						score += 45.0
-				elif shield_amt > 0:
-					target_id = wounded_ally.id
-					score = 26.0 + float(shield_amt)
-					if wounded_ally.hp_ratio() < 0.55:
-						score += 30.0
-				elif atk_buff > 0:
-					target_id = strongest_ally.id
-					score = 32.0 + float(atk_buff * 4)
-			elif target_mode == "NONE" and draw_amt > 0:
-				if deck.hand.size() >= DeckManager.HAND_LIMIT:
+			if mode == "ALL_ALLIES":
+				if allies.is_empty():
 					continue
-				score = 28.0 + float(draw_amt * 6)
+				score = 18.0 + float(shield_amt * allies.size())
+			elif mode == "SINGLE_ALLY":
+				if allies.is_empty():
+					continue
+				var wounded := _pick_lowest_hp_ratio(allies)
+				if heal_amt > 0:
+					if wounded.hp >= wounded.max_hp:
+						continue
+					target_id = wounded.id
+					score = 24.0 + float(mini(heal_amt, wounded.max_hp - wounded.hp))
+				elif shield_amt > 0:
+					target_id = wounded.id
+					score = 16.0 + float(shield_amt)
+				elif atk_buff > 0:
+					var strongest := _pick_highest_atk(allies)
+					target_id = strongest.id
+					score = 20.0 + float(atk_buff * 3)
+			elif mode == "NONE" and draw_amt > 0:
+				if deck.hand.size() < DeckManager.HAND_LIMIT:
+					score = 22.0 + float(draw_amt * 4)
 
 		if score > best_score:
 			best_score = score
-			best_action = {
-				"hand_index": i,
-				"attacker_id": attacker_id,
-				"target_id": target_id,
-			}
+			best = {"hand_index": i, "target_id": target_id}
 
-	return best_action
+	return best
+
+
+static func _find_best_monster_in_hand(hand: Array[CardDef], catalog: CatalogData) -> int:
+	var best_idx := -1
+	var best_val := -1
+	for i in range(hand.size()):
+		var c := hand[i]
+		if not c.is_creature_card():
+			continue
+		var def := catalog.get_creature(c.creature_code)
+		var val := (def.base_atk * 2 + def.base_hp) if def != null else 10
+		if val > best_val:
+			best_val = val
+			best_idx = i
+	return best_idx
+
+
+static func _pick_best_land_to_summon(state: GameState, team: String, empty_lands: Array[int]) -> int:
+	var enemy_team := state.get_enemy_team(team)
+	var best_land := empty_lands[0]
+	var best_threat := -1
+	for idx in empty_lands:
+		var opp := state.get_creature_at(enemy_team, idx)
+		if opp != null and opp.is_alive():
+			var threat := opp.get_effective_atk()
+			if threat > best_threat:
+				best_threat = threat
+				best_land = idx
+	return best_land
 
 
 static func _pick_highest_atk(creatures: Array[CreatureInstance]) -> CreatureInstance:

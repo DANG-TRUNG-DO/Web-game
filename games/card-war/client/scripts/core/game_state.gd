@@ -3,48 +3,88 @@ extends RefCounted
 
 const TEAM_PLAYER := "PLAYER"
 const TEAM_ENEMY := "ENEMY"
+const LAND_COUNT: int = 5
+const DEFAULT_HERO_HP: int = 100
 
 var stage: StageDef
 var turn_number: int = 0
 var active_team: String = TEAM_PLAYER
 var winner: String = "" # "", "PLAYER", "ENEMY"
 
-var player_creatures: Array[CreatureInstance] = []
-var enemy_creatures: Array[CreatureInstance] = []
+var player_hero_hp: int = DEFAULT_HERO_HP
+var player_hero_max_hp: int = DEFAULT_HERO_HP
+var enemy_hero_hp: int = DEFAULT_HERO_HP
+var enemy_hero_max_hp: int = DEFAULT_HERO_HP
+
+## Mỗi bên có đúng 5 ô Land (chứa CreatureInstance hoặc null)
+var player_lands: Array = []
+var enemy_lands: Array = []
 
 var player_deck: DeckManager
 var enemy_deck: DeckManager
 
-var player_energy: int = 0
-var player_max_energy: int = 0
-var enemy_energy: int = 0
-var enemy_max_energy: int = 0
-
 var cards_played_count: int = 0
 
 
-func get_team_creatures(team: String) -> Array[CreatureInstance]:
-	return player_creatures if team == TEAM_PLAYER else enemy_creatures
+func _init() -> void:
+	player_lands.resize(LAND_COUNT)
+	enemy_lands.resize(LAND_COUNT)
+	for i in range(LAND_COUNT):
+		player_lands[i] = null
+		enemy_lands[i] = null
+
+
+func get_lands(team: String) -> Array:
+	return player_lands if team == TEAM_PLAYER else enemy_lands
 
 
 func get_enemy_team(team: String) -> String:
 	return TEAM_ENEMY if team == TEAM_PLAYER else TEAM_PLAYER
 
 
+func get_creature_at(team: String, land_index: int) -> CreatureInstance:
+	if land_index < 0 or land_index >= LAND_COUNT:
+		return null
+	var lands := get_lands(team)
+	return lands[land_index] as CreatureInstance
+
+
+func set_creature_at(team: String, land_index: int, inst: CreatureInstance) -> void:
+	if land_index < 0 or land_index >= LAND_COUNT:
+		return
+	var lands := get_lands(team)
+	lands[land_index] = inst
+	if inst != null:
+		inst.land_index = land_index
+
+
 func get_alive_creatures(team: String) -> Array[CreatureInstance]:
 	var alive: Array[CreatureInstance] = []
-	for c in get_team_creatures(team):
-		if c.is_alive():
+	for item in get_lands(team):
+		var c := item as CreatureInstance
+		if c != null and c.is_alive():
 			alive.append(c)
 	return alive
 
 
+func get_empty_land_indices(team: String) -> Array[int]:
+	var empty: Array[int] = []
+	var lands := get_lands(team)
+	for i in range(LAND_COUNT):
+		var c := lands[i] as CreatureInstance
+		if c == null or not c.is_alive():
+			empty.append(i)
+	return empty
+
+
 func get_creature_by_id(creature_id: String) -> CreatureInstance:
-	for c in player_creatures:
-		if c.id == creature_id:
+	for item in player_lands:
+		var c := item as CreatureInstance
+		if c != null and c.id == creature_id:
 			return c
-	for c in enemy_creatures:
-		if c.id == creature_id:
+	for item in enemy_lands:
+		var c := item as CreatureInstance
+		if c != null and c.id == creature_id:
 			return c
 	return null
 
@@ -53,23 +93,18 @@ func get_deck(team: String) -> DeckManager:
 	return player_deck if team == TEAM_PLAYER else enemy_deck
 
 
-func get_energy(team: String) -> int:
-	return player_energy if team == TEAM_PLAYER else enemy_energy
+func get_hero_hp(team: String) -> int:
+	return player_hero_hp if team == TEAM_PLAYER else enemy_hero_hp
 
 
-func set_energy(team: String, value: int) -> void:
+func damage_hero(team: String, amount: int) -> int:
+	if amount <= 0:
+		return 0
 	if team == TEAM_PLAYER:
-		player_energy = maxi(0, value)
+		var before := player_hero_hp
+		player_hero_hp = maxi(0, player_hero_hp - amount)
+		return before - player_hero_hp
 	else:
-		enemy_energy = maxi(0, value)
-
-
-func get_max_energy(team: String) -> int:
-	return player_max_energy if team == TEAM_PLAYER else enemy_max_energy
-
-
-func set_max_energy(team: String, value: int) -> void:
-	if team == TEAM_PLAYER:
-		player_max_energy = value
-	else:
-		enemy_max_energy = value
+		var before := enemy_hero_hp
+		enemy_hero_hp = maxi(0, enemy_hero_hp - amount)
+		return before - enemy_hero_hp
