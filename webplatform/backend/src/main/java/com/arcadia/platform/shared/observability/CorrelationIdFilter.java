@@ -1,10 +1,13 @@
 package com.arcadia.platform.shared.observability;
 
+import io.micrometer.tracing.Span;
+import io.micrometer.tracing.Tracer;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
@@ -18,7 +21,14 @@ import java.util.UUID;
 public class CorrelationIdFilter extends OncePerRequestFilter {
 
     public static final String CORRELATION_ID_HEADER = "X-Correlation-Id";
+    public static final String TRACE_ID_HEADER = "X-Trace-Id";
     public static final String MDC_KEY = "correlationId";
+
+    private final ObjectProvider<Tracer> tracerProvider;
+
+    public CorrelationIdFilter(ObjectProvider<Tracer> tracerProvider) {
+        this.tracerProvider = tracerProvider;
+    }
 
     @Override
     protected void doFilterInternal(
@@ -33,6 +43,16 @@ public class CorrelationIdFilter extends OncePerRequestFilter {
 
         MDC.put(MDC_KEY, correlationId);
         response.setHeader(CORRELATION_ID_HEADER, correlationId);
+
+        Tracer tracer = tracerProvider.getIfAvailable();
+        if (tracer != null) {
+            Span currentSpan = tracer.currentSpan();
+            if (currentSpan != null) {
+                currentSpan.tag(MDC_KEY, correlationId);
+                response.setHeader(TRACE_ID_HEADER, currentSpan.context().traceId());
+            }
+        }
+
         try {
             filterChain.doFilter(request, response);
         } finally {

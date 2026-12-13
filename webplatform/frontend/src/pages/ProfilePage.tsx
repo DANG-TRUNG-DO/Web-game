@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { apiClient } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 
@@ -17,6 +18,12 @@ export function ProfilePage() {
       setBio(profile.bio ?? '');
     }
   }, [profile]);
+
+  const activityQuery = useQuery({
+    queryKey: ['my-activity', profile?.playerId],
+    queryFn: () => apiClient.getMyActivity(accessToken!, 15),
+    enabled: Boolean(isAuthenticated && accessToken),
+  });
 
   const updateMutation = useMutation({
     mutationFn: async () => {
@@ -62,11 +69,13 @@ export function ProfilePage() {
     updateMutation.mutate();
   };
 
+  const activities = activityQuery.data?.items ?? [];
+
   return (
     <div className="page-container narrow">
       <h1>My Profile</h1>
 
-      <div className="card profile-card">
+      <div className="card profile-card" style={{ marginBottom: 24 }}>
         <div className="profile-summary">
           <div className="avatar-large">
             {profile?.avatarUrl ? (
@@ -149,6 +158,56 @@ export function ProfilePage() {
             </button>
           </div>
         </form>
+      </div>
+
+      <div className="card">
+        <div className="section-header" style={{ marginBottom: 14 }}>
+          <h2 style={{ margin: 0 }}>Recent Match History</h2>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => void activityQuery.refetch()}
+            disabled={activityQuery.isFetching}
+          >
+            {activityQuery.isFetching ? 'Syncing...' : 'Refresh'}
+          </button>
+        </div>
+
+        {activityQuery.isLoading && <p className="muted-text">Loading match activity...</p>}
+
+        {!activityQuery.isLoading && activities.length === 0 && (
+          <p className="muted-text">
+            No completed matches recorded yet. Play a game to start building your match history!
+          </p>
+        )}
+
+        {activities.length > 0 && (
+          <div className="activity-list">
+            {activities.map((item) => (
+              <div key={item.id} className="activity-row">
+                <div className="activity-left">
+                  <span
+                    className={`status-pill ${
+                      item.result === 'WIN' ? 'status-published' : 'status-archived'
+                    }`}
+                  >
+                    {item.result}
+                  </span>
+                  <Link to={`/games/${item.gameSlug}`} className="activity-game">
+                    {item.gameSlug}
+                  </Link>
+                  <span className="muted-text">
+                    {new Date(item.occurredAt).toLocaleString()}
+                  </span>
+                </div>
+                <div className="activity-right">
+                  <span className="score-highlight">+{item.score} pts</span>
+                  <span className="muted-text">+{item.expGained} EXP</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

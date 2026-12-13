@@ -71,9 +71,9 @@ public class SecurityConfig {
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                        .requestMatchers("/actuator/health", "/actuator/info").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/v1/games", "/api/v1/games/*").permitAll()
-                        .requestMatchers("/api/v1/players/me").authenticated()
+                        .requestMatchers("/actuator/health", "/actuator/info", "/actuator/prometheus").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/games", "/api/v1/games/*", "/api/v1/games/*/leaderboard").permitAll()
+                        .requestMatchers("/api/v1/players/me", "/api/v1/players/me/**").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/players/*").permitAll()
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated()

@@ -7,9 +7,20 @@ import com.tngtech.archunit.lang.ArchRule;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
 class ModuleBoundaryArchTest {
+
+    private static final List<String> MODULES = List.of(
+            "identity",
+            "player",
+            "catalog",
+            "gamelaunch",
+            "activity",
+            "leaderboard"
+    );
 
     private static JavaClasses importedClasses;
 
@@ -50,7 +61,9 @@ class ModuleBoundaryArchTest {
                 .resideInAnyPackage(
                         "..modules.player..",
                         "..modules.catalog..",
-                        "..modules.gamelaunch.."
+                        "..modules.gamelaunch..",
+                        "..modules.activity..",
+                        "..modules.leaderboard.."
                 );
         rule.check(importedClasses);
     }
@@ -63,40 +76,30 @@ class ModuleBoundaryArchTest {
                 .resideInAnyPackage(
                         "..modules.identity..",
                         "..modules.player..",
-                        "..modules.gamelaunch.."
+                        "..modules.gamelaunch..",
+                        "..modules.activity..",
+                        "..modules.leaderboard.."
                 );
         rule.check(importedClasses);
     }
 
     @Test
-    void playerModuleMustNotAccessIdentityDomainOrInfrastructure() {
-        ArchRule rule = noClasses()
-                .that().resideInAPackage("..modules.player..")
-                .should().dependOnClassesThat()
-                .resideInAnyPackage(
-                        "..modules.identity.domain..",
-                        "..modules.identity.infrastructure..",
-                        "..modules.catalog..",
-                        "..modules.gamelaunch.."
-                );
-        rule.check(importedClasses);
-    }
-
-    @Test
-    void gameLaunchModuleMustOnlyUseApplicationInterfacesOfOtherModules() {
-        ArchRule rule = noClasses()
-                .that().resideInAPackage("..modules.gamelaunch..")
-                .should().dependOnClassesThat()
-                .resideInAnyPackage(
-                        "..modules.catalog.domain..",
-                        "..modules.catalog.infrastructure..",
-                        "..modules.catalog.presentation..",
-                        "..modules.identity.domain..",
-                        "..modules.identity.infrastructure..",
-                        "..modules.player.domain..",
-                        "..modules.player.infrastructure..",
-                        "..modules.player.presentation.."
-                );
-        rule.check(importedClasses);
+    void noModuleMayAccessAnotherModulesDomainInfrastructureOrPresentation() {
+        for (String sourceModule : MODULES) {
+            for (String targetModule : MODULES) {
+                if (sourceModule.equals(targetModule)) {
+                    continue;
+                }
+                ArchRule rule = noClasses()
+                        .that().resideInAPackage("..modules." + sourceModule + "..")
+                        .should().dependOnClassesThat()
+                        .resideInAnyPackage(
+                                "..modules." + targetModule + ".domain..",
+                                "..modules." + targetModule + ".infrastructure..",
+                                "..modules." + targetModule + ".presentation.."
+                        );
+                rule.check(importedClasses);
+            }
+        }
     }
 }

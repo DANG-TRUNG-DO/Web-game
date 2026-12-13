@@ -4,6 +4,7 @@ import com.arcadia.platform.modules.catalog.application.GameCatalogLookup;
 import com.arcadia.platform.modules.catalog.application.LaunchableGameDto;
 import com.arcadia.platform.modules.gamelaunch.domain.GameLaunchTicket;
 import com.arcadia.platform.modules.gamelaunch.infrastructure.GameLaunchTicketRepository;
+import com.arcadia.platform.modules.gamelaunch.infrastructure.LaunchRateLimiter;
 import com.arcadia.platform.modules.identity.application.IdentityService;
 import com.arcadia.platform.modules.player.application.PlayerLookupService;
 import com.arcadia.platform.modules.player.application.PlayerSummaryDto;
@@ -42,6 +43,8 @@ class GameLaunchServiceTest {
     private PlayerLookupService playerLookupService;
     @Mock
     private IdentityService identityService;
+    @Mock
+    private LaunchRateLimiter launchRateLimiter;
 
     private static final Instant FIXED_NOW = Instant.parse("2026-12-13T10:00:00Z");
     private GameLaunchService service;
@@ -54,6 +57,7 @@ class GameLaunchServiceTest {
                 gameCatalogLookup,
                 playerLookupService,
                 identityService,
+                launchRateLimiter,
                 60L,
                 fixedClock
         );

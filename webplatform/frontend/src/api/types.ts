@@ -52,6 +52,35 @@ export interface LaunchGameResponse {
   expiresAt: string;
 }
 
+export interface LeaderboardEntryResponse {
+  rank: number;
+  playerId: string;
+  displayName: string;
+  avatarUrl: string | null;
+  totalScore: number;
+  matchesPlayed: number;
+  wins: number;
+}
+
+export interface LeaderboardResponse {
+  gameSlug: string;
+  entries: LeaderboardEntryResponse[];
+}
+
+export interface PlayerActivityItemResponse {
+  id: string;
+  matchId: string;
+  gameSlug: string;
+  result: string;
+  score: number;
+  expGained: number;
+  occurredAt: string;
+}
+
+export interface PlayerActivityListResponse {
+  items: PlayerActivityItemResponse[];
+}
+
 export interface ProblemDetail {
   type?: string;
   title?: string;

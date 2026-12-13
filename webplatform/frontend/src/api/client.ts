@@ -3,6 +3,8 @@ import type {
   GameResponse,
   GameStatus,
   LaunchGameResponse,
+  LeaderboardResponse,
+  PlayerActivityListResponse,
   PlayerProfileResponse,
   ProblemDetail,
   UpdateProfileRequest,
@@ -94,6 +96,18 @@ export const apiClient = {
       token,
       body: payload,
     });
+  },
+
+  getMyActivity(token: string, limit = 15) {
+    return request<PlayerActivityListResponse>(`/api/v1/players/me/activity?limit=${limit}`, {
+      token,
+    });
+  },
+
+  getLeaderboard(slug: string, limit = 25) {
+    return request<LeaderboardResponse>(
+      `/api/v1/games/${encodeURIComponent(slug)}/leaderboard?limit=${limit}`,
+    );
   },
 
   listAllGamesAdmin(token: string) {

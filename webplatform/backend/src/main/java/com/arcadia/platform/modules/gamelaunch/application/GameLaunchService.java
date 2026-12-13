@@ -5,6 +5,7 @@ import com.arcadia.platform.modules.catalog.application.LaunchableGameDto;
 import com.arcadia.platform.modules.gamelaunch.domain.GameLaunchTicket;
 import com.arcadia.platform.modules.gamelaunch.domain.LaunchTicketStatus;
 import com.arcadia.platform.modules.gamelaunch.infrastructure.GameLaunchTicketRepository;
+import com.arcadia.platform.modules.gamelaunch.infrastructure.LaunchRateLimiter;
 import com.arcadia.platform.modules.identity.application.IdentityService;
 import com.arcadia.platform.modules.identity.application.PlatformUserDto;
 import com.arcadia.platform.modules.player.application.PlayerLookupService;
@@ -12,6 +13,8 @@ import com.arcadia.platform.modules.player.application.PlayerSummaryDto;
 import com.arcadia.platform.shared.kernel.ApiException;
 import com.arcadia.platform.shared.kernel.Sha256Hasher;
 import com.arcadia.platform.shared.security.CurrentUser;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -34,6 +37,8 @@ public class GameLaunchService {
     private final GameCatalogLookup gameCatalogLookup;
     private final PlayerLookupService playerLookupService;
     private final IdentityService identityService;
+    private final LaunchRateLimiter launchRateLimiter;
+    private final MeterRegistry meterRegistry;
     private final long ticketTtlSeconds;
     private final Clock clock;
     private final SecureRandom secureRandom = new SecureRandom();
@@ -44,9 +49,20 @@ public class GameLaunchService {
             GameCatalogLookup gameCatalogLookup,
             PlayerLookupService playerLookupService,
             IdentityService identityService,
+            LaunchRateLimiter launchRateLimiter,
+            MeterRegistry meterRegistry,
             @Value("${arcadia.launch.ticket-ttl-seconds:60}") long ticketTtlSeconds
     ) {
-        this(ticketRepository, gameCatalogLookup, playerLookupService, identityService, ticketTtlSeconds, Clock.systemUTC());
+        this(
+                ticketRepository,
+                gameCatalogLookup,
+                playerLookupService,
+                identityService,
+                launchRateLimiter,
+                meterRegistry,
+                ticketTtlSeconds,
+                Clock.systemUTC()
+        );
     }
 
     GameLaunchService(
@@ -54,6 +70,29 @@ public class GameLaunchService {
             GameCatalogLookup gameCatalogLookup,
             PlayerLookupService playerLookupService,
             IdentityService identityService,
+            LaunchRateLimiter launchRateLimiter,
+            long ticketTtlSeconds,
+            Clock clock
+    ) {
+        this(
+                ticketRepository,
+                gameCatalogLookup,
+                playerLookupService,
+                identityService,
+                launchRateLimiter,
+                new SimpleMeterRegistry(),
+                ticketTtlSeconds,
+                clock
+        );
+    }
+
+    GameLaunchService(
+            GameLaunchTicketRepository ticketRepository,
+            GameCatalogLookup gameCatalogLookup,
+            PlayerLookupService playerLookupService,
+            IdentityService identityService,
+            LaunchRateLimiter launchRateLimiter,
+            MeterRegistry meterRegistry,
             long ticketTtlSeconds,
             Clock clock
     ) {
@@ -61,12 +100,17 @@ public class GameLaunchService {
         this.gameCatalogLookup = gameCatalogLookup;
         this.playerLookupService = playerLookupService;
         this.identityService = identityService;
+        this.launchRateLimiter = launchRateLimiter;
+        this.meterRegistry = meterRegistry;
         this.ticketTtlSeconds = ticketTtlSeconds;
         this.clock = clock;
     }
 
     @Transactional
     public LaunchGameResponse issueLaunchTicket(String gameSlug, CurrentUser currentUser) {
+        Instant now = clock.instant();
+        launchRateLimiter.enforceLimit(currentUser.keycloakSub(), now);
+
         LaunchableGameDto game = gameCatalogLookup.findBySlug(gameSlug)
                 .orElseThrow(() -> ApiException.notFound("Game not found: " + gameSlug));
 
@@ -78,7 +122,6 @@ public class GameLaunchService {
 
         String rawTicket = generateOpaqueTicket();
         String ticketHash = Sha256Hasher.sha256Hex(rawTicket);
-        Instant now = clock.instant();
         Instant expiresAt = now.plusSeconds(ticketTtlSeconds);
 
         GameLaunchTicket entity = new GameLaunchTicket(
@@ -90,6 +133,7 @@ public class GameLaunchService {
                 expiresAt
         );
         ticketRepository.save(entity);
+        meterRegistry.counter("arcadia.launch.tickets.issued", "game", game.slug()).increment();
 
         return new LaunchGameResponse(
                 entity.getId(),
@@ -104,10 +148,14 @@ public class GameLaunchService {
     public RedeemTicketResponse redeemTicket(String serviceApiKey, RedeemTicketRequest request) {
         String requestedSlug = request.gameSlug().trim();
         LaunchableGameDto game = gameCatalogLookup.findBySlug(requestedSlug)
-                .orElseThrow(() -> ApiException.unauthorized("Invalid service credentials"));
+                .orElseThrow(() -> {
+                    meterRegistry.counter("arcadia.launch.tickets.redeemed", "game", requestedSlug, "result", "failure").increment();
+                    return ApiException.unauthorized("Invalid service credentials");
+                });
 
         String presentedKeyHash = Sha256Hasher.sha256Hex(serviceApiKey);
         if (!Sha256Hasher.constantTimeEquals(presentedKeyHash, game.serviceApiKeyHash())) {
+            meterRegistry.counter("arcadia.launch.tickets.redeemed", "game", game.slug(), "result", "failure").increment();
             throw ApiException.unauthorized("Invalid X-Service-Api-Key");
         }
 
@@ -121,6 +169,7 @@ public class GameLaunchService {
         );
 
         if (consumed.isEmpty()) {
+            meterRegistry.counter("arcadia.launch.tickets.redeemed", "game", game.slug(), "result", "failure").increment();
             throw diagnoseRedemptionFailure(ticketHash, game.slug(), now);
         }
 
@@ -130,6 +179,8 @@ public class GameLaunchService {
         List<String> roles = identityService.findById(ticket.getPlayerId())
                 .map(PlatformUserDto::roles)
                 .orElse(List.of("PLAYER"));
+
+        meterRegistry.counter("arcadia.launch.tickets.redeemed", "game", game.slug(), "result", "success").increment();
 
         return new RedeemTicketResponse(
                 ticket.getId(),

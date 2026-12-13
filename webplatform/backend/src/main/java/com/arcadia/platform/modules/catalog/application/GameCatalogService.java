@@ -2,6 +2,7 @@ package com.arcadia.platform.modules.catalog.application;
 
 import com.arcadia.platform.modules.catalog.domain.Game;
 import com.arcadia.platform.modules.catalog.domain.GameStatus;
+import com.arcadia.platform.modules.catalog.infrastructure.CatalogCacheStore;
 import com.arcadia.platform.modules.catalog.infrastructure.GameRepository;
 import com.arcadia.platform.shared.kernel.ApiException;
 import com.arcadia.platform.shared.kernel.Sha256Hasher;
@@ -23,25 +24,37 @@ public class GameCatalogService implements GameCatalogLookup {
     private static final int MAX_LIMIT = 50;
 
     private final GameRepository gameRepository;
+    private final CatalogCacheStore catalogCacheStore;
 
-    public GameCatalogService(GameRepository gameRepository) {
+    public GameCatalogService(GameRepository gameRepository, CatalogCacheStore catalogCacheStore) {
         this.gameRepository = gameRepository;
+        this.catalogCacheStore = catalogCacheStore;
     }
 
     @Transactional(readOnly = true)
     public GameListResponse listPublishedGames(String genre, String q, String cursor, Integer limit) {
         int pageSize = normalizeLimit(limit);
         String normalizedGenre = (genre == null || genre.isBlank()) ? null : genre.trim().toLowerCase();
-        String searchPattern = (q == null || q.isBlank()) ? null : "%" + q.trim().toLowerCase() + "%";
+        String normalizedQuery = (q == null || q.isBlank()) ? null : q.trim().toLowerCase();
+        String normalizedCursor = (cursor == null || cursor.isBlank()) ? null : cursor.trim();
+
+        Optional<GameListResponse> cached = catalogCacheStore.getList(
+                normalizedGenre, normalizedQuery, normalizedCursor, pageSize
+        );
+        if (cached.isPresent()) {
+            return cached.get();
+        }
+
+        String searchPattern = normalizedQuery == null ? null : "%" + normalizedQuery + "%";
         PageRequest pageRequest = PageRequest.of(0, pageSize + 1);
 
         List<Game> rows;
-        if (cursor == null || cursor.isBlank()) {
+        if (normalizedCursor == null) {
             rows = gameRepository.findPublishedFirstPage(
                     GameStatus.PUBLISHED, normalizedGenre, searchPattern, pageRequest
             );
         } else {
-            DecodedCursor decoded = decodeCursor(cursor);
+            DecodedCursor decoded = decodeCursor(normalizedCursor);
             rows = gameRepository.findPublishedAfterCursor(
                     GameStatus.PUBLISHED, normalizedGenre, searchPattern,
                     decoded.createdAt(), decoded.id(), pageRequest
@@ -55,14 +68,22 @@ public class GameCatalogService implements GameCatalogLookup {
                 : null;
 
         List<GameResponse> responses = pageItems.stream().map(this::toResponse).toList();
-        return new GameListResponse(responses, nextCursor, hasMore);
+        GameListResponse response = new GameListResponse(responses, nextCursor, hasMore);
+        catalogCacheStore.putList(normalizedGenre, normalizedQuery, normalizedCursor, pageSize, response);
+        return response;
     }
 
     @Transactional(readOnly = true)
     public GameResponse getGameBySlug(String slug) {
+        Optional<GameResponse> cached = catalogCacheStore.getBySlug(slug);
+        if (cached.isPresent()) {
+            return cached.get();
+        }
         Game game = gameRepository.findBySlug(slug)
                 .orElseThrow(() -> ApiException.notFound("Game not found: " + slug));
-        return toResponse(game);
+        GameResponse response = toResponse(game);
+        catalogCacheStore.putBySlug(slug, response);
+        return response;
     }
 
     @Transactional(readOnly = true)
@@ -94,7 +115,9 @@ public class GameCatalogService implements GameCatalogLookup {
                 defaultApiKeyHash,
                 Instant.now()
         );
-        return toResponse(gameRepository.save(game));
+        GameResponse saved = toResponse(gameRepository.save(game));
+        catalogCacheStore.evictForSlugAndInvalidateLists(slug);
+        return saved;
     }
 
     @Transactional
@@ -111,7 +134,9 @@ public class GameCatalogService implements GameCatalogLookup {
                 request.allowedOrigin().trim(),
                 Instant.now()
         );
-        return toResponse(gameRepository.save(game));
+        GameResponse saved = toResponse(gameRepository.save(game));
+        catalogCacheStore.evictForSlugAndInvalidateLists(slug);
+        return saved;
     }
 
     @Transactional
@@ -119,7 +144,9 @@ public class GameCatalogService implements GameCatalogLookup {
         Game game = gameRepository.findBySlug(slug)
                 .orElseThrow(() -> ApiException.notFound("Game not found: " + slug));
         game.updateStatus(status, Instant.now());
-        return toResponse(gameRepository.save(game));
+        GameResponse saved = toResponse(gameRepository.save(game));
+        catalogCacheStore.evictForSlugAndInvalidateLists(slug);
+        return saved;
     }
 
     @Override

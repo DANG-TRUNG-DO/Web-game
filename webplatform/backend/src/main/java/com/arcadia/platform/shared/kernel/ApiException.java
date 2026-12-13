@@ -54,4 +54,8 @@ public class ApiException extends RuntimeException {
     public static ApiException gone(String detail) {
         return new ApiException(HttpStatus.GONE, "Gone", detail);
     }
+
+    public static ApiException tooManyRequests(String detail) {
+        return new ApiException(HttpStatus.TOO_MANY_REQUESTS, "Too Many Requests", detail);
+    }
 }
