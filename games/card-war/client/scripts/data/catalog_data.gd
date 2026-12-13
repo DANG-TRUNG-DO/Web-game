@@ -7,6 +7,7 @@ extends RefCounted
 ## - 3 Màn PvE đấu với AI
 
 const CUSTOM_CARDS_PATH := "user://custom_cards.json"
+const BUNDLED_CUSTOM_CARDS_PATH := "res://assets/data/custom_cards_bundle.json"
 
 var creatures: Dictionary = {} # code -> CreatureDef
 var cards: Dictionary = {} # code -> CardDef
@@ -45,16 +46,31 @@ func load_default_catalog() -> void:
 
 
 func load_custom_cards() -> void:
-	if not FileAccess.file_exists(CUSTOM_CARDS_PATH):
+	_load_custom_cards_from(BUNDLED_CUSTOM_CARDS_PATH)
+	_load_custom_cards_from(CUSTOM_CARDS_PATH)
+
+
+func _load_custom_cards_from(file_path: String) -> void:
+	if not FileAccess.file_exists(file_path):
 		return
-	var text := FileAccess.get_file_as_string(CUSTOM_CARDS_PATH)
+	var text := FileAccess.get_file_as_string(file_path)
 	var parsed = JSON.parse_string(text)
 	if not (parsed is Array):
 		return
 	for item in parsed:
 		if not (item is Dictionary):
 			continue
-		custom_entries.append(item.duplicate(true))
+		var target_code := str(item.get("card", {}).get("code", ""))
+		var replaced := false
+		if not target_code.is_empty():
+			for i in range(custom_entries.size()):
+				var existing_code := str(custom_entries[i].get("card", {}).get("code", ""))
+				if existing_code == target_code:
+					custom_entries[i] = item.duplicate(true)
+					replaced = true
+					break
+		if not replaced:
+			custom_entries.append(item.duplicate(true))
 		register_custom_entry(item)
 
 

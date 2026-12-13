@@ -596,13 +596,18 @@ static func _load_custom_texture(path: String) -> Texture2D:
 static func _load_custom_texture_with_meta(path: String) -> Dictionary:
 	if path.is_empty():
 		return {}
-	if path.begins_with("res://") and ResourceLoader.exists(path):
-		var res_tex := load(path) as Texture2D
+	var resolved_path := path
+	if resolved_path.begins_with("user://custom_art/") and not FileAccess.file_exists(ProjectSettings.globalize_path(resolved_path)):
+		var fallback_res := "res://assets/art/custom_art/" + resolved_path.trim_prefix("user://custom_art/")
+		if ResourceLoader.exists(fallback_res):
+			resolved_path = fallback_res
+	if resolved_path.begins_with("res://") and ResourceLoader.exists(resolved_path):
+		var res_tex := load(resolved_path) as Texture2D
 		if res_tex != null:
 			var r_img := res_tex.get_image()
 			var cutout := _detect_transparent_corners(r_img)
 			return {"texture": res_tex, "is_cutout": cutout}
-	var abs_path := ProjectSettings.globalize_path(path) if path.begins_with("user://") or path.begins_with("res://") else path
+	var abs_path := ProjectSettings.globalize_path(resolved_path) if resolved_path.begins_with("user://") or resolved_path.begins_with("res://") else resolved_path
 	if not FileAccess.file_exists(abs_path):
 		return {}
 	var img := Image.load_from_file(abs_path)
