@@ -24,6 +24,8 @@ func _ready() -> void:
 
 func _on_authenticated(session_data: Dictionary) -> void:
 	var session := GameSession.get_or_create()
+	if session_data.has("baseUrl"):
+		session.base_url = str(session_data["baseUrl"])
 	session.player_id = str(session_data.get("playerId", session.player_id))
 	session.display_name = str(session_data.get("displayName", session.display_name))
 	if session.display_name == "LocalDevPlayer":

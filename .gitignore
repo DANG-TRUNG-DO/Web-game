@@ -33,6 +33,7 @@ npm-debug.log*
 export_presets.cfg
 *.pck
 *.wasm
+games/card-war/web-export/
 
 # Logs & Test Outputs
 *.log
