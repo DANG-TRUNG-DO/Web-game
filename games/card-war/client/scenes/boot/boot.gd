@@ -26,6 +26,12 @@ func _on_authenticated(session_data: Dictionary) -> void:
 	var name_str: String = str(session_data.get("displayName", "Player"))
 	var mode_str: String = "Web" if OS.has_feature("web") else "LocalDevMode"
 	status_label.text = "Ready (%s) — Welcome, %s!" % [mode_str, name_str]
+	Engine.set_meta("arcadia_session", session_data)
+	call_deferred("_enter_battle_scene")
+
+
+func _enter_battle_scene() -> void:
+	get_tree().change_scene_to_file("res://scenes/battle/battle_scene.tscn")
 
 
 func _on_auth_failed(code: String, message: String) -> void:
