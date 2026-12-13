@@ -1,0 +1,39 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+.idea/
+*.iml
+.vscode/
+*.swp
+*.swo
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+
+# Java / Maven / Gradle
+target/
+build/
+.gradle/
+*.jar
+*.war
+*.class
+
+# Node / React / Vite
+node_modules/
+dist/
+dist-ssr/
+*.local
+npm-debug.log*
+
+# Godot 4
+.godot/
+*.import
+export_presets.cfg
+*.pck
+*.wasm
+
+# Logs & Test Outputs
+*.log
+coverage/

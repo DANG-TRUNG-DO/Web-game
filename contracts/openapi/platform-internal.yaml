@@ -1,0 +1,115 @@
+openapi: 3.0.3
+info:
+  title: Arcadia Platform Internal B2B API
+  version: 1.0.0
+  description: >
+    Backend-to-Backend contract used by Independent Game Backends (e.g., Card War Backend)
+    to atomically redeem a single-use launch ticket issued by the Arcadia Web Platform.
+
+servers:
+  - url: http://localhost:8080
+    description: Real Platform Backend (Track A)
+  - url: http://localhost:8098
+    description: Mock Platform API (Track B standalone dev)
+
+paths:
+  /internal/v1/launch-tickets/redeem:
+    post:
+      summary: Atomically redeem a single-use launch ticket
+      operationId: redeemLaunchTicket
+      tags: [InternalGameLaunch]
+      parameters:
+        - name: X-Service-Api-Key
+          in: header
+          required: true
+          description: Per-game shared secret assigned to the calling game backend
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RedeemTicketRequest"
+      responses:
+        "200":
+          description: Ticket successfully redeemed (atomic consumption)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RedeemTicketResponse"
+        "401":
+          description: Invalid service API key or unknown ticket
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "403":
+          description: Ticket does not belong to the specified gameSlug
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "409":
+          description: Ticket has already been consumed (replay / concurrent redemption)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "410":
+          description: Ticket has expired
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+
+components:
+  schemas:
+    RedeemTicketRequest:
+      type: object
+      required: [ticket, gameSlug]
+      properties:
+        ticket:
+          type: string
+          minLength: 16
+        gameSlug:
+          type: string
+          example: card-war
+
+    RedeemTicketResponse:
+      type: object
+      required: [launchId, playerId, displayName, roles, issuedAt]
+      properties:
+        launchId:
+          type: string
+          format: uuid
+        playerId:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+        avatarUrl:
+          type: string
+          nullable: true
+        roles:
+          type: array
+          items:
+            type: string
+          example: ["PLAYER"]
+        issuedAt:
+          type: string
+          format: date-time
+
+    ProblemDetail:
+      type: object
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        correlationId:
+          type: string

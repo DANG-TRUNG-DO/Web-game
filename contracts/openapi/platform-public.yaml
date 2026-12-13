@@ -1,0 +1,396 @@
+openapi: 3.0.3
+info:
+  title: Arcadia Platform Public API
+  version: 1.0.0
+  description: >
+    Public REST API for the Arcadia Gaming Platform Web Client (React + TypeScript).
+    Secured via Keycloak OIDC JWT (OAuth2 Resource Server).
+
+servers:
+  - url: http://localhost:8080
+    description: Local Platform Backend
+
+security:
+  - bearerAuth: []
+
+paths:
+  /api/v1/players/me:
+    get:
+      summary: Get current authenticated player's profile (auto-provisions on first call)
+      operationId: getMyProfile
+      tags: [Player]
+      responses:
+        "200":
+          description: Player profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlayerProfileResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    put:
+      summary: Update current player's profile
+      operationId: updateMyProfile
+      tags: [Player]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProfileRequest"
+      responses:
+        "200":
+          description: Updated profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlayerProfileResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/v1/players/{playerId}:
+    get:
+      summary: Get public player profile by ID
+      operationId: getPublicProfile
+      tags: [Player]
+      security: []
+      parameters:
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Public profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlayerProfileResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/games:
+    get:
+      summary: List published games with optional filtering and cursor pagination
+      operationId: listGames
+      tags: [Catalog]
+      security: []
+      parameters:
+        - name: genre
+          in: query
+          schema:
+            type: string
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: Cursor-paginated list of games
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GameListResponse"
+
+  /api/v1/games/{slug}:
+    get:
+      summary: Get game details by slug
+      operationId: getGameBySlug
+      tags: [Catalog]
+      security: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Game details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GameResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/games/{slug}/launch:
+    post:
+      summary: Issue a short-lived single-use launch ticket for the authenticated player
+      operationId: launchGame
+      tags: [GameLaunch]
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "201":
+          description: Launch ticket issued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LaunchGameResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Game is not in PUBLISHED status
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+
+  /api/v1/admin/games:
+    post:
+      summary: Create a new game in the catalog (ADMIN only)
+      operationId: createGame
+      tags: [Admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertGameRequest"
+      responses:
+        "201":
+          description: Game created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GameResponse"
+
+  /api/v1/admin/games/{slug}:
+    put:
+      summary: Update game metadata (ADMIN only)
+      operationId: updateGame
+      tags: [Admin]
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertGameRequest"
+      responses:
+        "200":
+          description: Game updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GameResponse"
+
+  /api/v1/admin/games/{slug}/status:
+    patch:
+      summary: Update game publish status (ADMIN only)
+      operationId: updateGameStatus
+      tags: [Admin]
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  $ref: "#/components/schemas/GameStatus"
+      responses:
+        "200":
+          description: Status updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GameResponse"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  responses:
+    BadRequest:
+      description: Validation error (RFC 7807)
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetail"
+    Unauthorized:
+      description: Missing or invalid OIDC access token
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetail"
+    NotFound:
+      description: Resource not found
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetail"
+
+  schemas:
+    GameStatus:
+      type: string
+      enum: [DRAFT, PUBLISHED, MAINTENANCE, ARCHIVED]
+
+    PlayerProfileResponse:
+      type: object
+      required: [playerId, displayName, roles]
+      properties:
+        playerId:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+        avatarUrl:
+          type: string
+          nullable: true
+        bio:
+          type: string
+          nullable: true
+        roles:
+          type: array
+          items:
+            type: string
+
+    UpdateProfileRequest:
+      type: object
+      required: [displayName]
+      properties:
+        displayName:
+          type: string
+          minLength: 2
+          maxLength: 32
+        avatarUrl:
+          type: string
+          maxLength: 500
+          nullable: true
+        bio:
+          type: string
+          maxLength: 300
+          nullable: true
+
+    GameResponse:
+      type: object
+      required: [id, slug, title, genre, gameUrl, allowedOrigin, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        slug:
+          type: string
+        title:
+          type: string
+        summary:
+          type: string
+        description:
+          type: string
+        genre:
+          type: string
+        coverUrl:
+          type: string
+          nullable: true
+        gameUrl:
+          type: string
+        allowedOrigin:
+          type: string
+        status:
+          $ref: "#/components/schemas/GameStatus"
+
+    GameListResponse:
+      type: object
+      required: [items, hasMore]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/GameResponse"
+        nextCursor:
+          type: string
+          nullable: true
+        hasMore:
+          type: boolean
+
+    UpsertGameRequest:
+      type: object
+      required: [slug, title, summary, description, genre, gameUrl, allowedOrigin]
+      properties:
+        slug:
+          type: string
+          pattern: "^[a-z0-9-]+$"
+        title:
+          type: string
+        summary:
+          type: string
+        description:
+          type: string
+        genre:
+          type: string
+        coverUrl:
+          type: string
+          nullable: true
+        gameUrl:
+          type: string
+        allowedOrigin:
+          type: string
+
+    LaunchGameResponse:
+      type: object
+      required: [launchId, ticket, gameUrl, gameOrigin, expiresAt]
+      properties:
+        launchId:
+          type: string
+          format: uuid
+        ticket:
+          type: string
+        gameUrl:
+          type: string
+        gameOrigin:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+
+    ProblemDetail:
+      type: object
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        correlationId:
+          type: string

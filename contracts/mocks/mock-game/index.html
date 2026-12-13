@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Arcadia Mock Game (Track A Test Harness)</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --err: #ef4444;
+      --warn: #f59e0b;
+    }
+    body {
+      margin: 0;
+      padding: 20px;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .container {
+      max-width: 780px;
+      margin: 0 auto;
+      display: grid;
+      gap: 16px;
+    }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 1.25rem;
+      color: var(--accent);
+    }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      background: #0284c7;
+    }
+    .status {
+      font-weight: 600;
+    }
+    .status.ok { color: var(--ok); }
+    .status.err { color: var(--err); }
+    .status.wait { color: var(--warn); }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    button {
+      background: #0284c7;
+      color: white;
+      border: none;
+      border-radius: 6px;
+      padding: 8px 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { opacity: 0.9; }
+    button.ok { background: #16a34a; }
+    button.err { background: #dc2626; }
+    button.secondary { background: #475569; }
+    pre {
+      background: #020617;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      overflow-x: auto;
+      font-size: 0.82rem;
+      margin: 8px 0 0;
+      color: #cbd5e1;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="panel">
+      <h1>Arcadia Mock Game <span class="badge">postMessage v1.0</span></h1>
+      <p style="margin: 4px 0; color: var(--muted);">
+        Independent test harness for <strong>Track A (Web Platform)</strong>. Runs at <code>http://localhost:3099</code>.
+      </p>
+      <p style="margin: 8px 0 0;">
+        Handshake Status: <span id="status" class="status wait">Waiting for parent host...</span>
+      </p>
+    </div>
+
+    <div class="panel">
+      <strong>Controls (Game &rarr; Host)</strong>
+      <div class="actions">
+        <button id="btnReady">Send GAME_READY</button>
+        <button id="btnEstablished" class="ok">Send SESSION_ESTABLISHED</button>
+        <button id="btnError" class="err">Send SESSION_ERROR</button>
+        <button id="btnEvent" class="secondary">Send GAME_EVENT (MATCH_COMPLETED)</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <strong>Received Launch Ticket</strong>
+      <pre id="ticketBox">No LAUNCH_TICKET received yet.</pre>
+    </div>
+
+    <div class="panel">
+      <strong>Protocol Log</strong>
+      <pre id="logBox"></pre>
+    </div>
+  </div>
+
+  <script>
+    const PROTOCOL_VERSION = "1.0";
+    const GAME_SLUG = "mock-game";
+    const statusEl = document.getElementById("status");
+    const ticketBox = document.getElementById("ticketBox");
+    const logBox = document.getElementById("logBox");
+
+    let parentOrigin = "*";
+    let lastTicket = null;
+
+    function log(direction, msg) {
+      const time = new Date().toISOString().split("T")[1].replace("Z", "");
+      const line = `[${time}] ${direction}: ${JSON.stringify(msg)}`;
+      logBox.textContent = line + "\n" + logBox.textContent;
+    }
+
+    function sendToParent(type, payload) {
+      const envelope = {
+        protocolVersion: PROTOCOL_VERSION,
+        type,
+        timestamp: new Date().toISOString(),
+        payload
+      };
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage(envelope, parentOrigin);
+        log("OUT -> " + parentOrigin, envelope);
+      } else {
+        log("LOCAL (no parent iframe)", envelope);
+      }
+    }
+
+    function sendGameReady() {
+      sendToParent("GAME_READY", {
+        gameSlug: GAME_SLUG,
+        clientVersion: "0.1.0-mock"
+      });
+    }
+
+    window.addEventListener("message", (event) => {
+      if (window.parent !== window && event.source !== window.parent) {
+        return;
+      }
+      const data = event.data;
+      if (!data || data.protocolVersion !== PROTOCOL_VERSION) {
+        return;
+      }
+      log("IN <- " + event.origin, data);
+
+      if (data.type === "LAUNCH_TICKET") {
+        parentOrigin = event.origin;
+        lastTicket = data.payload;
+        statusEl.textContent = "LAUNCH_TICKET received from " + event.origin;
+        statusEl.className = "status ok";
+        ticketBox.textContent = JSON.stringify(data.payload, null, 2);
+      }
+    });
+
+    document.getElementById("btnReady").addEventListener("click", sendGameReady);
+
+    document.getElementById("btnEstablished").addEventListener("click", () => {
+      sendToParent("SESSION_ESTABLISHED", {
+        playerId: "00000000-0000-0000-0000-000000000001",
+        displayName: "MockPlayer"
+      });
+    });
+
+    document.getElementById("btnError").addEventListener("click", () => {
+      statusEl.textContent = "Simulated SESSION_ERROR";
+      statusEl.className = "status err";
+      sendToParent("SESSION_ERROR", {
+        code: "TICKET_INVALID",
+        message: "Simulated ticket redemption failure from mock-game"
+      });
+    });
+
+    document.getElementById("btnEvent").addEventListener("click", () => {
+      sendToParent("GAME_EVENT", {
+        event: "MATCH_COMPLETED",
+        data: { result: "WIN", score: 150, ticketPresent: Boolean(lastTicket) }
+      });
+    });
+
+    window.addEventListener("DOMContentLoaded", () => {
+      sendGameReady();
+    });
+  </script>
+</body>
+</html>
