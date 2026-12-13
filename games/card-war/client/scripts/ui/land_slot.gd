@@ -21,13 +21,16 @@ var _skill_btn: Button
 var _attack_btn: Button
 
 var creature_node: CreatureNode
+var _drag_hovering: bool = false
 
 
 func setup(p_team: String, p_land_index: int) -> void:
 	team = p_team
 	land_index = p_land_index
 	custom_minimum_size = Vector2(224, 186)
+	pivot_offset = Vector2(112, 93)
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	mouse_exited.connect(_on_mouse_exited)
 	_build_ui()
 
 
@@ -63,6 +66,7 @@ func _build_ui() -> void:
 		_action_bar.size = Vector2(212, 28)
 		_action_bar.add_theme_constant_override("separation", 4)
 		_action_bar.alignment = BoxContainer.ALIGNMENT_CENTER
+		_action_bar.mouse_filter = Control.MOUSE_FILTER_PASS
 		add_child(_action_bar)
 
 		_recall_btn = Button.new()
@@ -95,9 +99,17 @@ func _build_ui() -> void:
 
 
 func bind_creature(inst: CreatureInstance) -> CreatureNode:
-	clear_creature()
 	if inst == null or not inst.is_alive():
+		clear_creature()
 		return null
+	if is_instance_valid(creature_node) and creature_node.creature != null and creature_node.creature.id == inst.id:
+		_empty_label.visible = false
+		creature_node.refresh_from_instance()
+		if team == GameState.TEAM_PLAYER:
+			_action_bar.visible = true
+		return creature_node
+
+	clear_creature()
 	_empty_label.visible = false
 	creature_node = CreatureNode.new()
 	_creature_holder.add_child(creature_node)
@@ -156,6 +168,39 @@ func _set_border_style(col: Color, width: int = 2) -> void:
 	_bg_panel.add_theme_stylebox_override("panel", st)
 
 
+func play_summon_drop_anim() -> void:
+	if not is_instance_valid(creature_node) or not is_inside_tree():
+		return
+	creature_node.pivot_offset = creature_node.size * 0.5
+	creature_node.scale = Vector2(1.32, 1.32)
+	var tw := create_tween()
+	tw.tween_property(creature_node, "scale", Vector2(0.94, 0.94), 0.12).set_ease(Tween.EASE_OUT)
+	tw.tween_property(creature_node, "scale", Vector2.ONE, 0.10).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+
+
+func _on_mouse_exited() -> void:
+	set_drag_hover(false)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_DRAG_END:
+		set_drag_hover(false)
+
+
+func set_drag_hover(active: bool) -> void:
+	if _drag_hovering == active:
+		return
+	_drag_hovering = active
+	if _empty_label != null and _empty_label.visible and team == GameState.TEAM_PLAYER:
+		_empty_label.text = "Ô ĐẤT %d\n%s" % [
+			land_index + 1,
+			"▼ THẢ VÀO ĐÂY! ▼" if active else "(Kéo Quái Vật vào)"
+		]
+	if is_inside_tree():
+		var tw := create_tween()
+		tw.tween_property(self, "scale", Vector2(1.05, 1.05) if active else Vector2.ONE, 0.08).set_ease(Tween.EASE_OUT)
+
+
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		land_clicked.emit(land_index, team)
@@ -164,9 +209,13 @@ func _gui_input(event: InputEvent) -> void:
 func _can_drop_data(_at_position: Vector2, data: Variant) -> bool:
 	if team != GameState.TEAM_PLAYER:
 		return false
-	return data is Dictionary and data.get("type", "") == "card_play" and str(data.get("card_type", "")) == "CREATURE"
+	var ok: bool = data is Dictionary and data.get("type", "") == "card_play" and str(data.get("card_type", "")) == "CREATURE"
+	if ok:
+		set_drag_hover(true)
+	return ok
 
 
 func _drop_data(_at_position: Vector2, data: Variant) -> void:
+	set_drag_hover(false)
 	if data is Dictionary and data.get("type", "") == "card_play":
 		creature_card_dropped.emit(int(data.get("hand_index", -1)), land_index)

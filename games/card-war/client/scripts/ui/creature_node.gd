@@ -198,7 +198,7 @@ func get_fx_center() -> Vector2:
 
 
 func play_attack_anim(target_global_pos: Vector2) -> void:
-	if _sprite == null:
+	if _sprite == null or not is_inside_tree():
 		return
 	_sprite.set_anim_state("Attack")
 	var start_pos := _sprite_anchor.position
@@ -207,12 +207,12 @@ func play_attack_anim(target_global_pos: Vector2) -> void:
 	tw.tween_property(_sprite_anchor, "position", start_pos + delta_vec, 0.13).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
 	tw.tween_property(_sprite_anchor, "position", start_pos, 0.16).set_ease(Tween.EASE_IN_OUT)
 	await tw.finished
-	if creature != null and creature.is_alive():
+	if is_instance_valid(self) and creature != null and creature.is_alive():
 		_sprite.set_anim_state("Idle")
 
 
 func play_hit_anim(hp_dmg: int, shield_abs: int, source_type: String, fx_layer: Node) -> void:
-	if _sprite == null:
+	if _sprite == null or not is_inside_tree():
 		return
 	_sprite.set_anim_state("Hit")
 	_sprite.trigger_hit_flash()
@@ -236,30 +236,40 @@ func play_hit_anim(hp_dmg: int, shield_abs: int, source_type: String, fx_layer: 
 	tw.tween_property(_sprite_anchor, "position:x", base_x + 8.0, 0.04)
 	tw.tween_property(_sprite_anchor, "position:x", base_x, 0.04)
 	await tw.finished
+	if not is_instance_valid(self):
+		return
 	refresh_from_instance()
 	if creature != null and creature.is_alive():
 		_sprite.set_anim_state("Idle")
 
 
 func play_heal_anim(amount: int, fx_layer: Node) -> void:
+	if not is_inside_tree():
+		return
 	FloatingText.spawn(fx_layer, get_fx_center() + Vector2(0, -24), "+%d HP" % amount, Color(0.32, 0.96, 0.48))
 	refresh_from_instance()
 	await get_tree().create_timer(0.16).timeout
 
 
 func play_shield_anim(amount: int, fx_layer: Node) -> void:
+	if not is_inside_tree():
+		return
 	FloatingText.spawn(fx_layer, get_fx_center() + Vector2(0, -24), "+%d GIÁP" % amount, Color(0.42, 0.80, 1.0))
 	refresh_from_instance()
 	await get_tree().create_timer(0.16).timeout
 
 
 func play_buff_anim(stat_name: String, amount: int, fx_layer: Node) -> void:
+	if not is_inside_tree():
+		return
 	FloatingText.spawn(fx_layer, get_fx_center() + Vector2(0, -24), "+%d %s" % [amount, stat_name], Color(1.0, 0.86, 0.24))
 	refresh_from_instance()
 	await get_tree().create_timer(0.16).timeout
 
 
 func play_death_anim(fx_layer: Node) -> void:
+	if not is_inside_tree():
+		return
 	_sprite.set_anim_state("Death")
 	FloatingText.spawn(fx_layer, get_fx_center() + Vector2(0, -18), "BẠI TRẬN!", Color(1.0, 0.25, 0.25))
 	await get_tree().create_timer(0.24).timeout

@@ -18,6 +18,7 @@ func _init() -> void:
 	_test_passive_immunity_and_adjacent_buff_recall()
 	_test_active_skill_conditions_and_before_attack()
 	_test_full_ai_vs_ai_5_land_match()
+	_test_end_turn_immediately_on_turn_1_allows_turn_2_actions()
 
 	print("=== Kết quả: %d đạt, %d lỗi ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
@@ -229,3 +230,33 @@ static func _find_card_idx(hand: Array[CardDef], code: String) -> int:
 		if hand[i].code == code:
 			return i
 	return 0
+
+
+func _test_end_turn_immediately_on_turn_1_allows_turn_2_actions() -> void:
+	var cat := CatalogData.new()
+	var engine := CombatEngine.new(1234)
+	var stage := cat.get_stage("stage_novice")
+	engine.start_match(stage, cat.get_default_player_deck(), cat.build_card_list(stage.enemy_deck))
+
+	# Vào trận bấm Kết Thúc Lượt ngay ở lượt 1 (chưa đặt quái nào)
+	_assert_eq(engine.state.turn_number, 1, "Bắt đầu ở Lượt 1")
+	engine.end_player_turn()
+	engine.run_full_ai_turn(cat)
+
+	_assert_eq(engine.state.turn_number, 2, "Chuyển sang Lượt 2 sau lượt AI")
+	_assert_true(engine.turn_manager.is_player_active(), "Người chơi được hành động ở Lượt 2")
+	_assert_true(engine.turn_manager.can_summon(), "Bước hiện tại là SUMMON (Đặt Quái Vật)")
+
+	# Đặt toàn bộ quái vật trên tay xuống các Land trống ở Lượt 2
+	var summoned_count := 0
+	for land_idx in range(GameState.LAND_COUNT):
+		var m_idx := -1
+		for h_i in range(engine.state.player_deck.hand.size()):
+			if engine.state.player_deck.hand[h_i].is_creature_card():
+				m_idx = h_i
+				break
+		if m_idx < 0:
+			break
+		if engine.summon_creature(GameState.TEAM_PLAYER, m_idx, land_idx, cat):
+			summoned_count += 1
+	_assert_true(summoned_count >= 2, "Đặt được các quái vật lên sân ở Lượt 2 sau khi bỏ qua Lượt 1")

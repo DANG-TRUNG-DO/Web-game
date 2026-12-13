@@ -5,7 +5,7 @@ extends Control
 ## Hỗ trợ kéo-thả Quái Vật xuống Land và click/kéo-thả Phép.
 
 signal card_clicked(hand_index: int)
-signal card_drag_started(hand_index: int)
+signal card_press_started(hand_index: int, card_global_rect: Rect2)
 
 var hand_index: int = -1
 var card_def: CardDef
@@ -15,6 +15,7 @@ var is_selected: bool = false
 
 var _panel: Panel
 var _is_hovered: bool = false
+var _is_dragging: bool = false
 
 
 func setup(p_index: int, p_card: CardDef, p_playable: bool, p_selected: bool, p_catalog: CatalogData = null) -> void:
@@ -173,7 +174,19 @@ func _on_mouse_exited() -> void:
 	_apply_hover_transform()
 
 
+func set_dragging_hidden(hidden_drag: bool) -> void:
+	_is_dragging = hidden_drag
+	if hidden_drag:
+		modulate = Color(1.0, 1.0, 1.0, 0.20)
+		scale = Vector2(0.92, 0.92)
+	else:
+		modulate = Color.WHITE if is_playable else Color(0.62, 0.65, 0.72, 0.85)
+		_apply_hover_transform()
+
+
 func _apply_hover_transform() -> void:
+	if _is_dragging:
+		return
 	var lifted := _is_hovered or is_selected
 	z_index = 40 if lifted else 1
 	var target_scale := Vector2(1.10, 1.10) if lifted else Vector2.ONE
@@ -184,24 +197,7 @@ func _apply_hover_transform() -> void:
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		if is_playable:
-			card_clicked.emit(hand_index)
-
-
-func _get_drag_data(_at_position: Vector2) -> Variant:
-	if not is_playable or card_def == null:
-		return null
-	card_drag_started.emit(hand_index)
-	var preview := PanelContainer.new()
-	var lbl := Label.new()
-	lbl.text = " %s " % card_def.display_name
-	lbl.add_theme_font_size_override("font_size", 14)
-	preview.add_child(lbl)
-	set_drag_preview(preview)
-	return {
-		"type": "card_play",
-		"hand_index": hand_index,
-		"card_type": card_def.card_type,
-	}
+			card_press_started.emit(hand_index, get_global_rect())
 
 
 static func _load_custom_texture(path: String) -> Texture2D:

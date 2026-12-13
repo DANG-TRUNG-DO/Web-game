@@ -20,6 +20,16 @@ var _anim_queue: Array[Dictionary] = []
 var _is_animating: bool = false
 var _ai_running: bool = false
 
+# Smooth Drag Physics state
+var _drag_active: bool = false
+var _drag_moved: bool = false
+var _drag_hand_index: int = -1
+var _drag_start_mouse: Vector2 = Vector2.ZERO
+var _drag_origin_pos: Vector2 = Vector2.ZERO
+var _drag_last_x: float = 0.0
+var _drag_floating_card: CardUI = null
+var _drag_source_card: CardUI = null
+
 # UI controls
 var _stage_selector: OptionButton
 var _turn_label: Label
@@ -34,6 +44,7 @@ var _attack_all_btn: Button
 
 var _hand_container: HBoxContainer
 var _fx_layer: Node2D
+var _drag_overlay: _DragArrowOverlay
 var _result_overlay: Control
 var _result_title: Label
 var _result_stats: Label
@@ -215,6 +226,12 @@ func _build_layout() -> void:
 	_fx_layer.z_index = 150
 	add_child(_fx_layer)
 
+	_drag_overlay = _DragArrowOverlay.new()
+	_drag_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_drag_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_drag_overlay.z_index = 180
+	add_child(_drag_overlay)
+
 	_build_result_overlay()
 
 
@@ -308,7 +325,7 @@ func _start_stage(stage_index: int) -> void:
 
 	_engine = CombatEngine.new()
 	_engine.match_started.connect(func(_s): _sync_board_slots())
-	_engine.board_updated.connect(_sync_board_slots)
+	_engine.board_updated.connect(_on_board_updated)
 	_engine.turn_changed.connect(_on_turn_changed)
 	_engine.step_changed.connect(func(_step): _refresh_hud(); _rebuild_hand(); _refresh_highlights())
 	_engine.hand_updated.connect(_on_hand_updated)
@@ -339,6 +356,13 @@ func _start_stage(stage_index: int) -> void:
 	_refresh_highlights()
 
 
+func _on_board_updated() -> void:
+	if _is_animating or _ai_running:
+		_enqueue_anim({"type": "sync_board"})
+	else:
+		_sync_board_slots()
+
+
 func _sync_board_slots() -> void:
 	if _engine == null or _engine.state == null:
 		return
@@ -349,8 +373,10 @@ func _sync_board_slots() -> void:
 		var p_slot := _player_land_slots[i]
 		if p_inst != null and p_inst.is_alive():
 			var p_node := p_slot.bind_creature(p_inst)
-			p_node.creature_clicked.connect(_on_creature_clicked)
-			p_node.card_dropped_on_creature.connect(_on_card_dropped_on_creature)
+			if not p_node.creature_clicked.is_connected(_on_creature_clicked):
+				p_node.creature_clicked.connect(_on_creature_clicked)
+			if not p_node.card_dropped_on_creature.is_connected(_on_card_dropped_on_creature):
+				p_node.card_dropped_on_creature.connect(_on_card_dropped_on_creature)
 			_creature_nodes[p_inst.id] = p_node
 			var skill_chk := _engine.can_activate_skill(GameState.TEAM_PLAYER, p_inst.id)
 			var atk_chk := _engine.can_attack_with_creature(GameState.TEAM_PLAYER, p_inst.id)
@@ -367,8 +393,10 @@ func _sync_board_slots() -> void:
 		var e_slot := _enemy_land_slots[i]
 		if e_inst != null and e_inst.is_alive():
 			var e_node := e_slot.bind_creature(e_inst)
-			e_node.creature_clicked.connect(_on_creature_clicked)
-			e_node.card_dropped_on_creature.connect(_on_card_dropped_on_creature)
+			if not e_node.creature_clicked.is_connected(_on_creature_clicked):
+				e_node.creature_clicked.connect(_on_creature_clicked)
+			if not e_node.card_dropped_on_creature.is_connected(_on_card_dropped_on_creature):
+				e_node.card_dropped_on_creature.connect(_on_card_dropped_on_creature)
 			_creature_nodes[e_inst.id] = e_node
 		else:
 			e_slot.clear_creature()
@@ -378,26 +406,28 @@ func _sync_board_slots() -> void:
 
 func _on_turn_changed(team: String, turn_num: int) -> void:
 	_selected_hand_index = -1
-	var text := "LƯỢT CỦA BẠN (Lượt %d) — Tự động rút 1 lá!" % turn_num if team == GameState.TEAM_PLAYER else "LƯỢT ĐỐI THỦ (Lượt %d)" % turn_num
-	_enqueue_anim({"type": "banner", "text": text})
+	_banner_label.text = "LƯỢT CỦA BẠN (Lượt %d) — Tự động rút 1 lá!" % turn_num if team == GameState.TEAM_PLAYER else "LƯỢT ĐỐI THỦ (Lượt %d)" % turn_num
 	_refresh_hud()
 	_rebuild_hand()
 	_refresh_highlights()
 
 
 func _on_hand_updated(team: String) -> void:
-	if team == GameState.TEAM_PLAYER:
+	if team == GameState.TEAM_PLAYER and not _is_animating and not _ai_running:
 		_rebuild_hand()
 		_refresh_hud()
 
 
 func _on_creature_summoned(team: String, land_idx: int, inst: CreatureInstance) -> void:
 	var who := "Bạn" if team == GameState.TEAM_PLAYER else "Đối thủ"
-	_enqueue_anim({"type": "banner", "text": "%s đặt %s lên Ô Đất %d (Nội tại: %s)" % [who, inst.def.display_name, land_idx + 1, inst.def.passive_name]})
+	_banner_label.text = "%s đặt %s lên Ô Đất %d (Nội tại: %s)" % [who, inst.def.display_name, land_idx + 1, inst.def.passive_name]
+	if team == GameState.TEAM_ENEMY:
+		_enqueue_anim({"type": "sync_board"})
+		_enqueue_anim({"type": "pause", "sec": 0.16})
 
 
 func _on_creature_recalled(_team: String, land_idx: int, card: CardDef) -> void:
-	_enqueue_anim({"type": "banner", "text": "Đã thu hồi %s từ Ô Đất %d về tay." % [card.display_name if card != null else "Quái vật", land_idx + 1]})
+	_banner_label.text = "Đã thu hồi %s từ Ô Đất %d về tay." % [card.display_name if card != null else "Quái vật", land_idx + 1]
 
 
 func _on_spell_cast(team: String, card: CardDef, _target_ids: PackedStringArray) -> void:
@@ -429,14 +459,32 @@ func _on_hero_damaged(team: String, damage: int, _remaining: int) -> void:
 
 
 func _on_creature_healed(creature_id: String, amount: int) -> void:
+	if not _ai_running and not _is_animating and _engine.turn_manager.can_summon():
+		if _creature_nodes.has(creature_id) and is_instance_valid(_creature_nodes[creature_id]):
+			var node: CreatureNode = _creature_nodes[creature_id]
+			FloatingText.spawn(_fx_layer, node.get_fx_center() + Vector2(0, -24), "+%d HP" % amount, Color(0.32, 0.96, 0.48))
+			node.refresh_from_instance()
+		return
 	_enqueue_anim({"type": "heal", "creature_id": creature_id, "amount": amount})
 
 
 func _on_creature_shielded(creature_id: String, amount: int) -> void:
+	if not _ai_running and not _is_animating and _engine.turn_manager.can_summon():
+		if _creature_nodes.has(creature_id) and is_instance_valid(_creature_nodes[creature_id]):
+			var node: CreatureNode = _creature_nodes[creature_id]
+			FloatingText.spawn(_fx_layer, node.get_fx_center() + Vector2(0, -24), "+%d GIÁP" % amount, Color(0.42, 0.80, 1.0))
+			node.refresh_from_instance()
+		return
 	_enqueue_anim({"type": "shield", "creature_id": creature_id, "amount": amount})
 
 
 func _on_creature_buffed(creature_id: String, stat_name: String, amount: int) -> void:
+	if not _ai_running and not _is_animating and _engine.turn_manager.can_summon():
+		if _creature_nodes.has(creature_id) and is_instance_valid(_creature_nodes[creature_id]):
+			var node: CreatureNode = _creature_nodes[creature_id]
+			FloatingText.spawn(_fx_layer, node.get_fx_center() + Vector2(0, -24), "+%d %s" % [amount, stat_name], Color(1.0, 0.86, 0.24))
+			node.refresh_from_instance()
+		return
 	_enqueue_anim({"type": "buff", "creature_id": creature_id, "stat_name": stat_name, "amount": amount})
 
 
@@ -469,58 +517,67 @@ func _process_anim_queue() -> void:
 	while not _anim_queue.is_empty():
 		var ev: Dictionary = _anim_queue.pop_front()
 		match str(ev.get("type", "")):
+			"sync_board":
+				_sync_board_slots()
+			"pause":
+				await get_tree().create_timer(float(ev.get("sec", 0.14))).timeout
 			"banner":
 				_banner_label.text = str(ev["text"])
-				await get_tree().create_timer(0.16).timeout
+				await get_tree().create_timer(0.14).timeout
 			"attack":
 				var atk_id := str(ev["attacker_id"])
 				var target_id := str(ev["target_id"])
 				if _creature_nodes.has(atk_id):
 					var atk_node: CreatureNode = _creature_nodes[atk_id]
-					var target_pos := atk_node.get_fx_center() + Vector2(0, -180 if atk_node.creature.team == GameState.TEAM_PLAYER else 180)
-					if not target_id.is_empty() and _creature_nodes.has(target_id):
-						target_pos = (_creature_nodes[target_id] as CreatureNode).get_fx_center()
-					await atk_node.play_attack_anim(target_pos)
+					if is_instance_valid(atk_node) and atk_node.is_inside_tree():
+						var target_pos := atk_node.get_fx_center() + Vector2(0, -180 if atk_node.creature.team == GameState.TEAM_PLAYER else 180)
+						if not target_id.is_empty() and _creature_nodes.has(target_id):
+							var t_node: CreatureNode = _creature_nodes[target_id]
+							if is_instance_valid(t_node) and t_node.is_inside_tree():
+								target_pos = t_node.get_fx_center()
+						await atk_node.play_attack_anim(target_pos)
 			"hit":
 				var cid := str(ev["creature_id"])
 				if _creature_nodes.has(cid):
-					await (_creature_nodes[cid] as CreatureNode).play_hit_anim(
-						int(ev["hp_dmg"]), int(ev["shield_abs"]), str(ev["source_type"]), _fx_layer
-					)
+					var h_node: CreatureNode = _creature_nodes[cid]
+					if is_instance_valid(h_node) and h_node.is_inside_tree():
+						await h_node.play_hit_anim(
+							int(ev["hp_dmg"]), int(ev["shield_abs"]), str(ev["source_type"]), _fx_layer
+						)
 			"hero_hit":
 				var target_team := str(ev["team"])
 				var pos := Vector2(640, 120) if target_team == GameState.TEAM_ENEMY else Vector2(640, 440)
 				FloatingText.spawn(_fx_layer, pos, "TRỰC DIỆN -%d HP!" % int(ev["damage"]), Color(1.0, 0.25, 0.25))
 				_refresh_hud()
-				await get_tree().create_timer(0.22).timeout
+				await get_tree().create_timer(0.20).timeout
 			"heal":
 				var cid := str(ev["creature_id"])
-				if _creature_nodes.has(cid):
+				if _creature_nodes.has(cid) and is_instance_valid(_creature_nodes[cid]):
 					await (_creature_nodes[cid] as CreatureNode).play_heal_anim(int(ev["amount"]), _fx_layer)
 			"shield":
 				var cid := str(ev["creature_id"])
-				if _creature_nodes.has(cid):
+				if _creature_nodes.has(cid) and is_instance_valid(_creature_nodes[cid]):
 					await (_creature_nodes[cid] as CreatureNode).play_shield_anim(int(ev["amount"]), _fx_layer)
 			"buff":
 				var cid := str(ev["creature_id"])
-				if _creature_nodes.has(cid):
+				if _creature_nodes.has(cid) and is_instance_valid(_creature_nodes[cid]):
 					await (_creature_nodes[cid] as CreatureNode).play_buff_anim(str(ev["stat_name"]), int(ev["amount"]), _fx_layer)
 			"status":
 				var cid := str(ev["creature_id"])
-				if _creature_nodes.has(cid):
+				if _creature_nodes.has(cid) and is_instance_valid(_creature_nodes[cid]):
 					var node: CreatureNode = _creature_nodes[cid]
 					var txt := "THIÊU ĐỐT!" if str(ev["status_type"]) == "BURN" else "TRÚNG ĐỘC!"
 					FloatingText.spawn(_fx_layer, node.get_fx_center() + Vector2(0, -34), txt, Color(1.0, 0.56, 0.18))
-					await get_tree().create_timer(0.14).timeout
+					await get_tree().create_timer(0.12).timeout
 			"immune":
 				var cid := str(ev["creature_id"])
-				if _creature_nodes.has(cid):
+				if _creature_nodes.has(cid) and is_instance_valid(_creature_nodes[cid]):
 					var node: CreatureNode = _creature_nodes[cid]
 					FloatingText.spawn(_fx_layer, node.get_fx_center() + Vector2(0, -34), "MIỄN NHIỄM!", Color(0.50, 0.90, 1.0))
-					await get_tree().create_timer(0.14).timeout
+					await get_tree().create_timer(0.12).timeout
 			"death":
 				var cid := str(ev["creature_id"])
-				if _creature_nodes.has(cid):
+				if _creature_nodes.has(cid) and is_instance_valid(_creature_nodes[cid]):
 					await (_creature_nodes[cid] as CreatureNode).play_death_anim(_fx_layer)
 			"match_end":
 				_show_result_overlay(str(ev["winner"]), ev["summary"])
@@ -551,20 +608,194 @@ func _on_card_clicked(hand_index: int) -> void:
 	_refresh_highlights()
 
 
-func _on_card_drag_started(hand_index: int) -> void:
+func _on_card_press_started(hand_index: int, card_global_rect: Rect2) -> void:
 	if _is_animating or _ai_running or not _engine.turn_manager.is_player_active():
 		return
-	_selected_hand_index = hand_index
+	if hand_index < 0 or hand_index >= _engine.state.player_deck.hand.size():
+		return
+	_cleanup_drag_visuals()
+	_drag_active = true
+	_drag_moved = false
+	_drag_hand_index = hand_index
+	_drag_start_mouse = get_global_mouse_position()
+	_drag_origin_pos = card_global_rect.get_center()
+	_drag_last_x = _drag_start_mouse.x
+	if hand_index < _hand_container.get_child_count():
+		_drag_source_card = _hand_container.get_child(hand_index) as CardUI
+
+
+func _process(delta: float) -> void:
+	if not _drag_active:
+		return
+	var mouse_pos := get_global_mouse_position()
+	if not _drag_moved:
+		if mouse_pos.distance_to(_drag_start_mouse) < 8.0:
+			return
+		_begin_floating_card_drag()
+
+	if is_instance_valid(_drag_floating_card):
+		var target_pos := mouse_pos - _drag_floating_card.size * 0.5
+		_drag_floating_card.global_position = _drag_floating_card.global_position.lerp(target_pos, minf(1.0, delta * 26.0))
+		var vx := mouse_pos.x - _drag_last_x
+		_drag_last_x = mouse_pos.x
+		var target_rot := clampf(vx * 0.018, -0.32, 0.32)
+		_drag_floating_card.rotation = lerpf(_drag_floating_card.rotation, target_rot, minf(1.0, delta * 18.0))
+
+	_update_drag_hover_targets(mouse_pos)
+
+
+func _input(event: InputEvent) -> void:
+	if not _drag_active:
+		return
+	if event is InputEventMouseButton and not event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		var mouse_pos := get_global_mouse_position()
+		var was_moved := _drag_moved
+		var hand_idx := _drag_hand_index
+		_drag_active = false
+		_drag_moved = false
+		_clear_all_land_hover()
+		if _drag_overlay != null:
+			_drag_overlay.stop_drag()
+
+		if not was_moved:
+			_cleanup_drag_visuals()
+			_on_card_clicked(hand_idx)
+		else:
+			_finish_floating_card_drag(hand_idx, mouse_pos)
+
+
+func _begin_floating_card_drag() -> void:
+	_drag_moved = true
+	_selected_hand_index = _drag_hand_index
+	if is_instance_valid(_drag_source_card):
+		_drag_source_card.set_dragging_hidden(true)
+
+	if _drag_hand_index >= 0 and _drag_hand_index < _engine.state.player_deck.hand.size():
+		var card_def: CardDef = _engine.state.player_deck.hand[_drag_hand_index]
+		_drag_floating_card = CardUI.new()
+		_drag_floating_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_drag_floating_card.z_index = 200
+		add_child(_drag_floating_card)
+		_drag_floating_card.setup(_drag_hand_index, card_def, true, true, _catalog)
+		_drag_floating_card.pivot_offset = _drag_floating_card.size * 0.5
+		_drag_floating_card.global_position = _drag_origin_pos - _drag_floating_card.size * 0.5
+		_drag_floating_card.scale = Vector2(1.06, 1.06)
+
+		if _drag_overlay != null:
+			var col := Color(0.36, 0.96, 0.56) if card_def.is_creature_card() else Color(0.86, 0.56, 1.0)
+			_drag_overlay.start_drag(_drag_origin_pos, col)
 	_refresh_highlights()
 
 
+func _update_drag_hover_targets(mouse_pos: Vector2) -> void:
+	if _drag_hand_index < 0 or _drag_hand_index >= _engine.state.player_deck.hand.size():
+		return
+	var card_def: CardDef = _engine.state.player_deck.hand[_drag_hand_index]
+	if card_def.is_creature_card():
+		for i in range(_player_land_slots.size()):
+			var slot := _player_land_slots[i]
+			var hovered := slot.get_global_rect().has_point(mouse_pos) and bool(_engine.can_summon_creature(GameState.TEAM_PLAYER, _drag_hand_index, i)["ok"])
+			slot.set_drag_hover(hovered)
+
+
+func _clear_all_land_hover() -> void:
+	for slot in _player_land_slots:
+		slot.set_drag_hover(false)
+
+
+func _finish_floating_card_drag(hand_idx: int, mouse_pos: Vector2) -> void:
+	if hand_idx < 0 or hand_idx >= _engine.state.player_deck.hand.size():
+		_animate_card_snap_back()
+		return
+	var card_def: CardDef = _engine.state.player_deck.hand[hand_idx]
+
+	if card_def.is_creature_card():
+		for i in range(_player_land_slots.size()):
+			var slot := _player_land_slots[i]
+			if slot.get_global_rect().has_point(mouse_pos) and bool(_engine.can_summon_creature(GameState.TEAM_PLAYER, hand_idx, i)["ok"]):
+				await _animate_card_drop_to(slot.get_global_rect().get_center())
+				_on_creature_card_dropped_on_land(hand_idx, i)
+				return
+	elif card_def.is_spell_card():
+		if not card_def.requires_target() and mouse_pos.y < 485.0:
+			await _animate_card_drop_to(Vector2(640, 280))
+			if _engine.cast_spell(GameState.TEAM_PLAYER, hand_idx, ""):
+				_selected_hand_index = -1
+				_rebuild_hand()
+				_refresh_highlights()
+			return
+		for cid in _creature_nodes.keys():
+			var node: CreatureNode = _creature_nodes[cid]
+			if is_instance_valid(node) and node.get_global_rect().has_point(mouse_pos):
+				if bool(_engine.can_cast_spell(GameState.TEAM_PLAYER, hand_idx, cid)["ok"]):
+					await _animate_card_drop_to(node.get_fx_center())
+					if _engine.cast_spell(GameState.TEAM_PLAYER, hand_idx, cid):
+						_selected_hand_index = -1
+						_rebuild_hand()
+						_refresh_highlights()
+					return
+
+	await _animate_card_snap_back()
+
+
+func _animate_card_drop_to(target_center: Vector2) -> void:
+	var card_node := _drag_floating_card
+	_drag_floating_card = null
+	if is_instance_valid(card_node) and card_node.is_inside_tree():
+		var dest := target_center - card_node.size * 0.5
+		var tw := create_tween()
+		tw.set_parallel(true)
+		tw.tween_property(card_node, "global_position", dest, 0.11).set_ease(Tween.EASE_IN)
+		tw.tween_property(card_node, "scale", Vector2(0.45, 0.45), 0.11)
+		tw.tween_property(card_node, "rotation", 0.0, 0.11)
+		tw.tween_property(card_node, "modulate:a", 0.0, 0.11)
+		await tw.finished
+		if is_instance_valid(card_node):
+			card_node.queue_free()
+	_cleanup_drag_visuals()
+
+
+func _animate_card_snap_back() -> void:
+	var card_node := _drag_floating_card
+	_drag_floating_card = null
+	if is_instance_valid(card_node) and card_node.is_inside_tree():
+		var dest := _drag_origin_pos - card_node.size * 0.5
+		var tw := create_tween()
+		tw.set_parallel(true)
+		tw.tween_property(card_node, "global_position", dest, 0.16).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+		tw.tween_property(card_node, "scale", Vector2.ONE, 0.16)
+		tw.tween_property(card_node, "rotation", 0.0, 0.16)
+		await tw.finished
+		if is_instance_valid(card_node):
+			card_node.queue_free()
+	_cleanup_drag_visuals()
+	_selected_hand_index = -1
+	_refresh_highlights()
+
+
+func _cleanup_drag_visuals() -> void:
+	if is_instance_valid(_drag_floating_card):
+		_drag_floating_card.queue_free()
+	_drag_floating_card = null
+	if is_instance_valid(_drag_source_card):
+		_drag_source_card.set_dragging_hidden(false)
+	_drag_source_card = null
+
+
 func _on_creature_card_dropped_on_land(hand_index: int, land_index: int) -> void:
+	if _drag_overlay != null:
+		_drag_overlay.stop_drag()
 	if _is_animating or _ai_running or not _engine.turn_manager.is_player_active():
 		return
 	if _engine.summon_creature(GameState.TEAM_PLAYER, hand_index, land_index, _catalog):
 		_selected_hand_index = -1
 		_rebuild_hand()
 		_refresh_highlights()
+		if land_index >= 0 and land_index < _player_land_slots.size():
+			var slot := _player_land_slots[land_index]
+			slot.play_summon_drop_anim()
+			if is_instance_valid(slot.creature_node):
+				FloatingText.spawn(_fx_layer, slot.creature_node.get_fx_center() + Vector2(0, -16), "TRIỆU HỒI!", Color(1.0, 0.90, 0.30))
 	else:
 		var chk := _engine.can_summon_creature(GameState.TEAM_PLAYER, hand_index, land_index)
 		_banner_label.text = str(chk.get("reason", "Không thể đặt lên Ô Đất này"))
@@ -644,18 +875,46 @@ func _on_skill_pressed(creature_id: String) -> void:
 func _on_attack_pressed(creature_id: String) -> void:
 	if _is_animating or _ai_running:
 		return
-	_engine.attack_opposite_land(GameState.TEAM_PLAYER, creature_id)
+	if _engine.attack_opposite_land(GameState.TEAM_PLAYER, creature_id):
+		if not _engine.turn_manager.is_game_over() and not _has_any_ready_attacker():
+			_auto_end_turn_after_attack()
 
 
 func _on_attack_all_pressed() -> void:
 	if _is_animating or _ai_running or not _engine.turn_manager.is_player_active():
 		return
+	var attacked := false
 	for i in range(GameState.LAND_COUNT):
 		if _engine.turn_manager.is_game_over():
 			break
 		var c := _engine.state.get_creature_at(GameState.TEAM_PLAYER, i)
 		if c != null and c.is_alive() and not c.has_attacked_this_turn:
-			_engine.attack_opposite_land(GameState.TEAM_PLAYER, c.id)
+			if _engine.attack_opposite_land(GameState.TEAM_PLAYER, c.id):
+				attacked = true
+	if attacked and not _engine.turn_manager.is_game_over():
+		_auto_end_turn_after_attack()
+
+
+func _has_any_ready_attacker() -> bool:
+	for i in range(GameState.LAND_COUNT):
+		var c := _engine.state.get_creature_at(GameState.TEAM_PLAYER, i)
+		if c != null and c.is_alive() and not c.has_attacked_this_turn:
+			return true
+	return false
+
+
+func _auto_end_turn_after_attack() -> void:
+	_ai_running = true
+	_selected_hand_index = -1
+	_update_controls_enabled()
+	while _is_animating:
+		await get_tree().process_frame
+	if _engine.turn_manager.is_game_over() or not _engine.turn_manager.is_player_active():
+		_ai_running = false
+		_update_controls_enabled()
+		return
+	_engine.end_player_turn()
+	await _run_ai_turn_async()
 
 
 func _on_end_turn_pressed() -> void:
@@ -672,13 +931,16 @@ func _run_ai_turn_async() -> void:
 
 	while _is_animating:
 		await get_tree().process_frame
-	await get_tree().create_timer(0.35).timeout
+	await get_tree().create_timer(0.25).timeout
 
 	_engine.run_full_ai_turn(_catalog)
 
 	while _is_animating:
 		await get_tree().process_frame
 	_ai_running = false
+	_sync_board_slots()
+	_rebuild_hand()
+	_refresh_highlights()
 	_update_controls_enabled()
 
 
@@ -703,7 +965,7 @@ func _rebuild_hand() -> void:
 		_hand_container.add_child(card_ui)
 		card_ui.setup(i, card, playable, i == _selected_hand_index, _catalog)
 		card_ui.card_clicked.connect(_on_card_clicked)
-		card_ui.card_drag_started.connect(_on_card_drag_started)
+		card_ui.card_press_started.connect(_on_card_press_started)
 
 
 func _refresh_hud() -> void:
@@ -848,3 +1110,43 @@ class _ArenaDropZone extends Control:
 	func _drop_data(_at_position: Vector2, data: Variant) -> void:
 		if data is Dictionary and data.get("type", "") == "card_play":
 			card_dropped_on_arena.emit(int(data.get("hand_index", -1)))
+
+
+class _DragArrowOverlay extends Control:
+	var _active: bool = false
+	var _origin: Vector2 = Vector2.ZERO
+	var _color: Color = Color(0.36, 0.96, 0.56)
+
+	func start_drag(origin_pos: Vector2, col: Color) -> void:
+		_active = true
+		_origin = origin_pos
+		_color = col
+		queue_redraw()
+
+	func stop_drag() -> void:
+		_active = false
+		queue_redraw()
+
+	func _process(_delta: float) -> void:
+		if _active:
+			queue_redraw()
+
+	func _draw() -> void:
+		if not _active:
+			return
+		var target := get_global_mouse_position()
+		var ctrl := (_origin + target) * 0.5 + Vector2(0, -70)
+		var steps := 14
+		for i in range(steps):
+			var t := float(i) / float(steps)
+			var p := _bezier(_origin, ctrl, target, t)
+			var r := lerpf(4.0, 9.0, t)
+			draw_circle(p, r + 2.0, Color(0.06, 0.08, 0.12, 0.65))
+			draw_circle(p, r, _color)
+		# Vòng tâm ngắm tại đầu con trỏ
+		draw_arc(target, 18.0, 0.0, TAU, 24, _color, 3.0)
+		draw_circle(target, 5.0, Color.WHITE)
+
+	static func _bezier(a: Vector2, b: Vector2, c: Vector2, t: float) -> Vector2:
+		var u := 1.0 - t
+		return u * u * a + 2.0 * u * t * b + t * t * c
