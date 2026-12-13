@@ -34,8 +34,12 @@ public class LeaderboardScoreId implements Serializable {
 
     @Override
     public boolean equals(Object o) {
-        if (this == o) return true;
-        if (!(o instanceof LeaderboardScoreId that)) return false;
+        if (this == o) {
+            return true;
+        }
+        if (!(o instanceof LeaderboardScoreId that)) {
+            return false;
+        }
         return Objects.equals(gameSlug, that.gameSlug) && Objects.equals(playerId, that.playerId);
     }
 

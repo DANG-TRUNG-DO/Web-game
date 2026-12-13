@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
 import { apiClient } from '../api/client';
 import type { LaunchGameResponse } from '../api/types';
@@ -7,6 +7,7 @@ import { useAuth } from '../auth/AuthContext';
 
 const PROTOCOL_VERSION = '1.0';
 const HANDSHAKE_TIMEOUT_MS = 15_000;
+const ROOM_CODE_PATTERN = /^[A-Z0-9]{4,8}$/;
 
 type HandshakeState =
   | 'REQUESTING_TICKET'
@@ -25,6 +26,10 @@ interface GameEnvelope {
 
 export function PlayGamePage() {
   const { slug = '' } = useParams();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const rawRoom = searchParams.get('room')?.trim().toUpperCase() ?? '';
+  const inviteRoom = ROOM_CODE_PATTERN.test(rawRoom) ? rawRoom : null;
   const { isAuthenticated, isLoading: authLoading, accessToken, login } = useAuth();
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
@@ -36,6 +41,18 @@ export function PlayGamePage() {
   const [statusDetail, setStatusDetail] = useState<string>('Issuing secure single-use launch ticket...');
   const [lastEvent, setLastEvent] = useState<string | null>(null);
   const [launchAttempt, setLaunchAttempt] = useState(0);
+
+  const iframeSrc = useMemo(() => {
+    if (!launchData) return null;
+    if (!inviteRoom) return launchData.gameUrl;
+    try {
+      const url = new URL(launchData.gameUrl);
+      url.searchParams.set('room', inviteRoom);
+      return url.toString();
+    } catch {
+      return launchData.gameUrl;
+    }
+  }, [launchData, inviteRoom]);
 
   const launchMutation = useMutation({
     mutationFn: async () => {
@@ -172,7 +189,11 @@ export function PlayGamePage() {
         <div className="card center-box">
           <h2>Sign In Required</h2>
           <p>Sign in with your Arcadia account to launch {slug}.</p>
-          <button type="button" className="btn btn-primary" onClick={() => void login(`/play/${slug}`)}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => void login(`/play/${slug}${location.search}`)}
+          >
             Sign In with Keycloak
           </button>
         </div>
@@ -191,6 +212,7 @@ export function PlayGamePage() {
           <span className={`handshake-badge state-${handshakeState.toLowerCase()}`}>
             {handshakeState}
           </span>
+          {inviteRoom && <span className="event-pill">Room: {inviteRoom}</span>}
         </div>
 
         <div className="play-header-right">
@@ -214,14 +236,14 @@ export function PlayGamePage() {
       </div>
 
       <div ref={stageRef} className="game-stage">
-        {launchData ? (
+        {launchData && iframeSrc ? (
           <iframe
             key={`${launchData.launchId}-${launchAttempt}`}
             ref={iframeRef}
-            src={launchData.gameUrl}
+            src={iframeSrc}
             title={`Arcadia Game - ${slug}`}
             className="game-iframe"
-            allow="fullscreen; gamepad"
+            allow="fullscreen; gamepad; clipboard-write"
           />
         ) : (
           <div className="stage-placeholder">
