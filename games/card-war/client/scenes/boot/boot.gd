@@ -59,8 +59,9 @@ func _on_guest_login_pressed() -> void:
 	guest_button.disabled = true
 	status_label.text = "Đang đăng nhập Tài Khoản Tạm..."
 	var session := GameSession.get_or_create()
-	session.player_id = "11111111-2222-3333-4444-555555555555"
-	session.display_name = "Tài Khoản Tạm"
+	var rand_id := GameSession.generate_uuid_v4()
+	session.player_id = rand_id
+	session.display_name = "Khách_" + rand_id.substr(0, 4).to_upper()
 	session.set_roles(["PLAYER"])
 	session.access_token = ""
 	if OS.has_feature("web"):
