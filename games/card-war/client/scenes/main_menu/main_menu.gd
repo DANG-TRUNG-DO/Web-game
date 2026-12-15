@@ -813,6 +813,8 @@ func _ensure_pvp_client() -> void:
 	if _pvp_client != null and is_instance_valid(_pvp_client):
 		return
 	_pvp_client = PvpClientScript.new()
+	_pvp_client.token_refresh_callback = func() -> String:
+		return _session.access_token if _session != null else ""
 	add_child(_pvp_client)
 	_pvp_client.auth_ok.connect(_on_pvp_auth_ok)
 	_pvp_client.room_state_updated.connect(_on_pvp_room_state)

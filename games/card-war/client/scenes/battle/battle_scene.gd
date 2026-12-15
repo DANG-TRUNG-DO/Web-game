@@ -1290,7 +1290,13 @@ func _init_pvp_match(initial_data: Dictionary) -> void:
 	_engine.state.player_deck = DeckManager.new([], null)
 	_engine.state.enemy_deck = DeckManager.new([], null)
 	_result_overlay.visible = false
-	_pvp_presenter = PvpPresenterScript.new(self, _session, _catalog, _engine)
+	_pvp_presenter = PvpPresenterScript.new(_session, _catalog, _engine, is_animating, has_queued_anims)
+	_pvp_presenter.banner_changed.connect(_set_banner)
+	_pvp_presenter.turn_text_changed.connect(_set_turn_text)
+	_pvp_presenter.ui_state_changed.connect(_on_pvp_ui_state_changed)
+	_pvp_presenter.snapshot_applied.connect(_sync_all_after_snapshot)
+	_pvp_presenter.anim_enqueued.connect(_enqueue_anim)
+	_pvp_presenter.match_result_ready.connect(_show_pvp_result_overlay)
 	_pvp_presenter.setup(initial_data)
 
 

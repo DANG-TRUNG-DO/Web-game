@@ -13,14 +13,17 @@ signal match_ended(data: Dictionary)
 signal player_disconnected(team: String, grace_seconds: int)
 signal player_reconnected(team: String)
 signal ws_error(code: String, message: String)
+signal ws_error_detail(code: String, message: String, cmd_id: String)
+signal seq_gap_detected(expected_seq: int, actual_seq: int)
 signal connection_closed()
 signal reconnecting(attempt: int, delay_sec: float)
 signal reconnected()
 
 const PING_INTERVAL_SEC := 15.0
 const PONG_TIMEOUT_SEC := 35.0
-const MAX_RECONNECT_ATTEMPTS := 5
+const MAX_RECONNECT_ATTEMPTS := 10
 const RECONNECT_BASE_DELAY_SEC := 1.0
+const RECONNECT_MAX_DELAY_SEC := 12.0
 
 var _ws: WebSocketPeer = WebSocketPeer.new()
 var _base_url: String = ""
@@ -37,6 +40,7 @@ var _dispatch_paused: bool = false
 var _buffered_messages: Array[Dictionary] = []
 var _cmd_seq: int = 0
 var _last_combat_payload: Dictionary = {}
+var last_sent_cmd_id: String = ""
 var token_refresh_callback: Callable
 var last_server_seq: int = 0
 var my_team: String = ""
@@ -137,7 +141,8 @@ func _handle_reconnect_tick(delta: float) -> void:
 		ws_error.emit("RECONNECT_EXHAUSTED", "Mất kết nối máy chủ PvP (đã thử kết nối lại %d lần)." % MAX_RECONNECT_ATTEMPTS)
 		return
 	_reconnect_attempt += 1
-	var delay := RECONNECT_BASE_DELAY_SEC * pow(2.0, float(_reconnect_attempt - 1))
+	var exp_delay := minf(RECONNECT_MAX_DELAY_SEC, RECONNECT_BASE_DELAY_SEC * pow(1.6, float(_reconnect_attempt - 1)))
+	var delay := exp_delay + randf_range(0.0, 0.8)
 	reconnecting.emit(_reconnect_attempt, delay)
 	_auth_sent = false
 	_ping_timer = 0.0
@@ -163,13 +168,21 @@ func _handle_packet(raw: String) -> void:
 
 
 func _dispatch_packet(data: Dictionary) -> void:
+	var msg_type := str(data.get("type", ""))
 	if data.has("seq"):
 		var s := int(data.get("seq", 0))
-		if s > 0 and s <= last_server_seq and str(data.get("type", "")) == "ACTION_RESULT":
-			return
-		if s > last_server_seq:
+		if msg_type == "STATE_SNAPSHOT" or msg_type == "MATCH_STARTED":
 			last_server_seq = s
-	var msg_type := str(data.get("type", ""))
+		elif msg_type == "ACTION_RESULT":
+			if s > 0 and s <= last_server_seq:
+				return
+			if last_server_seq > 0 and s > last_server_seq + 1:
+				seq_gap_detected.emit(last_server_seq + 1, s)
+				request_snapshot()
+			if s > last_server_seq:
+				last_server_seq = s
+		elif s > last_server_seq:
+			last_server_seq = s
 	match msg_type:
 		"AUTH_OK":
 			var was_reconnect := _reconnect_attempt > 0
@@ -196,7 +209,11 @@ func _dispatch_packet(data: Dictionary) -> void:
 		"PLAYER_RECONNECTED":
 			player_reconnected.emit(str(data.get("team", "")))
 		"ERROR":
-			ws_error.emit(str(data.get("code", "ERR")), str(data.get("message", "Lỗi WebSocket")))
+			var err_code := str(data.get("code", "ERR"))
+			var err_msg := str(data.get("message", "Lỗi WebSocket"))
+			var err_cmd_id := str(data.get("cmdId", ""))
+			ws_error.emit(err_code, err_msg)
+			ws_error_detail.emit(err_code, err_msg, err_cmd_id)
 		"PONG":
 			_last_pong_msec = Time.get_ticks_msec()
 
@@ -261,6 +278,7 @@ func request_snapshot() -> void:
 
 func _send_combat_dict(payload: Dictionary) -> void:
 	_last_combat_payload = payload
+	last_sent_cmd_id = str(payload.get("cmdId", ""))
 	_send_dict(payload)
 
 

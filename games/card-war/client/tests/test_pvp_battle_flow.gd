@@ -101,14 +101,25 @@ func _run() -> void:
 		printerr("[LỖI] UI HP label không cập nhật sau snapshot: %s" % p_node._hp_label.text)
 		ok = false
 
-	# 3. Verify in-flight lock activates on command and unlocks on error
+	# 3. Verify in-flight lock activates on command, ignores unrelated cmdId error, and unlocks on matching cmdId
 	scene._on_attack_pressed("H_1")
 	if not scene._pvp_presenter.pending_cmd:
 		printerr("[LỖI] pending_cmd không khóa sau khi gửi lệnh PvP!")
 		ok = false
-	pvp.ws_error.emit("ACTION_REJECTED", "Test unlock")
+	pvp.ws_error_detail.emit("ACTION_REJECTED", "Other cmd", "other_cmd_999")
+	if not scene._pvp_presenter.pending_cmd:
+		printerr("[LỖI] pending_cmd bị mở khóa nhầm bởi ERROR khác cmdId!")
+		ok = false
+	pvp.ws_error_detail.emit("ACTION_REJECTED", "Matching cmd", pvp.last_sent_cmd_id)
 	if scene._pvp_presenter.pending_cmd:
-		printerr("[LỖI] pending_cmd không mở khóa khi nhận ws_error!")
+		printerr("[LỖI] pending_cmd không mở khóa khi nhận ws_error_detail đúng cmdId!")
+		ok = false
+
+	# 3b. Verify STATE_SNAPSHOT resets last_server_seq after server recovery
+	pvp.last_server_seq = 12
+	pvp._dispatch_packet({"type": "STATE_SNAPSHOT", "seq": 1, "snapshot": updated_snap})
+	if pvp.last_server_seq != 1:
+		printerr("[LỖI] STATE_SNAPSHOT không đặt lại last_server_seq!")
 		ok = false
 
 	# 4. Verify PvP events animate and MATCH_ENDED waits until animation queue drains
