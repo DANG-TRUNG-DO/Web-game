@@ -71,7 +71,7 @@ class PvpMatchPersistenceServiceTest {
                 roomId, "ROOM01", "HOST", hostId, hostId, guestId, UUID.randomUUID(), UUID.randomUUID(), "COMBAT", 40
         );
 
-        when(outboxRepo.findDuePending(any())).thenReturn(List.of(entry));
+        when(outboxRepo.findDuePendingForUpdate(any())).thenReturn(List.of(entry));
         when(outboxRepo.findByRoomId(roomId)).thenReturn(Optional.of(entry));
         when(roomRepo.findById(roomId)).thenReturn(Optional.empty());
         when(historyRepo.findByIdempotencyKey(any())).thenReturn(Optional.empty());

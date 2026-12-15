@@ -141,6 +141,15 @@ public class PvpMatchCoordinator {
 
         scheduler.scheduleAtFixedRate(this::cleanupAbandonedMatches, 60, 60, TimeUnit.SECONDS);
         scheduler.scheduleAtFixedRate(this::runOutboxWorkerSafely, 15, 15, TimeUnit.SECONDS);
+        scheduler.scheduleAtFixedRate(this::renewActiveMatchLeases, 10, 10, TimeUnit.SECONDS);
+    }
+
+    private void renewActiveMatchLeases() {
+        for (ActiveMatch match : activeMatches.values()) {
+            if (match.engine != null && !match.engine.isGameOver()) {
+                redisStore.renewOwnership(match.roomId);
+            }
+        }
     }
 
     public boolean isDraining() {
@@ -310,6 +319,11 @@ public class PvpMatchCoordinator {
             return;
         }
 
+        if (!redisStore.tryAcquireOwnership(room.getId())) {
+            sendError(binding, "ROOM_ON_OTHER_NODE", "Phòng đang được xử lý trên node khác");
+            return;
+        }
+
         binding.playerId = playerId;
         binding.roomCode = roomCode;
         binding.cancelAuthTimeout();
@@ -320,8 +334,8 @@ public class PvpMatchCoordinator {
         redisStore.registerRoomNode(roomCode);
 
         final boolean needsRecovery = PvpRoom.STATUS_IN_GAME.equals(room.getStatus()) && match.engine == null && redisStore.isEnabled();
-        final Optional<Map<String, Object>> recoveryMeta = needsRecovery ? redisStore.loadMatchMeta(roomCode) : Optional.empty();
-        final List<Map<String, Object>> recoveryCmds = recoveryMeta.isPresent() ? redisStore.loadCommands(roomCode) : List.of();
+        final Optional<Map<String, Object>> recoveryMeta = needsRecovery ? redisStore.loadMatchMeta(room.getId()) : Optional.empty();
+        final List<Map<String, Object>> recoveryCmds = recoveryMeta.isPresent() ? redisStore.loadCommands(room.getId()) : List.of();
         final CatalogSnapshot recoveryCatalog = recoveryMeta.isPresent() ? getCatalogSnapshot() : null;
 
         match.enqueue(virtualExecutor, () -> {
@@ -336,12 +350,14 @@ public class PvpMatchCoordinator {
                 return;
             }
             if (PvpCombatEngine.TEAM_HOST.equals(team)) {
+                closeReplacedSession(match.hostBinding, binding);
                 match.hostBinding = binding;
                 if (match.hostDisconnectTask != null) {
                     match.hostDisconnectTask.cancel(false);
                     match.hostDisconnectTask = null;
                 }
             } else {
+                closeReplacedSession(match.guestBinding, binding);
                 match.guestBinding = binding;
                 if (match.guestDisconnectTask != null) {
                     match.guestDisconnectTask.cancel(false);
@@ -463,13 +479,25 @@ public class PvpMatchCoordinator {
 
             if (PvpRoom.STATUS_IN_GAME.equals(room.getStatus()) && match.engine == null) {
                 if (draining) {
+                    revertRoomToWaiting(room.getId());
                     sendError(binding, "SERVER_DRAINING", "Máy chủ đang bảo trì, không nhận trận mới");
                     return;
                 }
-                CatalogSnapshot catalog = getCatalogSnapshot();
-                List<CardDefinition> hostCards = loadDeckCards(room.getHostDeckId(), catalog.cards());
-                List<CardDefinition> guestCards = loadDeckCards(room.getGuestDeckId(), catalog.cards());
-                startMatchInRoom(match, room, roomView, catalog, hostCards, guestCards);
+                try {
+                    CatalogSnapshot catalog = getCatalogSnapshot();
+                    List<CardDefinition> hostCards = loadDeckCards(room.getHostDeckId(), catalog.cards());
+                    List<CardDefinition> guestCards = loadDeckCards(room.getGuestDeckId(), catalog.cards());
+                    if (hostCards.isEmpty() || guestCards.isEmpty()) {
+                        revertRoomToWaiting(room.getId());
+                        sendError(binding, "INVALID_DECK", "Bộ bài không hợp lệ để bắt đầu trận đấu");
+                        return;
+                    }
+                    startMatchInRoom(match, room, roomView, catalog, hostCards, guestCards);
+                } catch (Exception startEx) {
+                    log.error("Failed to start match for room {}, reverting to WAITING: {}", room.getRoomCode(), startEx.getMessage(), startEx);
+                    revertRoomToWaiting(room.getId());
+                    sendError(binding, "MATCH_START_FAILED", "Không thể khởi tạo trận đấu, vui lòng thử lại");
+                }
             }
         });
     }
@@ -488,8 +516,11 @@ public class PvpMatchCoordinator {
         long rngSeed = new Random().nextLong();
         match.engine = new PvpCombatEngine(catalog.creatures(), catalog.cards(), hostCards, guestCards, new Random(rngSeed));
         List<Map<String, Object>> startEvents = match.engine.startMatch(PvpCombatEngine.TEAM_HOST);
-        redisStore.saveMatchMeta(match.roomCode, rngSeed, room.getHostDeckId(), room.getGuestDeckId(), PvpCombatEngine.TEAM_HOST);
-        redisStore.appendEvents(match.roomCode, 0, "MATCH_STARTED", startEvents);
+        List<String> hostCodes = hostCards.stream().map(CardDefinition::getCode).toList();
+        List<String> guestCodes = guestCards.stream().map(CardDefinition::getCode).toList();
+        if (!redisStore.saveMatchMeta(match.roomId, rngSeed, hostCodes, guestCodes, PvpCombatEngine.TEAM_HOST)) {
+            match.redisUnrecoverable = true;
+        }
         scheduleTurnTimer(match);
 
         long hostSeq = match.nextSeqFor(PvpCombatEngine.TEAM_HOST);
@@ -584,6 +615,7 @@ public class PvpMatchCoordinator {
                 match.engine.forfeit(team, events);
                 cancelTurnTimer(match);
                 broadcastActionResult(match, type, cmdId, events);
+                recordRedisCommand(match, team, type, msg);
                 finalizeMatchInActor(match, "FORFEIT");
                 return;
             }
@@ -608,9 +640,8 @@ public class PvpMatchCoordinator {
             if ("END_TURN".equals(type) && !match.engine.isGameOver()) {
                 scheduleTurnTimer(match);
             }
-            redisStore.appendCommand(match.roomCode, team, type, msg);
-            redisStore.appendEvents(match.roomCode, match.hostSeq + 1, type, outcome.events());
             BroadcastPair pair = broadcastActionResult(match, type, cmdId, outcome.events());
+            recordRedisCommand(match, team, type, msg);
             if (!cmdId.isEmpty()) {
                 match.rememberCmd(team + ":" + cmdId, PvpCombatEngine.TEAM_HOST.equals(team) ? pair.hostPayload() : pair.guestPayload());
             }
@@ -635,6 +666,7 @@ public class PvpMatchCoordinator {
                     scheduleTurnTimer(match);
                 }
                 broadcastActionResult(match, "TURN_TIMEOUT", outcome.events());
+                recordRedisCommand(match, match.engine.getActiveTeam(), "TURN_TIMEOUT", Map.of());
                 if (match.engine.isGameOver()) {
                     cancelTurnTimer(match);
                     finalizeMatchInActor(match, "COMBAT");
@@ -654,6 +686,7 @@ public class PvpMatchCoordinator {
             match.engine.forfeit(disconnectedTeam, events);
             cancelTurnTimer(match);
             broadcastActionResult(match, "DISCONNECT_FORFEIT", events);
+            recordRedisCommand(match, disconnectedTeam, "DISCONNECT_FORFEIT", Map.of());
             finalizeMatchInActor(match, "DISCONNECT_FORFEIT");
         });
     }
@@ -732,8 +765,45 @@ public class PvpMatchCoordinator {
 
         sendJson(match.hostBinding, hostEndPayload);
         sendJson(match.guestBinding, guestEndPayload);
-        redisStore.unregisterRoomNode(match.roomCode);
+        redisStore.cleanupMatch(match.roomId, match.roomCode);
         activeMatches.remove(match.roomCode, match);
+    }
+
+    private void recordRedisCommand(ActiveMatch match, String team, String type, Map<String, Object> cmd) {
+        if (match.redisUnrecoverable) return;
+        if (!redisStore.appendCommand(match.roomId, team, type, cmd, match.hostSeq, match.guestSeq)) {
+            match.redisUnrecoverable = true;
+            log.warn("Marked match {} ({}) as redisUnrecoverable due to Redis write failure", match.roomCode, match.roomId);
+        }
+    }
+
+    private void revertRoomToWaiting(UUID roomId) {
+        try {
+            txTemplate.executeWithoutResult(status -> roomRepo.findById(roomId).ifPresent(r -> {
+                if (PvpRoom.STATUS_IN_GAME.equals(r.getStatus())) {
+                    r.setStatus(PvpRoom.STATUS_WAITING);
+                    r.setHostReady(false);
+                    r.setGuestReady(false);
+                    r.setUpdatedAt(Instant.now());
+                    roomRepo.save(r);
+                }
+            }));
+        } catch (Exception ex) {
+            log.warn("Failed to revert room {} to WAITING: {}", roomId, ex.getMessage());
+        }
+    }
+
+    private void closeReplacedSession(SessionBinding oldBinding, SessionBinding newBinding) {
+        if (oldBinding == null || oldBinding.session.getId().equals(newBinding.session.getId())) {
+            return;
+        }
+        oldBinding.cancelAuthTimeout();
+        if (oldBinding.session.isOpen()) {
+            try {
+                oldBinding.session.close(CloseStatus.POLICY_VIOLATION);
+            } catch (IOException ignored) {
+            }
+        }
     }
 
     @SuppressWarnings("unchecked")
@@ -746,8 +816,12 @@ public class PvpMatchCoordinator {
     ) {
         long rngSeed = meta.get("rngSeed") instanceof Number n ? n.longValue() : 1L;
         String startingTeam = str(meta.getOrDefault("startingTeam", PvpCombatEngine.TEAM_HOST));
-        List<CardDefinition> hostCards = loadDeckCards(room.getHostDeckId(), catalog.cards());
-        List<CardDefinition> guestCards = loadDeckCards(room.getGuestDeckId(), catalog.cards());
+        List<CardDefinition> hostCards = meta.get("hostCardCodes") instanceof List<?> list && !list.isEmpty()
+                ? resolveCardsByCodes(list, catalog.cards())
+                : loadDeckCards(room.getHostDeckId(), catalog.cards());
+        List<CardDefinition> guestCards = meta.get("guestCardCodes") instanceof List<?> list && !list.isEmpty()
+                ? resolveCardsByCodes(list, catalog.cards())
+                : loadDeckCards(room.getGuestDeckId(), catalog.cards());
         match.hostDeckId = room.getHostDeckId();
         match.guestDeckId = room.getGuestDeckId();
         match.startedAt = room.getUpdatedAt() != null ? room.getUpdatedAt() : Instant.now();
@@ -765,13 +839,31 @@ public class PvpMatchCoordinator {
                 case "ATTACK" -> match.engine.attackWithCreature(team, str(msg.get("creatureId")));
                 case "ATTACK_ALL" -> match.engine.attackAll(team);
                 case "END_TURN" -> match.engine.endTurn(team);
+                case "TURN_TIMEOUT" -> match.engine.forceEndActiveTurn();
+                case "SURRENDER", "DISCONNECT_FORFEIT" -> match.engine.forfeit(team, new ArrayList<>());
                 default -> {}
+            }
+            if (entry.get("hostSeq") instanceof Number hSeq) {
+                match.hostSeq = Math.max(match.hostSeq, hSeq.longValue());
+            }
+            if (entry.get("guestSeq") instanceof Number gSeq) {
+                match.guestSeq = Math.max(match.guestSeq, gSeq.longValue());
             }
         }
         if (!match.engine.isGameOver()) {
             scheduleTurnTimer(match);
         }
-        log.info("Recovered PvP match {} from Redis ({} commands replayed)", match.roomCode, cmds.size());
+        log.info("Recovered PvP match {} ({}) from Redis ({} commands replayed, seq H={} G={})",
+                match.roomCode, match.roomId, cmds.size(), match.hostSeq, match.guestSeq);
+    }
+
+    private List<CardDefinition> resolveCardsByCodes(List<?> codes, Map<String, CardDefinition> cardMap) {
+        List<CardDefinition> cards = new ArrayList<>(codes.size());
+        for (Object codeObj : codes) {
+            CardDefinition def = cardMap.get(String.valueOf(codeObj));
+            if (def != null) cards.add(def);
+        }
+        return cards;
     }
 
     private void runOutboxWorkerSafely() {
@@ -1065,6 +1157,7 @@ public class PvpMatchCoordinator {
         ScheduledFuture<?> hostDisconnectTask;
         ScheduledFuture<?> guestDisconnectTask;
         boolean finalized = false;
+        boolean redisUnrecoverable = false;
         long hostSeq = 0;
         long guestSeq = 0;
         final Map<String, Map<String, Object>> seenCmdIds = new LinkedHashMap<>(32, 0.75f, false) {

@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class PvpMatchPersistenceService {
@@ -34,6 +35,7 @@ public class PvpMatchPersistenceService {
     private final PlayerProgressionRepository progressionRepo;
     private final BattleHistoryRepository historyRepo;
     private final TransactionTemplate txTemplate;
+    private final ConcurrentHashMap<UUID, PvpMatchOutbox> memoryFallbackQueue = new ConcurrentHashMap<>();
 
     public PvpMatchPersistenceService(
             PvpRoomRepository roomRepo,
@@ -67,7 +69,11 @@ public class PvpMatchPersistenceService {
                     outboxRepo.save(existing);
                 });
             } catch (Exception outboxEx) {
-                log.error("Could not persist outbox fallback for room {}: {}", entry.getRoomCode(), outboxEx.getMessage());
+                log.error("DB unavailable for outbox fallback of room {}, buffering in memory: {}", entry.getRoomCode(), outboxEx.getMessage());
+                entry.setStatus(PvpMatchOutbox.STATUS_PENDING);
+                entry.setLastError(truncate(ex.getMessage(), 500));
+                entry.setNextRetryAt(Instant.now().plusSeconds(10));
+                memoryFallbackQueue.put(entry.getRoomId(), entry);
             }
         }
         boolean hostWon = PvpCombatEngine.TEAM_HOST.equals(entry.getWinnerTeam());
@@ -77,25 +83,43 @@ public class PvpMatchPersistenceService {
         );
     }
 
+    public int memoryFallbackSize() {
+        return memoryFallbackQueue.size();
+    }
+
     public void processPendingOutbox() {
-        List<PvpMatchOutbox> due = outboxRepo.findDuePending(Instant.now());
-        for (PvpMatchOutbox entry : due) {
+        // 1. Drain in-memory fallback entries (buffered when DB was completely down)
+        for (Map.Entry<UUID, PvpMatchOutbox> mem : memoryFallbackQueue.entrySet()) {
+            PvpMatchOutbox entry = mem.getValue();
             try {
-                txTemplate.executeWithoutResult(status -> applyMatchResultTx(entry, false));
+                txTemplate.executeWithoutResult(status -> applyMatchResultTx(entry, true));
+                memoryFallbackQueue.remove(mem.getKey(), entry);
             } catch (Exception ex) {
-                int retries = entry.getRetryCount() + 1;
-                entry.setRetryCount(retries);
-                entry.setLastError(truncate(ex.getMessage(), 500));
-                entry.setUpdatedAt(Instant.now());
-                if (retries >= MAX_OUTBOX_RETRIES) {
-                    entry.setStatus(PvpMatchOutbox.STATUS_FAILED);
-                } else {
-                    long backoffSec = Math.min(300, 5L * (1L << Math.min(retries, 6)));
-                    entry.setNextRetryAt(Instant.now().plusSeconds(backoffSec));
-                }
-                outboxRepo.save(entry);
+                log.warn("Memory fallback outbox retry failed for room {}: {}", entry.getRoomCode(), ex.getMessage());
             }
         }
+
+        // 2. Claim due DB outbox rows using FOR UPDATE SKIP LOCKED inside a transaction
+        txTemplate.executeWithoutResult(status -> {
+            List<PvpMatchOutbox> due = outboxRepo.findDuePendingForUpdate(Instant.now());
+            for (PvpMatchOutbox entry : due) {
+                try {
+                    applyMatchResultTx(entry, false);
+                } catch (Exception ex) {
+                    int retries = entry.getRetryCount() + 1;
+                    entry.setRetryCount(retries);
+                    entry.setLastError(truncate(ex.getMessage(), 500));
+                    entry.setUpdatedAt(Instant.now());
+                    if (retries >= MAX_OUTBOX_RETRIES) {
+                        entry.setStatus(PvpMatchOutbox.STATUS_FAILED);
+                    } else {
+                        long backoffSec = Math.min(300, 5L * (1L << Math.min(retries, 6)));
+                        entry.setNextRetryAt(Instant.now().plusSeconds(backoffSec));
+                    }
+                    outboxRepo.save(entry);
+                }
+            }
+        });
     }
 
     private Map<String, Map<String, Object>> applyMatchResultTx(PvpMatchOutbox entry, boolean markDoneInOutbox) {

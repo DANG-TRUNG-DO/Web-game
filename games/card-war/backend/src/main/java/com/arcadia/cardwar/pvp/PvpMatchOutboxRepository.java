@@ -13,10 +13,12 @@ public interface PvpMatchOutboxRepository extends JpaRepository<PvpMatchOutbox, 
 
     Optional<PvpMatchOutbox> findByRoomId(UUID roomId);
 
-    @Query("""
-            SELECT o FROM PvpMatchOutbox o
-            WHERE o.status = 'PENDING' AND o.nextRetryAt <= :now
-            ORDER BY o.nextRetryAt ASC
-            """)
-    List<PvpMatchOutbox> findDuePending(@Param("now") Instant now);
+    @Query(value = """
+            SELECT * FROM pvp_match_outbox
+            WHERE status = 'PENDING' AND next_retry_at <= :now
+            ORDER BY next_retry_at ASC
+            LIMIT 50
+            FOR UPDATE SKIP LOCKED
+            """, nativeQuery = true)
+    List<PvpMatchOutbox> findDuePendingForUpdate(@Param("now") Instant now);
 }
