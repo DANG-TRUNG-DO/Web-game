@@ -1,0 +1,40 @@
+name: Card War CI (Track B)
+
+on:
+  push:
+    branches: [main, track/card-war]
+    paths:
+      - "games/card-war/**"
+      - "contracts/**"
+      - ".github/workflows/card-war-ci.yml"
+  pull_request:
+    branches: [main, track/card-war]
+    paths:
+      - "games/card-war/**"
+      - "contracts/**"
+      - ".github/workflows/card-war-ci.yml"
+
+jobs:
+  backend-verify:
+    name: Card War Backend Build, Parity & Testcontainers
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: games/card-war/backend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Run Unit, Parity & Testcontainers Suite
+        run: mvn -B test
+
+      - name: Build JAR artifact
+        run: mvn -B package -DskipTests

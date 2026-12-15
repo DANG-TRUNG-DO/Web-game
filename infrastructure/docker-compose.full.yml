@@ -189,6 +189,9 @@ services:
       PLATFORM_INTERNAL_API_URL: http://platform-backend:8080
       PLATFORM_SERVICE_API_KEY: card-war-dev-api-key
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      CARDWAR_REDIS_HOST: redis
+      CARDWAR_REDIS_PORT: 6379
+      CARDWAR_PVP_REDIS_ENABLED: "true"
     ports:
       - "8081:8081"
     networks:
