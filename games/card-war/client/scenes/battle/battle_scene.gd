@@ -23,6 +23,12 @@ var _last_attack_land_index: int = 2
 var _anim_queue: Array[Dictionary] = []
 var _is_animating: bool = false
 var _ai_running: bool = false
+var _pvp_pending_cmd: bool = false
+var _pvp_cmd_sent_msec: int = 0
+var _pvp_turn_deadline_epoch_ms: int = 0
+var _pvp_last_timer_sec: int = -1
+var _pending_pvp_snapshot: Dictionary = {}
+var _pending_pvp_match_end: Dictionary = {}
 
 # Smooth Drag Physics state
 var _drag_active: bool = false
@@ -111,10 +117,9 @@ func _build_layout() -> void:
 	menu_btn.custom_minimum_size = Vector2(58, 34)
 	menu_btn.pressed.connect(func():
 		if _is_pvp():
-			if _engine != null and not _engine.turn_manager.is_game_over():
+			if _engine != null and not _engine.turn_manager.is_game_over() and _pvp_client != null:
 				_pvp_client.send_surrender()
-			_pvp_client.close_connection()
-			_session.battle_mode = "PVE"
+			_cleanup_pvp_client()
 		get_tree().change_scene_to_file("res://scenes/main_menu/main_menu.tscn")
 	)
 	hud_row.add_child(menu_btn)
@@ -634,18 +639,69 @@ func _process_anim_queue() -> void:
 					var d_node: CreatureNode = _creature_nodes[cid]
 					if is_instance_valid(d_node) and d_node.is_inside_tree():
 						await d_node.play_death_anim(_fx_layer)
+			"pvp_summon":
+				var team := str(ev.get("team", GameState.TEAM_PLAYER))
+				var land_idx := int(ev.get("land_index", 0))
+				var raw_creature: Variant = ev.get("creature", null)
+				var inst := _hydrate_pvp_creature(raw_creature, team, land_idx)
+				if inst != null and _engine != null and _engine.state != null:
+					_engine.state.set_creature_at(team, land_idx, inst)
+					_sync_board_slots()
+					var slot_list := _player_land_slots if team == GameState.TEAM_PLAYER else _enemy_land_slots
+					if land_idx >= 0 and land_idx < slot_list.size():
+						var slot := slot_list[land_idx]
+						slot.play_summon_drop_anim()
+						if is_instance_valid(slot.creature_node):
+							FloatingText.spawn(_fx_layer, slot.creature_node.get_fx_center() + Vector2(0, -16), "TRIỆU HỒI!", Color(1.0, 0.90, 0.30))
+					var who := "Bạn" if team == GameState.TEAM_PLAYER else "Đối thủ"
+					_banner_label.text = "%s đặt %s lên Ô Đất %d" % [who, inst.def.display_name, land_idx + 1]
+					await get_tree().create_timer(0.18).timeout
+			"pvp_recall":
+				var team := str(ev.get("team", GameState.TEAM_PLAYER))
+				var land_idx := int(ev.get("land_index", 0))
+				if _engine != null and _engine.state != null:
+					_engine.state.set_creature_at(team, land_idx, null)
+					_sync_board_slots()
+				_banner_label.text = "Đã thu hồi quái vật từ Ô Đất %d." % (land_idx + 1)
+				await get_tree().create_timer(0.10).timeout
 			"match_end":
 				_show_result_overlay(str(ev["winner"]), ev["summary"])
+			"pvp_match_end":
+				_show_pvp_result_overlay(ev["data"])
 
 	_is_animating = false
-	_sync_board_slots()
+	if _is_pvp() and not _pending_pvp_snapshot.is_empty():
+		var snap := _pending_pvp_snapshot
+		_pending_pvp_snapshot = {}
+		_apply_pvp_snapshot(snap)
+	else:
+		_sync_board_slots()
+		_rebuild_hand()
+		_refresh_highlights()
+		_update_controls_enabled()
+
+	if not _pending_pvp_match_end.is_empty():
+		var end_data := _pending_pvp_match_end
+		_pending_pvp_match_end = {}
+		_show_pvp_result_overlay(end_data)
+
+
+func _can_player_act() -> bool:
+	return not _is_animating and not _ai_running and not _pvp_pending_cmd and _engine != null and _engine.turn_manager.is_player_active()
+
+
+func _send_pvp_command(send_fn: Callable) -> void:
+	_pvp_pending_cmd = true
+	_pvp_cmd_sent_msec = Time.get_ticks_msec()
+	_selected_hand_index = -1
+	_update_controls_enabled()
 	_rebuild_hand()
 	_refresh_highlights()
-	_update_controls_enabled()
+	send_fn.call()
 
 
 func _on_card_clicked(hand_index: int) -> void:
-	if _is_animating or _ai_running or not _engine.turn_manager.is_player_active():
+	if not _can_player_act():
 		return
 	var hand := _engine.state.player_deck.hand
 	if hand_index < 0 or hand_index >= hand.size():
@@ -653,8 +709,7 @@ func _on_card_clicked(hand_index: int) -> void:
 	var card: CardDef = hand[hand_index]
 	if card.is_spell_card() and not card.requires_target():
 		if _is_pvp():
-			_pvp_client.send_cast_spell(hand_index, "")
-			_selected_hand_index = -1
+			_send_pvp_command(func(): _pvp_client.send_cast_spell(hand_index, ""))
 			return
 		if _engine.cast_spell(GameState.TEAM_PLAYER, hand_index, ""):
 			_selected_hand_index = -1
@@ -668,7 +723,7 @@ func _on_card_clicked(hand_index: int) -> void:
 
 
 func _on_card_press_started(hand_index: int, card_global_rect: Rect2) -> void:
-	if _is_animating or _ai_running or not _engine.turn_manager.is_player_active():
+	if not _can_player_act():
 		return
 	if hand_index < 0 or hand_index >= _engine.state.player_deck.hand.size():
 		return
@@ -684,6 +739,18 @@ func _on_card_press_started(hand_index: int, card_global_rect: Rect2) -> void:
 
 
 func _process(delta: float) -> void:
+	if _is_pvp():
+		if _pvp_pending_cmd and (Time.get_ticks_msec() - _pvp_cmd_sent_msec) > 5000:
+			_pvp_pending_cmd = false
+			_update_controls_enabled()
+			_rebuild_hand()
+		if _pvp_turn_deadline_epoch_ms > 0 and _engine != null and _engine.state != null and not _engine.turn_manager.is_game_over():
+			var now_ms := int(Time.get_unix_time_from_system() * 1000.0)
+			var rem_sec := maxi(0, int(ceil(float(_pvp_turn_deadline_epoch_ms - now_ms) / 1000.0)))
+			if rem_sec != _pvp_last_timer_sec:
+				_pvp_last_timer_sec = rem_sec
+				_turn_label.text = "LƯỢT %d • %ds" % [_engine.state.turn_number, rem_sec]
+
 	if not _drag_active:
 		return
 	var mouse_pos := get_global_mouse_position()
@@ -778,6 +845,9 @@ func _finish_floating_card_drag(hand_idx: int, mouse_pos: Vector2) -> void:
 	elif card_def.is_spell_card():
 		if not card_def.requires_target() and mouse_pos.y < 596.0:
 			await _animate_card_drop_to(Vector2(640, 280))
+			if _is_pvp():
+				_send_pvp_command(func(): _pvp_client.send_cast_spell(hand_idx, ""))
+				return
 			if _engine.cast_spell(GameState.TEAM_PLAYER, hand_idx, ""):
 				_selected_hand_index = -1
 				_rebuild_hand()
@@ -788,6 +858,9 @@ func _finish_floating_card_drag(hand_idx: int, mouse_pos: Vector2) -> void:
 			if is_instance_valid(node) and node.get_global_rect().has_point(mouse_pos):
 				if bool(_engine.can_cast_spell(GameState.TEAM_PLAYER, hand_idx, cid)["ok"]):
 					await _animate_card_drop_to(node.get_fx_center())
+					if _is_pvp():
+						_send_pvp_command(func(): _pvp_client.send_cast_spell(hand_idx, cid))
+						return
 					if _engine.cast_spell(GameState.TEAM_PLAYER, hand_idx, cid):
 						_selected_hand_index = -1
 						_rebuild_hand()
@@ -844,11 +917,10 @@ func _cleanup_drag_visuals() -> void:
 func _on_creature_card_dropped_on_land(hand_index: int, land_index: int) -> void:
 	if _drag_overlay != null:
 		_drag_overlay.stop_drag()
-	if _is_animating or _ai_running or not _engine.turn_manager.is_player_active():
+	if not _can_player_act():
 		return
 	if _is_pvp():
-		_pvp_client.send_summon(hand_index, land_index)
-		_selected_hand_index = -1
+		_send_pvp_command(func(): _pvp_client.send_summon(hand_index, land_index))
 		return
 	if _engine.summon_creature(GameState.TEAM_PLAYER, hand_index, land_index, _catalog):
 		_selected_hand_index = -1
@@ -865,7 +937,7 @@ func _on_creature_card_dropped_on_land(hand_index: int, land_index: int) -> void
 
 
 func _on_land_clicked(land_index: int, team: String) -> void:
-	if _is_animating or _ai_running or not _engine.turn_manager.is_player_active():
+	if not _can_player_act():
 		return
 	if _selected_hand_index < 0 or _selected_hand_index >= _engine.state.player_deck.hand.size():
 		return
@@ -875,7 +947,7 @@ func _on_land_clicked(land_index: int, team: String) -> void:
 
 
 func _on_creature_clicked(creature_id: String) -> void:
-	if _is_animating or _ai_running or not _engine.turn_manager.is_player_active():
+	if not _can_player_act():
 		return
 	if _selected_hand_index < 0 or _selected_hand_index >= _engine.state.player_deck.hand.size():
 		return
@@ -888,8 +960,8 @@ func _on_creature_clicked(creature_id: String) -> void:
 
 	if card.is_spell_card():
 		if _is_pvp():
-			_pvp_client.send_cast_spell(_selected_hand_index, creature_id)
-			_selected_hand_index = -1
+			var idx := _selected_hand_index
+			_send_pvp_command(func(): _pvp_client.send_cast_spell(idx, creature_id))
 			return
 		if _engine.cast_spell(GameState.TEAM_PLAYER, _selected_hand_index, creature_id):
 			_selected_hand_index = -1
@@ -898,7 +970,7 @@ func _on_creature_clicked(creature_id: String) -> void:
 
 
 func _on_card_dropped_on_creature(hand_index: int, creature_id: String) -> void:
-	if _is_animating or _ai_running or not _engine.turn_manager.is_player_active():
+	if not _can_player_act():
 		return
 	if hand_index < 0 or hand_index >= _engine.state.player_deck.hand.size():
 		return
@@ -909,8 +981,7 @@ func _on_card_dropped_on_creature(hand_index: int, creature_id: String) -> void:
 			_on_creature_card_dropped_on_land(hand_index, c.land_index)
 	elif card.is_spell_card():
 		if _is_pvp():
-			_pvp_client.send_cast_spell(hand_index, creature_id)
-			_selected_hand_index = -1
+			_send_pvp_command(func(): _pvp_client.send_cast_spell(hand_index, creature_id))
 			return
 		if _engine.cast_spell(GameState.TEAM_PLAYER, hand_index, creature_id):
 			_selected_hand_index = -1
@@ -919,15 +990,14 @@ func _on_card_dropped_on_creature(hand_index: int, creature_id: String) -> void:
 
 
 func _on_card_dropped_on_arena(hand_index: int) -> void:
-	if _is_animating or _ai_running or not _engine.turn_manager.is_player_active():
+	if not _can_player_act():
 		return
 	if hand_index < 0 or hand_index >= _engine.state.player_deck.hand.size():
 		return
 	var card: CardDef = _engine.state.player_deck.hand[hand_index]
 	if card.is_spell_card() and not card.requires_target():
 		if _is_pvp():
-			_pvp_client.send_cast_spell(hand_index, "")
-			_selected_hand_index = -1
+			_send_pvp_command(func(): _pvp_client.send_cast_spell(hand_index, ""))
 			return
 		if _engine.cast_spell(GameState.TEAM_PLAYER, hand_index, ""):
 			_selected_hand_index = -1
@@ -936,28 +1006,28 @@ func _on_card_dropped_on_arena(hand_index: int) -> void:
 
 
 func _on_recall_pressed(land_index: int) -> void:
-	if _is_animating or _ai_running:
+	if not _can_player_act():
 		return
 	if _is_pvp():
-		_pvp_client.send_recall(land_index)
+		_send_pvp_command(func(): _pvp_client.send_recall(land_index))
 		return
 	_engine.recall_creature(GameState.TEAM_PLAYER, land_index)
 
 
 func _on_skill_pressed(creature_id: String) -> void:
-	if _is_animating or _ai_running:
+	if not _can_player_act():
 		return
 	if _is_pvp():
-		_pvp_client.send_activate_skill(creature_id)
+		_send_pvp_command(func(): _pvp_client.send_activate_skill(creature_id))
 		return
 	_engine.activate_skill(GameState.TEAM_PLAYER, creature_id)
 
 
 func _on_attack_pressed(creature_id: String) -> void:
-	if _is_animating or _ai_running:
+	if not _can_player_act():
 		return
 	if _is_pvp():
-		_pvp_client.send_attack(creature_id)
+		_send_pvp_command(func(): _pvp_client.send_attack(creature_id))
 		return
 	if _engine.attack_opposite_land(GameState.TEAM_PLAYER, creature_id):
 		if not _engine.turn_manager.is_game_over() and not _has_any_ready_attacker():
@@ -965,13 +1035,10 @@ func _on_attack_pressed(creature_id: String) -> void:
 
 
 func _on_attack_all_pressed() -> void:
-	if _is_animating or _ai_running or not _engine.turn_manager.is_player_active():
+	if not _can_player_act():
 		return
 	if _is_pvp():
-		for i in range(GameState.LAND_COUNT):
-			var c := _engine.state.get_creature_at(GameState.TEAM_PLAYER, i)
-			if c != null and c.is_alive() and not c.has_attacked_this_turn:
-				_pvp_client.send_attack(c.id)
+		_send_pvp_command(func(): _pvp_client.send_attack_all())
 		return
 	var attacked := false
 	for i in range(GameState.LAND_COUNT):
@@ -1008,11 +1075,11 @@ func _auto_end_turn_after_attack() -> void:
 
 
 func _on_end_turn_pressed() -> void:
-	if _is_animating or _ai_running or not _engine.turn_manager.is_player_active():
+	if not _can_player_act():
 		return
 	_selected_hand_index = -1
 	if _is_pvp():
-		_pvp_client.send_end_turn()
+		_send_pvp_command(func(): _pvp_client.send_end_turn())
 		return
 	_engine.end_player_turn()
 	_run_ai_turn_async()
@@ -1045,7 +1112,7 @@ func _rebuild_hand() -> void:
 		return
 
 	var hand := _engine.state.player_deck.hand
-	var active := _engine.turn_manager.is_player_active() and not _is_animating and not _ai_running
+	var active := _can_player_act()
 
 	const HAND_SCALE := 0.50
 	var slot_w := CardUI.CARD_W * HAND_SCALE + 4.0
@@ -1082,7 +1149,13 @@ func _refresh_hud() -> void:
 	var s := _engine.state
 	_player_hero_label.text = "Ta: %d/%d" % [s.player_hero_hp, s.player_hero_max_hp]
 	_enemy_hero_label.text = "Địch: %d/%d" % [s.enemy_hero_hp, s.enemy_hero_max_hp]
-	_turn_label.text = "LƯỢT %d" % s.turn_number
+	if _is_pvp() and _pvp_turn_deadline_epoch_ms > 0:
+		var now_ms := int(Time.get_unix_time_from_system() * 1000.0)
+		var rem_sec := maxi(0, int(ceil(float(_pvp_turn_deadline_epoch_ms - now_ms) / 1000.0)))
+		_pvp_last_timer_sec = rem_sec
+		_turn_label.text = "LƯỢT %d • %ds" % [s.turn_number, rem_sec]
+	else:
+		_turn_label.text = "LƯỢT %d" % s.turn_number
 	_step_label.text = "Bước: %s" % TurnManager.step_label(_engine.turn_manager.current_step)
 	_deck_label.text = "Kho: %d | Bỏ: %d" % [s.player_deck.draw_pile.size(), s.player_deck.discard_pile.size()]
 	_update_controls_enabled()
@@ -1140,7 +1213,7 @@ func _refresh_highlights() -> void:
 func _update_controls_enabled() -> void:
 	if _end_turn_btn == null or _engine == null:
 		return
-	var active := not _is_animating and not _ai_running and _engine.turn_manager.is_player_active()
+	var active := _can_player_act()
 	_end_turn_btn.disabled = not active
 	_attack_all_btn.disabled = not active
 
@@ -1166,6 +1239,12 @@ func _show_result_overlay(winner: String, summary: Dictionary) -> void:
 func _init_pvp_match(initial_data: Dictionary) -> void:
 	if _stage_selector != null:
 		_stage_selector.visible = false
+	_pvp_pending_cmd = false
+	_pending_pvp_snapshot = {}
+	_pending_pvp_match_end = {}
+	_pvp_last_timer_sec = -1
+	_pvp_turn_deadline_epoch_ms = int(initial_data.get("turnDeadlineEpochMs", 0))
+
 	_pvp_client = _session.pvp_client as PvpClientScript
 	_pvp_client.action_result.connect(_on_pvp_action_result)
 	_pvp_client.state_snapshot.connect(_on_pvp_state_snapshot)
@@ -1177,6 +1256,19 @@ func _init_pvp_match(initial_data: Dictionary) -> void:
 	_pvp_client.player_reconnected.connect(func(_t):
 		_banner_label.text = "Đối thủ đã kết nối lại!"
 	)
+	_pvp_client.connection_closed.connect(func():
+		_pvp_pending_cmd = false
+		_update_controls_enabled()
+		_banner_label.text = "Mất kết nối máy chủ PvP — đang tự động kết nối lại..."
+	)
+	_pvp_client.reconnecting.connect(func(attempt: int, delay_sec: float):
+		_banner_label.text = "Đang kết nối lại PvP (lần %d, sau %.0fs)..." % [attempt, delay_sec]
+	)
+	_pvp_client.reconnected.connect(func():
+		_pvp_pending_cmd = false
+		_update_controls_enabled()
+		_banner_label.text = "Đã kết nối lại phòng đấu!"
+	)
 
 	_engine = CombatEngine.new()
 	_engine.state = GameState.new()
@@ -1184,21 +1276,61 @@ func _init_pvp_match(initial_data: Dictionary) -> void:
 	_engine.state.enemy_deck = DeckManager.new([], null)
 	_result_overlay.visible = false
 	_apply_pvp_snapshot(initial_data.get("snapshot", {}))
+	_pvp_client.resume_dispatch()
 
 
 func _on_pvp_action_result(data: Dictionary) -> void:
-	_apply_pvp_snapshot(data.get("snapshot", {}))
+	_pvp_pending_cmd = false
+	if data.has("turnDeadlineEpochMs"):
+		_pvp_turn_deadline_epoch_ms = int(data.get("turnDeadlineEpochMs", 0))
+		_pvp_last_timer_sec = -1
+
+	var events: Array = data.get("events", [])
+	var snap: Dictionary = data.get("snapshot", {})
+	if events.is_empty():
+		if _is_animating:
+			_pending_pvp_snapshot = snap
+		else:
+			_apply_pvp_snapshot(snap)
+		return
+
+	_pending_pvp_snapshot = snap
+	_enqueue_pvp_events(events)
+	if not _is_animating and not _pending_pvp_snapshot.is_empty():
+		var s := _pending_pvp_snapshot
+		_pending_pvp_snapshot = {}
+		_apply_pvp_snapshot(s)
 
 
 func _on_pvp_state_snapshot(data: Dictionary) -> void:
-	_apply_pvp_snapshot(data.get("snapshot", {}))
+	_pvp_pending_cmd = false
+	if data.has("turnDeadlineEpochMs"):
+		_pvp_turn_deadline_epoch_ms = int(data.get("turnDeadlineEpochMs", 0))
+		_pvp_last_timer_sec = -1
+	var snap: Dictionary = data.get("snapshot", {})
+	if _is_animating:
+		_pending_pvp_snapshot = snap
+	else:
+		_apply_pvp_snapshot(snap)
 
 
 func _on_pvp_ws_error(_code: String, msg: String) -> void:
+	_pvp_pending_cmd = false
+	_update_controls_enabled()
+	_rebuild_hand()
+	_refresh_highlights()
 	_banner_label.text = msg
 
 
 func _on_pvp_match_ended(data: Dictionary) -> void:
+	_pvp_pending_cmd = false
+	if _is_animating or not _anim_queue.is_empty():
+		_pending_pvp_match_end = data
+		return
+	_show_pvp_result_overlay(data)
+
+
+func _show_pvp_result_overlay(data: Dictionary) -> void:
 	var winner_team := str(data.get("winnerTeam", ""))
 	var is_win := winner_team == _session.pvp_my_team
 	var reward: Dictionary = data.get("reward", {})
@@ -1218,8 +1350,128 @@ func _on_pvp_match_ended(data: Dictionary) -> void:
 		_session.gold,
 	]
 	_result_overlay.visible = true
-	_pvp_client.close_connection()
-	_session.battle_mode = "PVE"
+	_cleanup_pvp_client()
+
+
+func _cleanup_pvp_client() -> void:
+	if _pvp_client != null and is_instance_valid(_pvp_client):
+		_pvp_client.close_connection()
+		_pvp_client.queue_free()
+	_pvp_client = null
+	if _session != null:
+		_session.pvp_client = null
+		_session.battle_mode = "PVE"
+
+
+func _pvp_team_to_local(server_team: String) -> String:
+	return GameState.TEAM_PLAYER if server_team == _session.pvp_my_team else GameState.TEAM_ENEMY
+
+
+func _enqueue_pvp_events(events: Array) -> void:
+	for raw_ev in events:
+		if not (raw_ev is Dictionary):
+			continue
+		var ev: Dictionary = raw_ev
+		var ev_type := str(ev.get("event", ""))
+		match ev_type:
+			"CREATURE_SUMMONED":
+				var local_team := _pvp_team_to_local(str(ev.get("team", "")))
+				_enqueue_anim({
+					"type": "pvp_summon",
+					"team": local_team,
+					"land_index": int(ev.get("landIndex", 0)),
+					"creature": ev.get("creature", {}),
+				})
+			"CREATURE_RECALLED":
+				var local_team := _pvp_team_to_local(str(ev.get("team", "")))
+				_enqueue_anim({
+					"type": "pvp_recall",
+					"team": local_team,
+					"land_index": int(ev.get("landIndex", 0)),
+				})
+			"SPELL_CAST":
+				var local_team := _pvp_team_to_local(str(ev.get("team", "")))
+				var who := "Bạn" if local_team == GameState.TEAM_PLAYER else "Đối thủ"
+				var card := _catalog.get_card(str(ev.get("cardCode", "")))
+				var card_name := card.display_name if card != null else str(ev.get("cardCode", "Phép"))
+				_enqueue_anim({"type": "banner", "text": "%s dùng phép: %s!" % [who, card_name]})
+			"SKILL_ACTIVATED":
+				var local_team := _pvp_team_to_local(str(ev.get("team", "")))
+				var who := "Bạn" if local_team == GameState.TEAM_PLAYER else "Đối thủ"
+				var s_name := str(ev.get("skillName", "Kĩ năng"))
+				_enqueue_anim({
+					"type": "skill_cast",
+					"team": local_team,
+					"creature_id": str(ev.get("creatureId", "")),
+					"skill_name": s_name,
+					"banner": "%s kích hoạt kĩ năng đặc biệt: %s!" % [who, s_name],
+				})
+			"ATTACK_EXECUTED":
+				var target_land := int(ev.get("targetLand", 2))
+				_last_attack_land_index = target_land
+				_enqueue_anim({
+					"type": "attack",
+					"attacker_id": str(ev.get("attackerId", "")),
+					"target_id": str(ev.get("targetId", "")),
+					"target_land": target_land,
+					"hit_hero": bool(ev.get("hitHero", false)),
+				})
+			"CREATURE_DAMAGED":
+				_enqueue_anim({
+					"type": "hit",
+					"creature_id": str(ev.get("creatureId", "")),
+					"hp_dmg": int(ev.get("hpDamage", 0)),
+					"shield_abs": int(ev.get("shieldAbsorbed", 0)),
+					"source_type": str(ev.get("sourceType", "ATTACK")),
+				})
+			"HERO_DAMAGED":
+				var local_team := _pvp_team_to_local(str(ev.get("team", "")))
+				_enqueue_anim({
+					"type": "hero_hit",
+					"team": local_team,
+					"damage": int(ev.get("damage", 0)),
+					"land_index": _last_attack_land_index,
+				})
+			"CREATURE_HEALED":
+				_enqueue_anim({
+					"type": "heal",
+					"creature_id": str(ev.get("creatureId", "")),
+					"amount": int(ev.get("amount", 0)),
+				})
+			"CREATURE_SHIELDED":
+				_enqueue_anim({
+					"type": "shield",
+					"creature_id": str(ev.get("creatureId", "")),
+					"amount": int(ev.get("amount", 0)),
+				})
+			"CREATURE_BUFFED":
+				_enqueue_anim({
+					"type": "buff",
+					"creature_id": str(ev.get("creatureId", "")),
+					"stat_name": str(ev.get("stat", "ATK")),
+					"amount": int(ev.get("amount", 0)),
+				})
+			"CREATURE_STATUS_APPLIED":
+				_enqueue_anim({
+					"type": "status",
+					"creature_id": str(ev.get("creatureId", "")),
+					"status_type": str(ev.get("statusType", "")),
+				})
+			"CREATURE_IMMUNE":
+				_enqueue_anim({
+					"type": "immune",
+					"creature_id": str(ev.get("creatureId", "")),
+				})
+			"CREATURE_DIED":
+				_enqueue_anim({
+					"type": "death",
+					"creature_id": str(ev.get("creatureId", "")),
+				})
+			"TURN_CHANGED":
+				var local_team := _pvp_team_to_local(str(ev.get("activeTeam", "")))
+				var turn_num := int(ev.get("turnNumber", 1))
+				var msg := "LƯỢT CỦA BẠN (Lượt %d) — Tự động rút 1 lá!" % turn_num if local_team == GameState.TEAM_PLAYER else "LƯỢT ĐỐI THỦ (Lượt %d)" % turn_num
+				_enqueue_anim({"type": "banner", "text": msg})
 
 
 func _apply_pvp_snapshot(snap: Dictionary) -> void:
@@ -1332,9 +1584,7 @@ static func _make_hud_label(text: String, color: Color, font_size: int) -> Label
 	return lbl
 
 
-class _BattlefieldBackdrop extends Control
-
-const PvpClientScript = preload("res://scripts/platform/pvp_client.gd"):
+class _BattlefieldBackdrop extends Control:
 	func _draw() -> void:
 		var w := size.x
 		var h := size.y
@@ -1343,9 +1593,7 @@ const PvpClientScript = preload("res://scripts/platform/pvp_client.gd"):
 		draw_line(Vector2(36, 328), Vector2(w - 36, 328), Color(0.95, 0.85, 0.45, 0.45), 3.0)
 
 
-class _ArenaDropZone extends Control
-
-const PvpClientScript = preload("res://scripts/platform/pvp_client.gd"):
+class _ArenaDropZone extends Control:
 	signal card_dropped_on_arena(hand_index: int)
 
 	func _can_drop_data(_at_position: Vector2, data: Variant) -> bool:
@@ -1356,9 +1604,7 @@ const PvpClientScript = preload("res://scripts/platform/pvp_client.gd"):
 			card_dropped_on_arena.emit(int(data.get("hand_index", -1)))
 
 
-class _DragArrowOverlay extends Control
-
-const PvpClientScript = preload("res://scripts/platform/pvp_client.gd"):
+class _DragArrowOverlay extends Control:
 	var _active: bool = false
 	var _origin: Vector2 = Vector2.ZERO
 	var _color: Color = Color(0.36, 0.96, 0.56)

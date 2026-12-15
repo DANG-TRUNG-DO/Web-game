@@ -163,7 +163,7 @@ public class PvpMatchCoordinator {
         switch (type) {
             case "SELECT_DECK" -> handleSelectDeck(binding, msg);
             case "SET_READY" -> handleSetReady(binding, msg);
-            case "SUMMON_CREATURE", "RECALL_CREATURE", "CAST_SPELL", "ACTIVATE_SKILL", "ATTACK", "END_TURN", "SURRENDER" ->
+            case "SUMMON_CREATURE", "RECALL_CREATURE", "CAST_SPELL", "ACTIVATE_SKILL", "ATTACK", "ATTACK_ALL", "END_TURN", "SURRENDER" ->
                     handleCombatCommand(binding, type, msg);
             default -> sendError(session, "UNKNOWN_TYPE", "Lệnh không được hỗ trợ: " + type);
         }
@@ -388,6 +388,7 @@ public class PvpMatchCoordinator {
                 case "CAST_SPELL" -> match.engine.castSpell(team, asInt(msg.get("handIndex")), str(msg.get("targetId")));
                 case "ACTIVATE_SKILL" -> match.engine.activateSkill(team, str(msg.get("creatureId")));
                 case "ATTACK" -> match.engine.attackWithCreature(team, str(msg.get("creatureId")));
+                case "ATTACK_ALL" -> match.engine.attackAll(team);
                 case "END_TURN" -> match.engine.endTurn(team);
                 default -> new PvpCombatEngine.ActionOutcome(false, "Lệnh không hợp lệ", List.of());
             };

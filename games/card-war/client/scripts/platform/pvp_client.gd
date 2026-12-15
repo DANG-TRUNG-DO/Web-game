@@ -14,8 +14,12 @@ signal player_disconnected(team: String, grace_seconds: int)
 signal player_reconnected(team: String)
 signal ws_error(code: String, message: String)
 signal connection_closed()
+signal reconnecting(attempt: int, delay_sec: float)
+signal reconnected()
 
 const PING_INTERVAL_SEC := 15.0
+const MAX_RECONNECT_ATTEMPTS := 5
+const RECONNECT_BASE_DELAY_SEC := 1.0
 
 var _ws: WebSocketPeer = WebSocketPeer.new()
 var _base_url: String = ""
@@ -24,6 +28,11 @@ var _room_code: String = ""
 var _connected: bool = false
 var _auth_sent: bool = false
 var _ping_timer: float = 0.0
+var _auto_reconnect: bool = false
+var _reconnect_attempt: int = 0
+var _reconnect_wait: float = 0.0
+var _dispatch_paused: bool = false
+var _buffered_messages: Array[Dictionary] = []
 var my_team: String = ""
 
 
@@ -35,6 +44,10 @@ func connect_to_room(base_url: String, access_token: String, room_code: String) 
 	_auth_sent = false
 	_connected = false
 	_ping_timer = 0.0
+	_auto_reconnect = true
+	_reconnect_attempt = 0
+	_reconnect_wait = 0.0
+	_buffered_messages.clear()
 
 	var ws_url := _build_ws_url(_base_url)
 	_ws = WebSocketPeer.new()
@@ -45,10 +58,25 @@ func connect_to_room(base_url: String, access_token: String, room_code: String) 
 
 
 func close_connection() -> void:
+	_auto_reconnect = false
+	_reconnect_attempt = 0
+	_reconnect_wait = 0.0
+	_buffered_messages.clear()
 	if _ws != null and _ws.get_ready_state() != WebSocketPeer.STATE_CLOSED:
 		_ws.close()
 	_connected = false
 	_auth_sent = false
+
+
+func pause_dispatch() -> void:
+	_dispatch_paused = true
+
+
+func resume_dispatch() -> void:
+	_dispatch_paused = false
+	while not _dispatch_paused and not _buffered_messages.is_empty():
+		var msg: Dictionary = _buffered_messages.pop_front()
+		_dispatch_packet(msg)
 
 
 func _process(delta: float) -> void:
@@ -80,6 +108,30 @@ func _process(delta: float) -> void:
 		if _connected:
 			_connected = false
 			connection_closed.emit()
+		if _auto_reconnect and not _base_url.is_empty() and not _room_code.is_empty():
+			_handle_reconnect_tick(delta)
+
+
+func _handle_reconnect_tick(delta: float) -> void:
+	if _reconnect_wait > 0.0:
+		_reconnect_wait -= delta
+		if _reconnect_wait > 0.0:
+			return
+	if _reconnect_attempt >= MAX_RECONNECT_ATTEMPTS:
+		_auto_reconnect = false
+		ws_error.emit("RECONNECT_EXHAUSTED", "Mất kết nối máy chủ PvP (đã thử kết nối lại %d lần)." % MAX_RECONNECT_ATTEMPTS)
+		return
+	_reconnect_attempt += 1
+	var delay := RECONNECT_BASE_DELAY_SEC * pow(2.0, float(_reconnect_attempt - 1))
+	reconnecting.emit(_reconnect_attempt, delay)
+	_auth_sent = false
+	_ping_timer = 0.0
+	_ws = WebSocketPeer.new()
+	var err := _ws.connect_to_url(_build_ws_url(_base_url))
+	if err != OK:
+		_reconnect_wait = delay
+	else:
+		_reconnect_wait = delay
 
 
 func _handle_packet(raw: String) -> void:
@@ -87,11 +139,25 @@ func _handle_packet(raw: String) -> void:
 	if not (parsed is Dictionary):
 		return
 	var data: Dictionary = parsed
+	if _dispatch_paused:
+		var t := str(data.get("type", ""))
+		if t != "PONG":
+			_buffered_messages.append(data)
+		return
+	_dispatch_packet(data)
+
+
+func _dispatch_packet(data: Dictionary) -> void:
 	var msg_type := str(data.get("type", ""))
 	match msg_type:
 		"AUTH_OK":
+			var was_reconnect := _reconnect_attempt > 0
+			_reconnect_attempt = 0
+			_reconnect_wait = 0.0
 			my_team = str(data.get("myTeam", ""))
 			auth_ok.emit(my_team, str(data.get("roomCode", "")))
+			if was_reconnect:
+				reconnected.emit()
 		"ROOM_STATE":
 			room_state_updated.emit(data.get("room", {}))
 		"MATCH_STARTED":
@@ -101,6 +167,7 @@ func _handle_packet(raw: String) -> void:
 		"STATE_SNAPSHOT":
 			state_snapshot.emit(data)
 		"MATCH_ENDED":
+			_auto_reconnect = false
 			match_ended.emit(data)
 		"PLAYER_DISCONNECTED":
 			player_disconnected.emit(str(data.get("team", "")), int(data.get("graceSeconds", 45)))
@@ -138,6 +205,10 @@ func send_activate_skill(creature_id: String) -> void:
 
 func send_attack(creature_id: String) -> void:
 	_send_dict({"type": "ATTACK", "creatureId": creature_id})
+
+
+func send_attack_all() -> void:
+	_send_dict({"type": "ATTACK_ALL"})
 
 
 func send_end_turn() -> void:

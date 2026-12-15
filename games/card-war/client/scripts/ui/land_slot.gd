@@ -105,6 +105,7 @@ func bind_creature(inst: CreatureInstance) -> CreatureNode:
 		clear_creature()
 		return null
 	if is_instance_valid(creature_node) and creature_node.creature != null and creature_node.creature.id == inst.id:
+		creature_node.creature = inst
 		_empty_label.visible = false
 		creature_node.refresh_from_instance()
 		if team == GameState.TEAM_PLAYER:

@@ -924,9 +924,11 @@ func _on_pvp_cancel_pressed() -> void:
 func _on_pvp_match_started(data: Dictionary) -> void:
 	_session.battle_mode = "PVP"
 	_session.pvp_initial_match_data = data
-	if _pvp_client != null and _pvp_client.get_parent() == self:
-		remove_child(_pvp_client)
-		get_tree().root.add_child(_pvp_client)
+	if _pvp_client != null:
+		_pvp_client.pause_dispatch()
+		if _pvp_client.get_parent() == self:
+			remove_child(_pvp_client)
+			get_tree().root.add_child(_pvp_client)
 	_session.pvp_client = _pvp_client
 	get_tree().change_scene_to_file("res://scenes/battle/battle_scene.tscn")
 

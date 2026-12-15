@@ -331,6 +331,30 @@ public class PvpCombatEngine {
         return new ActionOutcome(true, "", events);
     }
 
+    public ActionOutcome attackAll(String team) {
+        if (isGameOver()) return fail("Trận đấu đã kết thúc");
+        if (!activeTeam.equals(team)) return fail("Chưa tới lượt của bạn");
+        if (currentStep.ordinal() > Step.ATTACK.ordinal()) return fail("Không thể tấn công ở bước hiện tại");
+
+        List<Map<String, Object>> allEvents = new ArrayList<>();
+        boolean anyAttacked = false;
+        for (int i = 0; i < LAND_COUNT; i++) {
+            if (isGameOver()) break;
+            PvpCreatureInstance attacker = getCreatureAt(team, i);
+            if (attacker != null && attacker.isAlive() && !attacker.isHasAttackedThisTurn()) {
+                ActionOutcome stepOutcome = attackWithCreature(team, attacker.getId());
+                if (stepOutcome.ok()) {
+                    anyAttacked = true;
+                    allEvents.addAll(stepOutcome.events());
+                }
+            }
+        }
+        if (!anyAttacked) {
+            return fail("Không có quái vật nào sẵn sàng tấn công");
+        }
+        return new ActionOutcome(true, "", allEvents);
+    }
+
     public ActionOutcome endTurn(String team) {
         if (isGameOver()) return fail("Trận đấu đã kết thúc");
         if (!activeTeam.equals(team)) return fail("Chưa tới lượt của bạn");
