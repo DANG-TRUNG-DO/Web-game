@@ -14,11 +14,13 @@ Runs a k6 WebSocket load test against `cardwar-backend` (`/api/v1/pvp/rooms` + `
 
 ## Run
 ```powershell
+# Default: 100 concurrent VUs (200 simultaneous Host + Guest WebSockets)
 k6 run games/card-war/loadtest/pvp-ws-loadtest.js
 ```
 
-To target another host/LB:
+To target another host/LB or VU count:
 ```powershell
 $env:CARDWAR_BASE_URL="http://localhost:8081"
+$env:CARDWAR_MAX_VUS="200"
 k6 run games/card-war/loadtest/pvp-ws-loadtest.js
 ```

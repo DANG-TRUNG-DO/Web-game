@@ -1,26 +1,27 @@
 import http from 'k6/http';
-import ws from 'k6/ws';
-import { check, sleep } from 'k6';
+import { WebSocket } from 'k6/experimental/websockets';
+import { check } from 'k6';
 import { Counter, Rate, Trend } from 'k6/metrics';
 
 const BASE_URL = __ENV.CARDWAR_BASE_URL || 'http://localhost:8081';
 const WS_BASE_URL = BASE_URL.replace(/^http/, 'ws');
+const MAX_VUS = Number(__ENV.CARDWAR_MAX_VUS || 100);
 
 const cmdLatencyMs = new Trend('pvp_ws_cmd_latency_ms', true);
 const reconnectRate = new Rate('pvp_ws_reconnect_success');
-const matchCompletedCounter = new Counter('pvp_ws_matches_completed');
+const matchTurnsCounter = new Counter('pvp_ws_turns_completed');
 
 export const options = {
   scenarios: {
-    pvp_rooms: {
+    concurrent_pvp_matches: {
       executor: 'ramping-vus',
-      startVUs: 1,
+      startVUs: 5,
       stages: [
-        { duration: '15s', target: 10 },
-        { duration: '30s', target: 25 },
+        { duration: '20s', target: Math.max(10, Math.floor(MAX_VUS / 2)) },
+        { duration: '45s', target: MAX_VUS },
         { duration: '15s', target: 0 },
       ],
-      gracefulRampDown: '10s',
+      gracefulRampDown: '15s',
     },
   },
   thresholds: {
@@ -53,7 +54,7 @@ export default function () {
       Authorization: `Bearer ${hostSession.accessToken}`,
     },
   });
-  check(createRes, { 'create room 201': (r) => r.status === 201 });
+  if (!check(createRes, { 'create room 201': (r) => r.status === 201 })) return;
   const roomCode = createRes.json('roomCode');
 
   const joinRes = http.post(
@@ -66,69 +67,108 @@ export default function () {
       },
     }
   );
-  check(joinRes, { 'join room 200': (r) => r.status === 200 });
+  if (!check(joinRes, { 'join room 200': (r) => r.status === 200 })) return;
 
   const wsUrl = `${WS_BASE_URL}/ws/pvp?room=${roomCode}`;
-  let matchStarted = false;
+  const hostWs = new WebSocket(wsUrl);
+  const guestWs = new WebSocket(wsUrl);
 
-  // Connect guest briefly to mark ready
-  ws.connect(wsUrl, {}, function (guestSocket) {
-    guestSocket.on('open', () => {
-      guestSocket.send(JSON.stringify({ type: 'AUTH', token: guestSession.accessToken, roomCode }));
-    });
-    guestSocket.on('message', (raw) => {
-      const msg = JSON.parse(raw);
-      if (msg.type === 'AUTH_OK') {
-        guestSocket.send(JSON.stringify({ type: 'SET_READY', ready: true }));
-      } else if (msg.type === 'MATCH_STARTED') {
-        matchStarted = true;
-        guestSocket.close();
-      }
-    });
-    guestSocket.setTimeout(() => guestSocket.close(), 5000);
+  let hostStep = 0;
+  let guestStep = 0;
+  const pendingSentAt = {};
+
+  function sendMeasured(sock, payload) {
+    pendingSentAt[payload.cmdId] = Date.now();
+    sock.send(JSON.stringify(payload));
+  }
+
+  hostWs.addEventListener('open', () => {
+    hostWs.send(JSON.stringify({ type: 'AUTH', token: hostSession.accessToken, roomCode }));
   });
 
-  // Host plays a turn and measures command latency
-  ws.connect(wsUrl, {}, function (hostSocket) {
-    let sentAt = 0;
-    hostSocket.on('open', () => {
-      hostSocket.send(JSON.stringify({ type: 'AUTH', token: hostSession.accessToken, roomCode }));
-    });
-    hostSocket.on('message', (raw) => {
-      const msg = JSON.parse(raw);
-      if (msg.type === 'AUTH_OK') {
-        hostSocket.send(JSON.stringify({ type: 'SET_READY', ready: true }));
-      } else if (msg.type === 'MATCH_STARTED') {
-        sentAt = Date.now();
-        hostSocket.send(JSON.stringify({ type: 'END_TURN', cmdId: `k6_${vuId}_1` }));
-      } else if (msg.type === 'ACTION_RESULT') {
-        if (sentAt > 0) {
-          cmdLatencyMs.add(Date.now() - sentAt);
-          sentAt = 0;
-        }
-        matchCompletedCounter.add(1);
-        hostSocket.close();
-      }
-    });
-    hostSocket.setTimeout(() => hostSocket.close(), 5000);
+  guestWs.addEventListener('open', () => {
+    guestWs.send(JSON.stringify({ type: 'AUTH', token: guestSession.accessToken, roomCode }));
   });
 
-  // Verify reconnect receives STATE_SNAPSHOT
-  let reconnectedOk = false;
-  ws.connect(wsUrl, {}, function (reconnSocket) {
-    reconnSocket.on('open', () => {
-      reconnSocket.send(JSON.stringify({ type: 'AUTH', token: hostSession.accessToken, roomCode }));
-    });
-    reconnSocket.on('message', (raw) => {
-      const msg = JSON.parse(raw);
-      if (msg.type === 'STATE_SNAPSHOT' || msg.type === 'AUTH_OK') {
-        reconnectedOk = true;
-        reconnSocket.close();
+  hostWs.addEventListener('message', (e) => {
+    const msg = JSON.parse(e.data);
+    if (msg.cmdId && pendingSentAt[msg.cmdId]) {
+      cmdLatencyMs.add(Date.now() - pendingSentAt[msg.cmdId]);
+      delete pendingSentAt[msg.cmdId];
+    }
+    if (msg.type === 'AUTH_OK') {
+      hostWs.send(JSON.stringify({ type: 'SET_READY', ready: true }));
+    } else if (msg.type === 'MATCH_STARTED') {
+      const entries = msg.snapshot?.myHandEntries || [];
+      const firstCreature = entries.find((c) => String(c.cardCode).startsWith('mon_'));
+      if (firstCreature) {
+        hostStep = 1;
+        sendMeasured(hostWs, {
+          type: 'SUMMON_CREATURE',
+          cmdId: `h_${vuId}_1`,
+          handIndex: 0,
+          cardInstanceId: firstCreature.instanceId,
+          landIndex: 0,
+        });
+      } else {
+        hostStep = 3;
+        sendMeasured(hostWs, { type: 'END_TURN', cmdId: `h_${vuId}_3` });
       }
-    });
-    reconnSocket.setTimeout(() => reconnSocket.close(), 3000);
+    } else if (msg.type === 'ACTION_RESULT' && msg.snapshot?.isMyTurn) {
+      if (hostStep === 1) {
+        hostStep = 2;
+        sendMeasured(hostWs, { type: 'ATTACK_ALL', cmdId: `h_${vuId}_2` });
+      } else if (hostStep === 2) {
+        hostStep = 3;
+        sendMeasured(hostWs, { type: 'END_TURN', cmdId: `h_${vuId}_3` });
+        matchTurnsCounter.add(1);
+      }
+    }
   });
-  reconnectRate.add(reconnectedOk);
 
-  sleep(0.5);
+  guestWs.addEventListener('message', (e) => {
+    const msg = JSON.parse(e.data);
+    if (msg.cmdId && pendingSentAt[msg.cmdId]) {
+      cmdLatencyMs.add(Date.now() - pendingSentAt[msg.cmdId]);
+      delete pendingSentAt[msg.cmdId];
+    }
+    if (msg.type === 'AUTH_OK') {
+      guestWs.send(JSON.stringify({ type: 'SET_READY', ready: true }));
+    } else if (msg.type === 'ACTION_RESULT' && msg.snapshot?.isMyTurn) {
+      if (guestStep === 0) {
+        guestStep = 1;
+        sendMeasured(guestWs, { type: 'END_TURN', cmdId: `g_${vuId}_1` });
+        matchTurnsCounter.add(1);
+        // Test live reconnect on host after guest finishes turn
+        hostWs.close();
+        const reconnWs = new WebSocket(wsUrl);
+        let reconnOk = false;
+        reconnWs.addEventListener('open', () => {
+          reconnWs.send(JSON.stringify({ type: 'AUTH', token: hostSession.accessToken, roomCode }));
+        });
+        reconnWs.addEventListener('message', (re) => {
+          const rmsg = JSON.parse(re.data);
+          if (rmsg.type === 'STATE_SNAPSHOT') {
+            reconnOk = true;
+            reconnectRate.add(true);
+            reconnWs.send(JSON.stringify({ type: 'SURRENDER', cmdId: `h_${vuId}_surr` }));
+            reconnWs.close();
+            guestWs.close();
+          }
+        });
+        setTimeout(() => {
+          if (!reconnOk) {
+            reconnectRate.add(false);
+            reconnWs.close();
+            guestWs.close();
+          }
+        }, 4000);
+      }
+    }
+  });
+
+  setTimeout(() => {
+    hostWs.close();
+    guestWs.close();
+  }, 12000);
 }
