@@ -5,13 +5,10 @@ import com.arcadia.cardwar.catalog.CardDefinitionRepository;
 import com.arcadia.cardwar.catalog.CreatureDefinition;
 import com.arcadia.cardwar.catalog.CreatureDefinitionRepository;
 import com.arcadia.cardwar.config.CardWarProperties;
-import com.arcadia.cardwar.match.BattleHistory;
-import com.arcadia.cardwar.match.BattleHistoryRepository;
-import com.arcadia.cardwar.match.MatchService;
 import com.arcadia.cardwar.player.PlayerDeck;
 import com.arcadia.cardwar.player.PlayerDeckRepository;
-import com.arcadia.cardwar.player.PlayerProgression;
-import com.arcadia.cardwar.player.PlayerProgressionRepository;
+import com.arcadia.cardwar.pvp.PvpMatchOutbox;
+import com.arcadia.cardwar.pvp.PvpMatchPersistenceService;
 import com.arcadia.cardwar.pvp.PvpRoom;
 import com.arcadia.cardwar.pvp.PvpRoomRepository;
 import com.arcadia.cardwar.pvp.PvpRoomService;
@@ -22,11 +19,13 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
+import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator;
 
 import java.io.IOException;
 import java.time.Duration;
@@ -48,6 +47,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 @Component
@@ -57,28 +57,29 @@ public class PvpMatchCoordinator {
 
     private static final long TURN_TIMEOUT_SECONDS = 45;
     private static final long DISCONNECT_GRACE_SECONDS = 45;
+    private static final long AUTH_TIMEOUT_SECONDS = 10;
     private static final long CATALOG_CACHE_TTL_MS = 60_000L;
     private static final long LOBBY_IDLE_EVICT_MINUTES = 20;
+    private static final long FINISHED_MATCH_TTL_MINUTES = 5;
     private static final int OUTBOUND_QUEUE_LIMIT = 64;
-    private static final int PVP_WIN_EXP = 120;
-    private static final int PVP_WIN_GOLD = 80;
-    private static final int PVP_LOSS_EXP = 45;
-    private static final int PVP_LOSS_GOLD = 25;
+    private static final int WS_SEND_TIME_LIMIT_MS = 5000;
+    private static final int WS_SEND_BUFFER_LIMIT_BYTES = 65536;
+    private static final int OPTIMISTIC_LOCK_RETRIES = 3;
 
     private final GameJwtService jwtService;
     private final PvpRoomRepository roomRepo;
     private final PvpRoomService roomService;
     private final PlayerDeckRepository deckRepo;
-    private final PlayerProgressionRepository progressionRepo;
     private final CardDefinitionRepository cardRepo;
     private final CreatureDefinitionRepository creatureRepo;
-    private final BattleHistoryRepository historyRepo;
+    private final PvpMatchPersistenceService persistenceService;
     private final TransactionTemplate txTemplate;
     private final ObjectMapper objectMapper;
     private final int rateLimitPerSec;
 
     private final ConcurrentHashMap<String, SessionBinding> sessions = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, ActiveMatch> activeMatches = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, FinishedMatchRecord> finishedMatches = new ConcurrentHashMap<>();
     private final ExecutorService virtualExecutor = Executors.newVirtualThreadPerTaskExecutor();
     private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(4);
     private volatile CatalogSnapshot catalogCache;
@@ -88,10 +89,9 @@ public class PvpMatchCoordinator {
             PvpRoomRepository roomRepo,
             PvpRoomService roomService,
             PlayerDeckRepository deckRepo,
-            PlayerProgressionRepository progressionRepo,
             CardDefinitionRepository cardRepo,
             CreatureDefinitionRepository creatureRepo,
-            BattleHistoryRepository historyRepo,
+            PvpMatchPersistenceService persistenceService,
             TransactionTemplate txTemplate,
             ObjectMapper objectMapper,
             CardWarProperties properties
@@ -100,15 +100,15 @@ public class PvpMatchCoordinator {
         this.roomRepo = roomRepo;
         this.roomService = roomService;
         this.deckRepo = deckRepo;
-        this.progressionRepo = progressionRepo;
         this.cardRepo = cardRepo;
         this.creatureRepo = creatureRepo;
-        this.historyRepo = historyRepo;
+        this.persistenceService = persistenceService;
         this.txTemplate = txTemplate;
         this.objectMapper = objectMapper;
         this.rateLimitPerSec = properties.pvp() != null ? properties.pvp().effectiveRateLimitPerSec() : 20;
 
         scheduler.scheduleAtFixedRate(this::cleanupAbandonedMatches, 60, 60, TimeUnit.SECONDS);
+        scheduler.scheduleAtFixedRate(this::runOutboxWorkerSafely, 15, 15, TimeUnit.SECONDS);
     }
 
     @PreDestroy
@@ -117,13 +117,28 @@ public class PvpMatchCoordinator {
         virtualExecutor.shutdownNow();
     }
 
-    public void onConnected(WebSocketSession session) {
-        sessions.put(session.getId(), new SessionBinding(session));
+    public void onConnected(WebSocketSession rawSession) {
+        WebSocketSession safeSession = decorateSession(rawSession);
+        SessionBinding binding = new SessionBinding(safeSession);
+        binding.authTimeoutTask = scheduler.schedule(() -> {
+            if (binding.playerId == null && binding.session.isOpen()) {
+                sendError(binding, "AUTH_TIMEOUT", "Hết thời gian xác thực WebSocket");
+                try {
+                    binding.session.close(CloseStatus.POLICY_VIOLATION);
+                } catch (IOException ignored) {
+                }
+            }
+        }, AUTH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        sessions.put(rawSession.getId(), binding);
     }
 
     public void onDisconnected(WebSocketSession session) {
         SessionBinding binding = sessions.remove(session.getId());
-        if (binding == null || binding.playerId == null || binding.roomCode == null) {
+        if (binding == null) {
+            return;
+        }
+        binding.cancelAuthTimeout();
+        if (binding.playerId == null || binding.roomCode == null) {
             return;
         }
         ActiveMatch match = activeMatches.get(binding.roomCode);
@@ -166,7 +181,7 @@ public class PvpMatchCoordinator {
     }
 
     public void onMessage(WebSocketSession session, Map<String, Object> msg) {
-        SessionBinding binding = sessions.computeIfAbsent(session.getId(), k -> new SessionBinding(session));
+        SessionBinding binding = sessions.computeIfAbsent(session.getId(), k -> new SessionBinding(decorateSession(session)));
         if (!binding.allowMessage(rateLimitPerSec)) {
             sendError(binding, "RATE_LIMITED", "Gửi lệnh quá nhanh, vui lòng chậm lại");
             return;
@@ -188,8 +203,8 @@ public class PvpMatchCoordinator {
         }
 
         switch (type) {
-            case "SELECT_DECK" -> virtualExecutor.execute(() -> handleSelectDeck(binding, msg));
-            case "SET_READY" -> virtualExecutor.execute(() -> handleSetReady(binding, msg));
+            case "SELECT_DECK" -> handleSelectDeck(binding, msg);
+            case "SET_READY" -> handleSetReady(binding, msg);
             case "SUMMON_CREATURE", "RECALL_CREATURE", "CAST_SPELL", "ACTIVATE_SKILL", "ATTACK", "ATTACK_ALL", "END_TURN", "SURRENDER" ->
                     handleCombatCommand(binding, type, msg);
             default -> sendError(binding, "UNKNOWN_TYPE", "Lệnh không được hỗ trợ: " + type);
@@ -213,6 +228,24 @@ public class PvpMatchCoordinator {
         }
 
         UUID playerId = principalOpt.get().playerId();
+
+        // Check recently finished match cache first so a reconnecting player still receives MATCH_ENDED
+        FinishedMatchRecord finished = finishedMatches.get(roomCode);
+        if (finished != null && finished.isParticipant(playerId)) {
+            binding.playerId = playerId;
+            binding.roomCode = roomCode;
+            binding.cancelAuthTimeout();
+            String team = finished.teamOf(playerId);
+            sendJson(binding, Map.of(
+                    "type", "AUTH_OK",
+                    "roomCode", roomCode,
+                    "myTeam", team,
+                    "playerId", playerId.toString()
+            ));
+            sendJson(binding, finished.payloadFor(team));
+            return;
+        }
+
         Optional<PvpRoom> roomOpt = roomRepo.findActiveByRoomCode(roomCode);
         if (roomOpt.isEmpty()) {
             sendError(binding, "ROOM_NOT_FOUND", "Phòng không tồn tại hoặc đã đóng");
@@ -226,6 +259,7 @@ public class PvpMatchCoordinator {
 
         binding.playerId = playerId;
         binding.roomCode = roomCode;
+        binding.cancelAuthTimeout();
         PvpRoomService.RoomView roomView = roomService.toRoomView(room);
 
         ActiveMatch match = activeMatches.computeIfAbsent(roomCode,
@@ -289,75 +323,92 @@ public class PvpMatchCoordinator {
             return;
         }
 
-        PvpRoomService.RoomView updated = txTemplate.execute(status -> {
-            PvpRoom room = roomRepo.findActiveByRoomCode(binding.roomCode).orElse(null);
-            if (room == null || PvpRoom.STATUS_IN_GAME.equals(room.getStatus())) {
-                return null;
-            }
-            UUID validDeckId = roomService.resolvePlayerDeckId(binding.playerId, deckId);
-            if (binding.playerId.equals(room.getHostPlayerId())) {
-                room.setHostDeckId(validDeckId);
-                room.setHostReady(false);
-            } else if (binding.playerId.equals(room.getGuestPlayerId())) {
-                room.setGuestDeckId(validDeckId);
-                room.setGuestReady(false);
-            }
-            room.setUpdatedAt(Instant.now());
-            roomRepo.save(room);
-            return roomService.toRoomView(room);
-        });
-
-        if (updated == null) {
-            sendError(binding, "CANNOT_SELECT_DECK", "Không thể đổi bộ bài lúc này");
+        ActiveMatch match = activeMatches.get(binding.roomCode);
+        if (match == null) {
+            sendError(binding, "ROOM_NOT_FOUND", "Phòng không tồn tại");
             return;
         }
-        ActiveMatch match = activeMatches.get(binding.roomCode);
-        if (match != null) {
-            match.enqueue(virtualExecutor, () -> {
-                match.touch();
-                broadcastRoomState(match, updated);
-            });
-        }
+
+        match.enqueue(virtualExecutor, () -> {
+            match.touch();
+            PvpRoomService.RoomView updated;
+            try {
+                updated = executeWithOptimisticRetry(() -> txTemplate.execute(status -> {
+                    PvpRoom room = roomRepo.findActiveByRoomCode(binding.roomCode).orElse(null);
+                    if (room == null || PvpRoom.STATUS_IN_GAME.equals(room.getStatus())) {
+                        return null;
+                    }
+                    UUID validDeckId = roomService.resolvePlayerDeckId(binding.playerId, deckId);
+                    if (binding.playerId.equals(room.getHostPlayerId())) {
+                        room.setHostDeckId(validDeckId);
+                        room.setHostReady(false);
+                    } else if (binding.playerId.equals(room.getGuestPlayerId())) {
+                        room.setGuestDeckId(validDeckId);
+                        room.setGuestReady(false);
+                    }
+                    room.setUpdatedAt(Instant.now());
+                    roomRepo.save(room);
+                    return roomService.toRoomView(room);
+                }));
+            } catch (Exception ex) {
+                sendError(binding, "CANNOT_SELECT_DECK", "Xung đột cập nhật bộ bài, vui lòng thử lại");
+                return;
+            }
+
+            if (updated == null) {
+                sendError(binding, "CANNOT_SELECT_DECK", "Không thể đổi bộ bài lúc này");
+                return;
+            }
+            broadcastRoomState(match, updated);
+        });
     }
 
     private void handleSetReady(SessionBinding binding, Map<String, Object> msg) {
         boolean ready = Boolean.TRUE.equals(msg.get("ready"));
-        PvpRoom room = txTemplate.execute(status -> {
-            PvpRoom r = roomRepo.findActiveByRoomCode(binding.roomCode).orElse(null);
-            if (r == null || PvpRoom.STATUS_IN_GAME.equals(r.getStatus())) {
-                return null;
-            }
-            if (binding.playerId.equals(r.getHostPlayerId())) {
-                r.setHostReady(ready);
-            } else if (binding.playerId.equals(r.getGuestPlayerId())) {
-                r.setGuestReady(ready);
-            }
-            r.setUpdatedAt(Instant.now());
-            if (r.getGuestPlayerId() != null && r.isHostReady() && r.isGuestReady()) {
-                r.setStatus(PvpRoom.STATUS_IN_GAME);
-            }
-            return roomRepo.save(r);
-        });
-
-        if (room == null) {
-            sendError(binding, "INVALID_ROOM_STATE", "Không thể cập nhật trạng thái sẵn sàng");
+        ActiveMatch match = activeMatches.get(binding.roomCode);
+        if (match == null) {
+            sendError(binding, "ROOM_NOT_FOUND", "Phòng không tồn tại");
             return;
         }
 
-        ActiveMatch match = activeMatches.get(binding.roomCode);
-        if (match == null) return;
-
-        PvpRoomService.RoomView roomView = roomService.toRoomView(room);
-        final boolean shouldStart = PvpRoom.STATUS_IN_GAME.equals(room.getStatus());
-        final CatalogSnapshot catalog = shouldStart ? getCatalogSnapshot() : null;
-        final List<CardDefinition> hostCards = shouldStart ? loadDeckCards(room.getHostDeckId(), catalog.cards()) : null;
-        final List<CardDefinition> guestCards = shouldStart ? loadDeckCards(room.getGuestDeckId(), catalog.cards()) : null;
-
         match.enqueue(virtualExecutor, () -> {
-            match.guestPlayerId = room.getGuestPlayerId();
             match.touch();
+            PvpRoom room;
+            try {
+                room = executeWithOptimisticRetry(() -> txTemplate.execute(status -> {
+                    PvpRoom r = roomRepo.findActiveByRoomCode(binding.roomCode).orElse(null);
+                    if (r == null || PvpRoom.STATUS_IN_GAME.equals(r.getStatus())) {
+                        return null;
+                    }
+                    if (binding.playerId.equals(r.getHostPlayerId())) {
+                        r.setHostReady(ready);
+                    } else if (binding.playerId.equals(r.getGuestPlayerId())) {
+                        r.setGuestReady(ready);
+                    }
+                    r.setUpdatedAt(Instant.now());
+                    if (r.getGuestPlayerId() != null && r.isHostReady() && r.isGuestReady()) {
+                        r.setStatus(PvpRoom.STATUS_IN_GAME);
+                    }
+                    return roomRepo.save(r);
+                }));
+            } catch (Exception ex) {
+                sendError(binding, "INVALID_ROOM_STATE", "Xung đột trạng thái sẵn sàng, vui lòng thử lại");
+                return;
+            }
+
+            if (room == null) {
+                sendError(binding, "INVALID_ROOM_STATE", "Không thể cập nhật trạng thái sẵn sàng");
+                return;
+            }
+
+            match.guestPlayerId = room.getGuestPlayerId();
+            PvpRoomService.RoomView roomView = roomService.toRoomView(room);
             broadcastRoomState(match, roomView);
-            if (shouldStart && match.engine == null) {
+
+            if (PvpRoom.STATUS_IN_GAME.equals(room.getStatus()) && match.engine == null) {
+                CatalogSnapshot catalog = getCatalogSnapshot();
+                List<CardDefinition> hostCards = loadDeckCards(room.getHostDeckId(), catalog.cards());
+                List<CardDefinition> guestCards = loadDeckCards(room.getGuestDeckId(), catalog.cards());
                 startMatchInRoom(match, room, roomView, catalog, hostCards, guestCards);
             }
         });
@@ -432,7 +483,7 @@ public class PvpMatchCoordinator {
                 match.engine.forfeit(team, events);
                 cancelTurnTimer(match);
                 broadcastActionResult(match, type, cmdId, events);
-                finalizeMatchAsync(match, "FORFEIT");
+                finalizeMatchInActor(match, "FORFEIT");
                 return;
             }
 
@@ -463,7 +514,7 @@ public class PvpMatchCoordinator {
 
             if (match.engine.isGameOver()) {
                 cancelTurnTimer(match);
-                finalizeMatchAsync(match, "COMBAT");
+                finalizeMatchInActor(match, "COMBAT");
             }
         });
     }
@@ -484,7 +535,7 @@ public class PvpMatchCoordinator {
                 broadcastActionResult(match, "TURN_TIMEOUT", outcome.events());
                 if (match.engine.isGameOver()) {
                     cancelTurnTimer(match);
-                    finalizeMatchAsync(match, "COMBAT");
+                    finalizeMatchInActor(match, "COMBAT");
                 }
             }
         });
@@ -501,7 +552,7 @@ public class PvpMatchCoordinator {
             match.engine.forfeit(disconnectedTeam, events);
             cancelTurnTimer(match);
             broadcastActionResult(match, "DISCONNECT_FORFEIT", events);
-            finalizeMatchAsync(match, "DISCONNECT_FORFEIT");
+            finalizeMatchInActor(match, "DISCONNECT_FORFEIT");
         });
     }
 
@@ -531,113 +582,63 @@ public class PvpMatchCoordinator {
         }
     }
 
-    private void finalizeMatchAsync(ActiveMatch match, String reason) {
+    private void finalizeMatchInActor(ActiveMatch match, String reason) {
         if (match.finalized) return;
         match.finalized = true;
 
-        final String winnerTeam = match.engine.getWinnerTeam();
-        final UUID winnerId = PvpCombatEngine.TEAM_HOST.equals(winnerTeam) ? match.hostPlayerId : match.guestPlayerId;
-        final Instant started = match.startedAt != null ? match.startedAt : Instant.now();
-        final int durationSec = Math.max(1, (int) (Instant.now().getEpochSecond() - started.getEpochSecond()));
-        final boolean hostWon = PvpCombatEngine.TEAM_HOST.equals(winnerTeam);
+        String winnerTeam = match.engine.getWinnerTeam();
+        UUID winnerId = PvpCombatEngine.TEAM_HOST.equals(winnerTeam) ? match.hostPlayerId : match.guestPlayerId;
+        Instant started = match.startedAt != null ? match.startedAt : Instant.now();
+        int durationSec = Math.max(1, (int) (Instant.now().getEpochSecond() - started.getEpochSecond()));
 
-        virtualExecutor.execute(() -> {
-            Map<String, Object> rewardsByPlayer;
-            try {
-                rewardsByPlayer = txTemplate.execute(status -> {
-                    PvpRoom room = roomRepo.findById(match.roomId).orElse(null);
-                    if (room != null) {
-                        room.setStatus(PvpRoom.STATUS_FINISHED);
-                        room.setWinnerPlayerId(winnerId);
-                        room.setUpdatedAt(Instant.now());
-                        roomRepo.save(room);
-                    }
+        PvpMatchOutbox outbox = new PvpMatchOutbox(
+                match.roomId,
+                match.roomCode,
+                winnerTeam,
+                winnerId,
+                match.hostPlayerId,
+                match.guestPlayerId,
+                match.hostDeckId,
+                match.guestDeckId,
+                reason,
+                durationSec
+        );
+        Map<String, Map<String, Object>> rewardsByPlayer = persistenceService.persistMatchOrEnqueueOutbox(outbox);
 
-                    Map<String, Object> hostReward = recordPvpResult(
-                            match.hostPlayerId, match.guestPlayerId, match.roomId, match.hostDeckId, hostWon, durationSec
-                    );
-                    Map<String, Object> guestReward = recordPvpResult(
-                            match.guestPlayerId, match.hostPlayerId, match.roomId, match.guestDeckId, !hostWon, durationSec
-                    );
-                    return Map.of("HOST", hostReward, "GUEST", guestReward);
-                });
-            } catch (Exception ex) {
-                log.error("Failed to persist PvP match result for room {}: {}", match.roomCode, ex.getMessage(), ex);
-                rewardsByPlayer = Map.of(
-                        "HOST", fallbackReward(hostWon),
-                        "GUEST", fallbackReward(!hostWon)
-                );
-            }
+        Map<String, Object> hostEndPayload = Map.of(
+                "type", "MATCH_ENDED",
+                "seq", match.nextSeq(),
+                "winnerTeam", winnerTeam,
+                "reason", reason,
+                "reward", rewardsByPlayer.get("HOST")
+        );
+        Map<String, Object> guestEndPayload = Map.of(
+                "type", "MATCH_ENDED",
+                "seq", match.nextSeq(),
+                "winnerTeam", winnerTeam,
+                "reason", reason,
+                "reward", rewardsByPlayer.get("GUEST")
+        );
 
-            if (rewardsByPlayer == null) {
-                rewardsByPlayer = Map.of(
-                        "HOST", fallbackReward(hostWon),
-                        "GUEST", fallbackReward(!hostWon)
-                );
-            }
+        finishedMatches.put(match.roomCode, new FinishedMatchRecord(
+                match.hostPlayerId,
+                match.guestPlayerId,
+                hostEndPayload,
+                guestEndPayload,
+                Instant.now().plus(Duration.ofMinutes(FINISHED_MATCH_TTL_MINUTES))
+        ));
 
-            sendJson(match.hostBinding, Map.of(
-                    "type", "MATCH_ENDED",
-                    "seq", match.nextSeq(),
-                    "winnerTeam", winnerTeam,
-                    "reason", reason,
-                    "reward", rewardsByPlayer.get("HOST")
-            ));
-            sendJson(match.guestBinding, Map.of(
-                    "type", "MATCH_ENDED",
-                    "seq", match.nextSeq(),
-                    "winnerTeam", winnerTeam,
-                    "reason", reason,
-                    "reward", rewardsByPlayer.get("GUEST")
-            ));
-            activeMatches.remove(match.roomCode);
-        });
+        sendJson(match.hostBinding, hostEndPayload);
+        sendJson(match.guestBinding, guestEndPayload);
+        activeMatches.remove(match.roomCode, match);
     }
 
-    private Map<String, Object> fallbackReward(boolean won) {
-        Map<String, Object> reward = new LinkedHashMap<>();
-        reward.put("result", won ? "WIN" : "LOSS");
-        reward.put("expGained", won ? PVP_WIN_EXP : PVP_LOSS_EXP);
-        reward.put("goldGained", won ? PVP_WIN_GOLD : PVP_LOSS_GOLD);
-        reward.put("syncPending", true);
-        return reward;
-    }
-
-    private Map<String, Object> recordPvpResult(
-            UUID playerId, UUID opponentId, UUID roomId, UUID deckId, boolean won, int durationSec
-    ) {
-        int exp = won ? PVP_WIN_EXP : PVP_LOSS_EXP;
-        int gold = won ? PVP_WIN_GOLD : PVP_LOSS_GOLD;
-        int score = won ? (250 + Math.max(0, 120 - Math.min(120, durationSec))) : 60;
-
-        PlayerProgression prog = progressionRepo.findById(playerId).orElse(null);
-        if (prog != null) {
-            prog.setExp(prog.getExp() + exp);
-            prog.setGold(prog.getGold() + gold);
-            while (prog.getExp() >= MatchService.expNeededForNextLevel(prog.getLevel())) {
-                prog.setExp(prog.getExp() - MatchService.expNeededForNextLevel(prog.getLevel()));
-                prog.setLevel(prog.getLevel() + 1);
-            }
-            prog.setUpdatedAt(Instant.now());
-            progressionRepo.save(prog);
+    private void runOutboxWorkerSafely() {
+        try {
+            persistenceService.processPendingOutbox();
+        } catch (Exception ex) {
+            log.warn("Outbox worker iteration failed: {}", ex.getMessage());
         }
-
-        UUID idemKey = UUID.nameUUIDFromBytes((roomId + ":" + playerId).getBytes());
-        if (historyRepo.findByIdempotencyKey(idemKey).isEmpty()) {
-            historyRepo.save(BattleHistory.forPvp(
-                    idemKey, playerId, opponentId, roomId, deckId,
-                    won ? "WIN" : "LOSS", score, exp, gold, durationSec
-            ));
-        }
-
-        Map<String, Object> reward = new LinkedHashMap<>();
-        reward.put("result", won ? "WIN" : "LOSS");
-        reward.put("expGained", exp);
-        reward.put("goldGained", gold);
-        reward.put("newLevel", prog != null ? prog.getLevel() : 1);
-        reward.put("newExp", prog != null ? prog.getExp() : exp);
-        reward.put("newGold", prog != null ? prog.getGold() : gold);
-        return reward;
     }
 
     private CatalogSnapshot getCatalogSnapshot() {
@@ -668,7 +669,8 @@ public class PvpMatchCoordinator {
     }
 
     private void cleanupAbandonedMatches() {
-        Instant cutoff = Instant.now().minus(Duration.ofMinutes(LOBBY_IDLE_EVICT_MINUTES));
+        Instant now = Instant.now();
+        Instant cutoff = now.minus(Duration.ofMinutes(LOBBY_IDLE_EVICT_MINUTES));
         for (Map.Entry<String, ActiveMatch> entry : activeMatches.entrySet()) {
             ActiveMatch match = entry.getValue();
             boolean hostOpen = match.hostBinding != null && match.hostBinding.session.isOpen();
@@ -678,6 +680,27 @@ public class PvpMatchCoordinator {
                 activeMatches.remove(entry.getKey(), match);
             }
         }
+        finishedMatches.entrySet().removeIf(e -> e.getValue().expiresAt().isBefore(now));
+    }
+
+    private static <T> T executeWithOptimisticRetry(Supplier<T> action) {
+        for (int attempt = 1; attempt <= OPTIMISTIC_LOCK_RETRIES; attempt++) {
+            try {
+                return action.get();
+            } catch (OptimisticLockingFailureException ex) {
+                if (attempt == OPTIMISTIC_LOCK_RETRIES) {
+                    throw ex;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static WebSocketSession decorateSession(WebSocketSession raw) {
+        if (raw instanceof ConcurrentWebSocketSessionDecorator) {
+            return raw;
+        }
+        return new ConcurrentWebSocketSessionDecorator(raw, WS_SEND_TIME_LIMIT_MS, WS_SEND_BUFFER_LIMIT_BYTES);
     }
 
     private void broadcastRoomState(ActiveMatch match, PvpRoomService.RoomView roomView) {
@@ -776,10 +799,31 @@ public class PvpMatchCoordinator {
             long loadedAtMs
     ) {}
 
+    private record FinishedMatchRecord(
+            UUID hostPlayerId,
+            UUID guestPlayerId,
+            Map<String, Object> hostEndPayload,
+            Map<String, Object> guestEndPayload,
+            Instant expiresAt
+    ) {
+        boolean isParticipant(UUID playerId) {
+            return playerId != null && (playerId.equals(hostPlayerId) || playerId.equals(guestPlayerId));
+        }
+
+        String teamOf(UUID playerId) {
+            return hostPlayerId.equals(playerId) ? PvpCombatEngine.TEAM_HOST : PvpCombatEngine.TEAM_GUEST;
+        }
+
+        Map<String, Object> payloadFor(String team) {
+            return PvpCombatEngine.TEAM_HOST.equals(team) ? hostEndPayload : guestEndPayload;
+        }
+    }
+
     private static final class SessionBinding {
         final WebSocketSession session;
         volatile UUID playerId;
         volatile String roomCode;
+        volatile ScheduledFuture<?> authTimeoutTask;
 
         private final ConcurrentLinkedQueue<String> outboundQueue = new ConcurrentLinkedQueue<>();
         private final AtomicInteger outboundCount = new AtomicInteger(0);
@@ -790,6 +834,14 @@ public class PvpMatchCoordinator {
 
         SessionBinding(WebSocketSession session) {
             this.session = session;
+        }
+
+        void cancelAuthTimeout() {
+            ScheduledFuture<?> task = authTimeoutTask;
+            if (task != null) {
+                task.cancel(false);
+                authTimeoutTask = null;
+            }
         }
 
         synchronized boolean allowMessage(int maxPerSec) {
