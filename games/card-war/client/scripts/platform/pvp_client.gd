@@ -18,6 +18,7 @@ signal reconnecting(attempt: int, delay_sec: float)
 signal reconnected()
 
 const PING_INTERVAL_SEC := 15.0
+const PONG_TIMEOUT_SEC := 35.0
 const MAX_RECONNECT_ATTEMPTS := 5
 const RECONNECT_BASE_DELAY_SEC := 1.0
 
@@ -28,12 +29,15 @@ var _room_code: String = ""
 var _connected: bool = false
 var _auth_sent: bool = false
 var _ping_timer: float = 0.0
+var _last_pong_msec: int = 0
 var _auto_reconnect: bool = false
 var _reconnect_attempt: int = 0
 var _reconnect_wait: float = 0.0
 var _dispatch_paused: bool = false
 var _buffered_messages: Array[Dictionary] = []
 var _cmd_seq: int = 0
+var _last_combat_payload: Dictionary = {}
+var token_refresh_callback: Callable
 var last_server_seq: int = 0
 var my_team: String = ""
 
@@ -91,6 +95,11 @@ func _process(delta: float) -> void:
 		if not _auth_sent:
 			_auth_sent = true
 			_connected = true
+			_last_pong_msec = Time.get_ticks_msec()
+			if _reconnect_attempt > 0 and token_refresh_callback.is_valid():
+				var refreshed := str(token_refresh_callback.call())
+				if not refreshed.is_empty():
+					_token = refreshed
 			_send_dict({
 				"type": "AUTH",
 				"token": _token,
@@ -105,6 +114,10 @@ func _process(delta: float) -> void:
 		if _ping_timer >= PING_INTERVAL_SEC:
 			_ping_timer = 0.0
 			_send_dict({"type": "PING"})
+
+		if _last_pong_msec > 0 and (Time.get_ticks_msec() - _last_pong_msec) > int(PONG_TIMEOUT_SEC * 1000.0):
+			_last_pong_msec = 0
+			_ws.close()
 
 	elif state == WebSocketPeer.STATE_CLOSED:
 		if _connected:
@@ -162,6 +175,7 @@ func _dispatch_packet(data: Dictionary) -> void:
 			var was_reconnect := _reconnect_attempt > 0
 			_reconnect_attempt = 0
 			_reconnect_wait = 0.0
+			_last_pong_msec = Time.get_ticks_msec()
 			my_team = str(data.get("myTeam", ""))
 			auth_ok.emit(my_team, str(data.get("roomCode", "")))
 			if was_reconnect:
@@ -184,7 +198,7 @@ func _dispatch_packet(data: Dictionary) -> void:
 		"ERROR":
 			ws_error.emit(str(data.get("code", "ERR")), str(data.get("message", "Lỗi WebSocket")))
 		"PONG":
-			pass
+			_last_pong_msec = Time.get_ticks_msec()
 
 
 func send_select_deck(deck_id: String) -> void:
@@ -204,34 +218,50 @@ func send_summon(hand_index: int, land_index: int, card_instance_id: String = ""
 	var payload := {"type": "SUMMON_CREATURE", "cmdId": _next_cmd_id(), "handIndex": hand_index, "landIndex": land_index}
 	if not card_instance_id.is_empty():
 		payload["cardInstanceId"] = card_instance_id
-	_send_dict(payload)
+	_send_combat_dict(payload)
 
 
 func send_recall(land_index: int) -> void:
-	_send_dict({"type": "RECALL_CREATURE", "cmdId": _next_cmd_id(), "landIndex": land_index})
+	_send_combat_dict({"type": "RECALL_CREATURE", "cmdId": _next_cmd_id(), "landIndex": land_index})
 
 
 func send_cast_spell(hand_index: int, target_id: String = "", card_instance_id: String = "") -> void:
 	var payload := {"type": "CAST_SPELL", "cmdId": _next_cmd_id(), "handIndex": hand_index, "targetId": target_id}
 	if not card_instance_id.is_empty():
 		payload["cardInstanceId"] = card_instance_id
-	_send_dict(payload)
+	_send_combat_dict(payload)
 
 
 func send_activate_skill(creature_id: String) -> void:
-	_send_dict({"type": "ACTIVATE_SKILL", "cmdId": _next_cmd_id(), "creatureId": creature_id})
+	_send_combat_dict({"type": "ACTIVATE_SKILL", "cmdId": _next_cmd_id(), "creatureId": creature_id})
 
 
 func send_attack(creature_id: String) -> void:
-	_send_dict({"type": "ATTACK", "cmdId": _next_cmd_id(), "creatureId": creature_id})
+	_send_combat_dict({"type": "ATTACK", "cmdId": _next_cmd_id(), "creatureId": creature_id})
 
 
 func send_attack_all() -> void:
-	_send_dict({"type": "ATTACK_ALL", "cmdId": _next_cmd_id()})
+	_send_combat_dict({"type": "ATTACK_ALL", "cmdId": _next_cmd_id()})
 
 
 func send_end_turn() -> void:
-	_send_dict({"type": "END_TURN", "cmdId": _next_cmd_id()})
+	_send_combat_dict({"type": "END_TURN", "cmdId": _next_cmd_id()})
+
+
+func retry_last_command() -> bool:
+	if _last_combat_payload.is_empty():
+		return false
+	_send_dict(_last_combat_payload)
+	return true
+
+
+func request_snapshot() -> void:
+	_send_dict({"type": "REQUEST_SNAPSHOT"})
+
+
+func _send_combat_dict(payload: Dictionary) -> void:
+	_last_combat_payload = payload
+	_send_dict(payload)
 
 
 func send_surrender() -> void:

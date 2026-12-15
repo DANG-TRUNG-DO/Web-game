@@ -163,7 +163,9 @@ class PvpCombatEngineTest {
 
         PvpCombatEngine.ActionOutcome summon = engine.summonCreature(PvpCombatEngine.TEAM_HOST, -1, firstInstanceId, 2);
         assertThat(summon.ok()).isTrue();
-        String hashAfter = engine.computeStateHash();
+        String hashAfter = engine.computeStateHashFor(PvpCombatEngine.TEAM_HOST);
         assertThat(hashAfter).isNotEqualTo(hashBefore);
+        assertThat(engine.computeStateHashFor(PvpCombatEngine.TEAM_HOST))
+                .isNotEqualTo(engine.computeStateHashFor(PvpCombatEngine.TEAM_GUEST));
     }
 }

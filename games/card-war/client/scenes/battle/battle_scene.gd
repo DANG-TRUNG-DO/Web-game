@@ -25,7 +25,8 @@ var _is_animating: bool = false
 var _ai_running: bool = false
 var _pvp_pending_cmd: bool = false
 var _pvp_cmd_sent_msec: int = 0
-var _pvp_turn_deadline_epoch_ms: int = 0
+var _pvp_cmd_retried: bool = false
+var _pvp_turn_deadline_local_msec: int = 0
 var _pvp_last_timer_sec: int = -1
 var _pending_pvp_snapshot: Dictionary = {}
 var _pending_pvp_match_end: Dictionary = {}
@@ -595,6 +596,10 @@ func _process_anim_queue() -> void:
 				if _creature_nodes.has(cid):
 					var h_node: CreatureNode = _creature_nodes[cid]
 					if is_instance_valid(h_node) and h_node.is_inside_tree():
+						if _is_pvp() and h_node.creature != null and ev.has("hp_after"):
+							h_node.creature.hp = int(ev["hp_after"])
+							h_node.creature.shield = int(ev.get("shield_after", h_node.creature.shield))
+							h_node.refresh_from_instance()
 						await h_node.play_hit_anim(
 							int(ev["hp_dmg"]), int(ev["shield_abs"]), str(ev["source_type"]), _fx_layer
 						)
@@ -693,6 +698,7 @@ func _can_player_act() -> bool:
 
 func _send_pvp_command(send_fn: Callable) -> void:
 	_pvp_pending_cmd = true
+	_pvp_cmd_retried = false
 	_pvp_cmd_sent_msec = Time.get_ticks_msec()
 	_selected_hand_index = -1
 	_update_controls_enabled()
@@ -742,13 +748,21 @@ func _on_card_press_started(hand_index: int, card_global_rect: Rect2) -> void:
 
 func _process(delta: float) -> void:
 	if _is_pvp():
-		if _pvp_pending_cmd and (Time.get_ticks_msec() - _pvp_cmd_sent_msec) > 5000:
-			_pvp_pending_cmd = false
-			_update_controls_enabled()
-			_rebuild_hand()
-		if _pvp_turn_deadline_epoch_ms > 0 and _engine != null and _engine.state != null and not _engine.turn_manager.is_game_over():
-			var now_ms := int(Time.get_unix_time_from_system() * 1000.0)
-			var rem_sec := maxi(0, int(ceil(float(_pvp_turn_deadline_epoch_ms - now_ms) / 1000.0)))
+		if _pvp_pending_cmd:
+			var elapsed := Time.get_ticks_msec() - _pvp_cmd_sent_msec
+			if not _pvp_cmd_retried and elapsed > 5000:
+				_pvp_cmd_retried = true
+				if _pvp_client != null:
+					_pvp_client.retry_last_command()
+			elif elapsed > 10000:
+				_pvp_pending_cmd = false
+				_pvp_cmd_retried = false
+				if _pvp_client != null:
+					_pvp_client.request_snapshot()
+				_update_controls_enabled()
+				_rebuild_hand()
+		if _pvp_turn_deadline_local_msec > 0 and _engine != null and _engine.state != null and not _engine.turn_manager.is_game_over():
+			var rem_sec := maxi(0, int(ceil(float(_pvp_turn_deadline_local_msec - Time.get_ticks_msec()) / 1000.0)))
 			if rem_sec != _pvp_last_timer_sec:
 				_pvp_last_timer_sec = rem_sec
 				_turn_label.text = "LƯỢT %d • %ds" % [_engine.state.turn_number, rem_sec]
@@ -1181,9 +1195,8 @@ func _refresh_hud() -> void:
 	var s := _engine.state
 	_player_hero_label.text = "Ta: %d/%d" % [s.player_hero_hp, s.player_hero_max_hp]
 	_enemy_hero_label.text = "Địch: %d/%d" % [s.enemy_hero_hp, s.enemy_hero_max_hp]
-	if _is_pvp() and _pvp_turn_deadline_epoch_ms > 0:
-		var now_ms := int(Time.get_unix_time_from_system() * 1000.0)
-		var rem_sec := maxi(0, int(ceil(float(_pvp_turn_deadline_epoch_ms - now_ms) / 1000.0)))
+	if _is_pvp() and _pvp_turn_deadline_local_msec > 0:
+		var rem_sec := maxi(0, int(ceil(float(_pvp_turn_deadline_local_msec - Time.get_ticks_msec()) / 1000.0)))
 		_pvp_last_timer_sec = rem_sec
 		_turn_label.text = "LƯỢT %d • %ds" % [s.turn_number, rem_sec]
 	else:
@@ -1272,10 +1285,11 @@ func _init_pvp_match(initial_data: Dictionary) -> void:
 	if _stage_selector != null:
 		_stage_selector.visible = false
 	_pvp_pending_cmd = false
+	_pvp_cmd_retried = false
 	_pending_pvp_snapshot = {}
 	_pending_pvp_match_end = {}
 	_pvp_last_timer_sec = -1
-	_pvp_turn_deadline_epoch_ms = int(initial_data.get("turnDeadlineEpochMs", 0))
+	_update_pvp_turn_deadline(initial_data)
 
 	_pvp_client = _session.pvp_client as PvpClientScript
 	_pvp_client.action_result.connect(_on_pvp_action_result)
@@ -1311,11 +1325,21 @@ func _init_pvp_match(initial_data: Dictionary) -> void:
 	_pvp_client.resume_dispatch()
 
 
+func _update_pvp_turn_deadline(data: Dictionary) -> void:
+	if data.has("turnRemainingMs"):
+		_pvp_turn_deadline_local_msec = Time.get_ticks_msec() + maxi(0, int(data.get("turnRemainingMs", 0)))
+		_pvp_last_timer_sec = -1
+	elif data.has("turnDeadlineEpochMs"):
+		var now_ms := int(Time.get_unix_time_from_system() * 1000.0)
+		var rem := maxi(0, int(data.get("turnDeadlineEpochMs", 0)) - now_ms)
+		_pvp_turn_deadline_local_msec = Time.get_ticks_msec() + rem
+		_pvp_last_timer_sec = -1
+
+
 func _on_pvp_action_result(data: Dictionary) -> void:
 	_pvp_pending_cmd = false
-	if data.has("turnDeadlineEpochMs"):
-		_pvp_turn_deadline_epoch_ms = int(data.get("turnDeadlineEpochMs", 0))
-		_pvp_last_timer_sec = -1
+	_pvp_cmd_retried = false
+	_update_pvp_turn_deadline(data)
 
 	var events: Array = data.get("events", [])
 	var snap: Dictionary = data.get("snapshot", {})
@@ -1336,9 +1360,8 @@ func _on_pvp_action_result(data: Dictionary) -> void:
 
 func _on_pvp_state_snapshot(data: Dictionary) -> void:
 	_pvp_pending_cmd = false
-	if data.has("turnDeadlineEpochMs"):
-		_pvp_turn_deadline_epoch_ms = int(data.get("turnDeadlineEpochMs", 0))
-		_pvp_last_timer_sec = -1
+	_pvp_cmd_retried = false
+	_update_pvp_turn_deadline(data)
 	var snap: Dictionary = data.get("snapshot", {})
 	if _is_animating:
 		_pending_pvp_snapshot = snap
@@ -1455,13 +1478,18 @@ func _enqueue_pvp_events(events: Array) -> void:
 					"hit_hero": bool(ev.get("hitHero", false)),
 				})
 			"CREATURE_DAMAGED":
-				_enqueue_anim({
+				var dmg_ev := {
 					"type": "hit",
 					"creature_id": str(ev.get("creatureId", "")),
 					"hp_dmg": int(ev.get("hpDamage", 0)),
 					"shield_abs": int(ev.get("shieldAbsorbed", 0)),
 					"source_type": str(ev.get("sourceType", "ATTACK")),
-				})
+				}
+				if ev.has("hpAfter"):
+					dmg_ev["hp_after"] = int(ev.get("hpAfter", 0))
+				if ev.has("shieldAfter"):
+					dmg_ev["shield_after"] = int(ev.get("shieldAfter", 0))
+				_enqueue_anim(dmg_ev)
 			"HERO_DAMAGED":
 				var local_team := _pvp_team_to_local(str(ev.get("team", "")))
 				_enqueue_anim({

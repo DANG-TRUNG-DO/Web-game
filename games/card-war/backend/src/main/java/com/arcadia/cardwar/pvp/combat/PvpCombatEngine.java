@@ -613,23 +613,32 @@ public class PvpCombatEngine {
         snap.put("myLands", myLandsSnap);
         snap.put("enemyLands", oppLandsSnap);
         snap.put("cardsPlayedCount", cardsPlayedCount);
-        snap.put("stateHash", computeStateHash());
+        snap.put("stateHash", computeStateHashFor(viewerTeam));
         return snap;
     }
 
     public String computeStateHash() {
+        return computeStateHashFor(TEAM_HOST);
+    }
+
+    public String computeStateHashFor(String viewerTeam) {
+        String enemyTeam = getEnemyTeam(viewerTeam);
+        PvpDeckManager myDeck = getDeck(viewerTeam);
+        PvpDeckManager oppDeck = getDeck(enemyTeam);
+
         StringBuilder sb = new StringBuilder(256);
-        sb.append(turnNumber).append('|').append(activeTeam).append('|').append(currentStep.name())
-                .append('|').append(hostHeroHp).append('|').append(guestHeroHp)
+        sb.append(viewerTeam).append('|').append(turnNumber).append('|').append(activeTeam)
+                .append('|').append(currentStep.name())
+                .append('|').append(getHeroHp(viewerTeam)).append('|').append(getHeroHp(enemyTeam))
                 .append('|').append(cardsPlayedCount);
-        for (PvpCreatureInstance c : hostLands) {
-            appendCreatureHash(sb, c);
+        for (int i = 0; i < LAND_COUNT; i++) {
+            appendCreatureHash(sb, getCreatureAt(viewerTeam, i));
         }
-        for (PvpCreatureInstance c : guestLands) {
-            appendCreatureHash(sb, c);
+        for (int i = 0; i < LAND_COUNT; i++) {
+            appendCreatureHash(sb, getCreatureAt(enemyTeam, i));
         }
-        sb.append('|').append(String.join(",", hostDeck.getHandInstanceIds()));
-        sb.append('|').append(String.join(",", guestDeck.getHandInstanceIds()));
+        sb.append('|').append(String.join(",", myDeck.getHandInstanceIds()));
+        sb.append('|').append(oppDeck.getHand().size());
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
             byte[] digest = md.digest(sb.toString().getBytes(StandardCharsets.UTF_8));

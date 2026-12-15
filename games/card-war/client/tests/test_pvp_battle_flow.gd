@@ -21,9 +21,8 @@ func _run() -> void:
 	session.pvp_room_code = "TEST01"
 	session.pvp_client = pvp
 
-	var future_deadline := int(Time.get_unix_time_from_system() * 1000.0) + 35000
 	session.pvp_initial_match_data = {
-		"turnDeadlineEpochMs": future_deadline,
+		"turnRemainingMs": 35000,
 		"snapshot": {
 			"viewerTeam": "HOST",
 			"activeTeam": "HOST",
@@ -118,10 +117,10 @@ func _run() -> void:
 	post_death_snap["enemyHeroHp"] = 0
 	pvp.action_result.emit({
 		"action": "ATTACK",
-		"turnDeadlineEpochMs": future_deadline,
+		"turnRemainingMs": 35000,
 		"events": [
 			{"event": "ATTACK_EXECUTED", "attackerId": "H_1", "targetId": "G_1", "targetLand": 0, "hitHero": false},
-			{"event": "CREATURE_DAMAGED", "creatureId": "G_1", "hpDamage": 20, "shieldAbsorbed": 0, "sourceType": "ATTACK"},
+			{"event": "CREATURE_DAMAGED", "creatureId": "G_1", "hpDamage": 20, "shieldAbsorbed": 0, "hpAfter": 0, "shieldAfter": 0, "sourceType": "ATTACK"},
 			{"event": "CREATURE_DIED", "team": "GUEST", "landIndex": 0, "creatureId": "G_1"},
 		],
 		"snapshot": post_death_snap,
