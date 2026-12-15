@@ -263,8 +263,11 @@ public class PvpMatchCoordinator {
             broadcastRoomState(match, roomView);
 
             if (match.engine != null) {
+                long snapSeq = match.nextSeq();
                 sendJson(binding, Map.of(
                         "type", "STATE_SNAPSHOT",
+                        "seq", snapSeq,
+                        "stateHash", match.engine.computeStateHash(),
                         "snapshot", match.engine.buildSnapshotFor(team),
                         "turnDeadlineEpochMs", match.turnDeadlineEpochMs
                 ));
@@ -375,8 +378,12 @@ public class PvpMatchCoordinator {
         List<Map<String, Object>> startEvents = match.engine.startMatch(PvpCombatEngine.TEAM_HOST);
         scheduleTurnTimer(match);
 
+        long seq = match.nextSeq();
+        String stateHash = match.engine.computeStateHash();
         sendJson(match.hostBinding, Map.of(
                 "type", "MATCH_STARTED",
+                "seq", seq,
+                "stateHash", stateHash,
                 "room", roomView,
                 "events", startEvents,
                 "snapshot", match.engine.buildSnapshotFor(PvpCombatEngine.TEAM_HOST),
@@ -384,6 +391,8 @@ public class PvpMatchCoordinator {
         ));
         sendJson(match.guestBinding, Map.of(
                 "type", "MATCH_STARTED",
+                "seq", seq,
+                "stateHash", stateHash,
                 "room", roomView,
                 "events", startEvents,
                 "snapshot", match.engine.buildSnapshotFor(PvpCombatEngine.TEAM_GUEST),
@@ -393,20 +402,28 @@ public class PvpMatchCoordinator {
 
     private void handleCombatCommand(SessionBinding binding, String type, Map<String, Object> msg) {
         ActiveMatch match = activeMatches.get(binding.roomCode);
+        String cmdId = str(msg.get("cmdId"));
         if (match == null) {
-            sendError(binding, "MATCH_NOT_FOUND", "Trận đấu chưa bắt đầu");
+            sendError(binding, "MATCH_NOT_FOUND", "Trận đấu chưa bắt đầu", cmdId);
             return;
         }
 
         match.enqueue(virtualExecutor, () -> {
             match.touch();
             if (match.engine == null) {
-                sendError(binding, "MATCH_NOT_STARTED", "Trận đấu chưa bắt đầu");
+                sendError(binding, "MATCH_NOT_STARTED", "Trận đấu chưa bắt đầu", cmdId);
                 return;
             }
             String team = match.teamOf(binding.playerId);
             if (team == null) {
-                sendError(binding, "FORBIDDEN", "Bạn không thuộc trận đấu này");
+                sendError(binding, "FORBIDDEN", "Bạn không thuộc trận đấu này", cmdId);
+                return;
+            }
+            if (!cmdId.isEmpty() && match.seenCmdIds.containsKey(team + ":" + cmdId)) {
+                Map<String, Object> cachedAck = match.seenCmdIds.get(team + ":" + cmdId);
+                if (cachedAck != null) {
+                    sendJson(binding, cachedAck);
+                }
                 return;
             }
 
@@ -414,15 +431,16 @@ public class PvpMatchCoordinator {
                 List<Map<String, Object>> events = new ArrayList<>();
                 match.engine.forfeit(team, events);
                 cancelTurnTimer(match);
-                broadcastActionResult(match, type, events);
+                broadcastActionResult(match, type, cmdId, events);
                 finalizeMatchAsync(match, "FORFEIT");
                 return;
             }
 
+            String cardInstanceId = str(msg.get("cardInstanceId"));
             PvpCombatEngine.ActionOutcome outcome = switch (type) {
-                case "SUMMON_CREATURE" -> match.engine.summonCreature(team, asInt(msg.get("handIndex")), asInt(msg.get("landIndex")));
+                case "SUMMON_CREATURE" -> match.engine.summonCreature(team, asInt(msg.get("handIndex")), cardInstanceId, asInt(msg.get("landIndex")));
                 case "RECALL_CREATURE" -> match.engine.recallCreature(team, asInt(msg.get("landIndex")));
-                case "CAST_SPELL" -> match.engine.castSpell(team, asInt(msg.get("handIndex")), str(msg.get("targetId")));
+                case "CAST_SPELL" -> match.engine.castSpell(team, asInt(msg.get("handIndex")), cardInstanceId, str(msg.get("targetId")));
                 case "ACTIVATE_SKILL" -> match.engine.activateSkill(team, str(msg.get("creatureId")));
                 case "ATTACK" -> match.engine.attackWithCreature(team, str(msg.get("creatureId")));
                 case "ATTACK_ALL" -> match.engine.attackAll(team);
@@ -431,14 +449,17 @@ public class PvpMatchCoordinator {
             };
 
             if (!outcome.ok()) {
-                sendError(binding, "ACTION_REJECTED", outcome.reason());
+                sendError(binding, "ACTION_REJECTED", outcome.reason(), cmdId);
                 return;
             }
 
             if ("END_TURN".equals(type) && !match.engine.isGameOver()) {
                 scheduleTurnTimer(match);
             }
-            broadcastActionResult(match, type, outcome.events());
+            Map<String, Object> hostPayload = broadcastActionResult(match, type, cmdId, outcome.events());
+            if (!cmdId.isEmpty()) {
+                match.rememberCmd(team + ":" + cmdId, PvpCombatEngine.TEAM_HOST.equals(team) ? hostPayload : buildActionPayload(match, type, cmdId, outcome.events(), PvpCombatEngine.TEAM_GUEST, match.seq));
+            }
 
             if (match.engine.isGameOver()) {
                 cancelTurnTimer(match);
@@ -557,12 +578,14 @@ public class PvpMatchCoordinator {
 
             sendJson(match.hostBinding, Map.of(
                     "type", "MATCH_ENDED",
+                    "seq", match.nextSeq(),
                     "winnerTeam", winnerTeam,
                     "reason", reason,
                     "reward", rewardsByPlayer.get("HOST")
             ));
             sendJson(match.guestBinding, Map.of(
                     "type", "MATCH_ENDED",
+                    "seq", match.nextSeq(),
                     "winnerTeam", winnerTeam,
                     "reason", reason,
                     "reward", rewardsByPlayer.get("GUEST")
@@ -664,20 +687,38 @@ public class PvpMatchCoordinator {
     }
 
     private void broadcastActionResult(ActiveMatch match, String action, List<Map<String, Object>> events) {
-        sendJson(match.hostBinding, Map.of(
-                "type", "ACTION_RESULT",
-                "action", action,
-                "events", events,
-                "snapshot", match.engine.buildSnapshotFor(PvpCombatEngine.TEAM_HOST),
-                "turnDeadlineEpochMs", match.turnDeadlineEpochMs
-        ));
-        sendJson(match.guestBinding, Map.of(
-                "type", "ACTION_RESULT",
-                "action", action,
-                "events", events,
-                "snapshot", match.engine.buildSnapshotFor(PvpCombatEngine.TEAM_GUEST),
-                "turnDeadlineEpochMs", match.turnDeadlineEpochMs
-        ));
+        broadcastActionResult(match, action, "", events);
+    }
+
+    private Map<String, Object> broadcastActionResult(ActiveMatch match, String action, String cmdId, List<Map<String, Object>> events) {
+        long seq = match.nextSeq();
+        Map<String, Object> hostPayload = buildActionPayload(match, action, cmdId, events, PvpCombatEngine.TEAM_HOST, seq);
+        Map<String, Object> guestPayload = buildActionPayload(match, action, cmdId, events, PvpCombatEngine.TEAM_GUEST, seq);
+        sendJson(match.hostBinding, hostPayload);
+        sendJson(match.guestBinding, guestPayload);
+        return hostPayload;
+    }
+
+    private Map<String, Object> buildActionPayload(
+            ActiveMatch match,
+            String action,
+            String cmdId,
+            List<Map<String, Object>> events,
+            String viewerTeam,
+            long seq
+    ) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("type", "ACTION_RESULT");
+        payload.put("seq", seq);
+        if (cmdId != null && !cmdId.isEmpty()) {
+            payload.put("cmdId", cmdId);
+        }
+        payload.put("action", action);
+        payload.put("stateHash", match.engine.computeStateHash());
+        payload.put("events", events);
+        payload.put("snapshot", match.engine.buildSnapshotFor(viewerTeam));
+        payload.put("turnDeadlineEpochMs", match.turnDeadlineEpochMs);
+        return payload;
     }
 
     public void sendError(WebSocketSession session, String code, String message) {
@@ -703,7 +744,18 @@ public class PvpMatchCoordinator {
     }
 
     private void sendError(SessionBinding binding, String code, String message) {
-        sendJson(binding, Map.of("type", "ERROR", "code", code, "message", message));
+        sendError(binding, code, message, "");
+    }
+
+    private void sendError(SessionBinding binding, String code, String message, String cmdId) {
+        Map<String, Object> err = new LinkedHashMap<>();
+        err.put("type", "ERROR");
+        err.put("code", code);
+        err.put("message", message);
+        if (cmdId != null && !cmdId.isEmpty()) {
+            err.put("cmdId", cmdId);
+        }
+        sendJson(binding, err);
     }
 
     private void sendJson(SessionBinding binding, Object payload) {
@@ -805,6 +857,13 @@ public class PvpMatchCoordinator {
         ScheduledFuture<?> hostDisconnectTask;
         ScheduledFuture<?> guestDisconnectTask;
         boolean finalized = false;
+        long seq = 0;
+        final Map<String, Map<String, Object>> seenCmdIds = new LinkedHashMap<>(32, 0.75f, false) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<String, Map<String, Object>> eldest) {
+                return size() > 32;
+            }
+        };
 
         private final ConcurrentLinkedQueue<Runnable> mailbox = new ConcurrentLinkedQueue<>();
         private final AtomicBoolean draining = new AtomicBoolean(false);
@@ -814,6 +873,14 @@ public class PvpMatchCoordinator {
             this.roomCode = roomCode;
             this.hostPlayerId = hostPlayerId;
             this.guestPlayerId = guestPlayerId;
+        }
+
+        long nextSeq() {
+            return ++seq;
+        }
+
+        void rememberCmd(String key, Map<String, Object> ack) {
+            seenCmdIds.put(key, ack);
         }
 
         void touch() {

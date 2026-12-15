@@ -33,6 +33,8 @@ var _reconnect_attempt: int = 0
 var _reconnect_wait: float = 0.0
 var _dispatch_paused: bool = false
 var _buffered_messages: Array[Dictionary] = []
+var _cmd_seq: int = 0
+var last_server_seq: int = 0
 var my_team: String = ""
 
 
@@ -148,6 +150,12 @@ func _handle_packet(raw: String) -> void:
 
 
 func _dispatch_packet(data: Dictionary) -> void:
+	if data.has("seq"):
+		var s := int(data.get("seq", 0))
+		if s > 0 and s <= last_server_seq and str(data.get("type", "")) == "ACTION_RESULT":
+			return
+		if s > last_server_seq:
+			last_server_seq = s
 	var msg_type := str(data.get("type", ""))
 	match msg_type:
 		"AUTH_OK":
@@ -187,32 +195,43 @@ func send_set_ready(ready: bool) -> void:
 	_send_dict({"type": "SET_READY", "ready": ready})
 
 
-func send_summon(hand_index: int, land_index: int) -> void:
-	_send_dict({"type": "SUMMON_CREATURE", "handIndex": hand_index, "landIndex": land_index})
+func _next_cmd_id() -> String:
+	_cmd_seq += 1
+	return "cmd_%d_%d" % [Time.get_ticks_msec(), _cmd_seq]
+
+
+func send_summon(hand_index: int, land_index: int, card_instance_id: String = "") -> void:
+	var payload := {"type": "SUMMON_CREATURE", "cmdId": _next_cmd_id(), "handIndex": hand_index, "landIndex": land_index}
+	if not card_instance_id.is_empty():
+		payload["cardInstanceId"] = card_instance_id
+	_send_dict(payload)
 
 
 func send_recall(land_index: int) -> void:
-	_send_dict({"type": "RECALL_CREATURE", "landIndex": land_index})
+	_send_dict({"type": "RECALL_CREATURE", "cmdId": _next_cmd_id(), "landIndex": land_index})
 
 
-func send_cast_spell(hand_index: int, target_id: String = "") -> void:
-	_send_dict({"type": "CAST_SPELL", "handIndex": hand_index, "targetId": target_id})
+func send_cast_spell(hand_index: int, target_id: String = "", card_instance_id: String = "") -> void:
+	var payload := {"type": "CAST_SPELL", "cmdId": _next_cmd_id(), "handIndex": hand_index, "targetId": target_id}
+	if not card_instance_id.is_empty():
+		payload["cardInstanceId"] = card_instance_id
+	_send_dict(payload)
 
 
 func send_activate_skill(creature_id: String) -> void:
-	_send_dict({"type": "ACTIVATE_SKILL", "creatureId": creature_id})
+	_send_dict({"type": "ACTIVATE_SKILL", "cmdId": _next_cmd_id(), "creatureId": creature_id})
 
 
 func send_attack(creature_id: String) -> void:
-	_send_dict({"type": "ATTACK", "creatureId": creature_id})
+	_send_dict({"type": "ATTACK", "cmdId": _next_cmd_id(), "creatureId": creature_id})
 
 
 func send_attack_all() -> void:
-	_send_dict({"type": "ATTACK_ALL"})
+	_send_dict({"type": "ATTACK_ALL", "cmdId": _next_cmd_id()})
 
 
 func send_end_turn() -> void:
-	_send_dict({"type": "END_TURN"})
+	_send_dict({"type": "END_TURN", "cmdId": _next_cmd_id()})
 
 
 func send_surrender() -> void:

@@ -29,6 +29,7 @@ var _pvp_turn_deadline_epoch_ms: int = 0
 var _pvp_last_timer_sec: int = -1
 var _pending_pvp_snapshot: Dictionary = {}
 var _pending_pvp_match_end: Dictionary = {}
+var _pvp_hand_instance_ids: Array[String] = []
 
 # Smooth Drag Physics state
 var _drag_active: bool = false
@@ -709,7 +710,8 @@ func _on_card_clicked(hand_index: int) -> void:
 	var card: CardDef = hand[hand_index]
 	if card.is_spell_card() and not card.requires_target():
 		if _is_pvp():
-			_send_pvp_command(func(): _pvp_client.send_cast_spell(hand_index, ""))
+			var card_iid := _pvp_hand_instance_id(hand_index)
+			_send_pvp_command(func(): _pvp_client.send_cast_spell(hand_index, "", card_iid))
 			return
 		if _engine.cast_spell(GameState.TEAM_PLAYER, hand_index, ""):
 			_selected_hand_index = -1
@@ -846,7 +848,8 @@ func _finish_floating_card_drag(hand_idx: int, mouse_pos: Vector2) -> void:
 		if not card_def.requires_target() and mouse_pos.y < 596.0:
 			await _animate_card_drop_to(Vector2(640, 280))
 			if _is_pvp():
-				_send_pvp_command(func(): _pvp_client.send_cast_spell(hand_idx, ""))
+				var card_iid := _pvp_hand_instance_id(hand_idx)
+				_send_pvp_command(func(): _pvp_client.send_cast_spell(hand_idx, "", card_iid))
 				return
 			if _engine.cast_spell(GameState.TEAM_PLAYER, hand_idx, ""):
 				_selected_hand_index = -1
@@ -859,7 +862,8 @@ func _finish_floating_card_drag(hand_idx: int, mouse_pos: Vector2) -> void:
 				if bool(_engine.can_cast_spell(GameState.TEAM_PLAYER, hand_idx, cid)["ok"]):
 					await _animate_card_drop_to(node.get_fx_center())
 					if _is_pvp():
-						_send_pvp_command(func(): _pvp_client.send_cast_spell(hand_idx, cid))
+						var card_iid := _pvp_hand_instance_id(hand_idx)
+						_send_pvp_command(func(): _pvp_client.send_cast_spell(hand_idx, cid, card_iid))
 						return
 					if _engine.cast_spell(GameState.TEAM_PLAYER, hand_idx, cid):
 						_selected_hand_index = -1
@@ -920,7 +924,8 @@ func _on_creature_card_dropped_on_land(hand_index: int, land_index: int) -> void
 	if not _can_player_act():
 		return
 	if _is_pvp():
-		_send_pvp_command(func(): _pvp_client.send_summon(hand_index, land_index))
+		var card_iid := _pvp_hand_instance_id(hand_index)
+		_send_pvp_command(func(): _pvp_client.send_summon(hand_index, land_index, card_iid))
 		return
 	if _engine.summon_creature(GameState.TEAM_PLAYER, hand_index, land_index, _catalog):
 		_selected_hand_index = -1
@@ -961,7 +966,8 @@ func _on_creature_clicked(creature_id: String) -> void:
 	if card.is_spell_card():
 		if _is_pvp():
 			var idx := _selected_hand_index
-			_send_pvp_command(func(): _pvp_client.send_cast_spell(idx, creature_id))
+			var card_iid := _pvp_hand_instance_id(idx)
+			_send_pvp_command(func(): _pvp_client.send_cast_spell(idx, creature_id, card_iid))
 			return
 		if _engine.cast_spell(GameState.TEAM_PLAYER, _selected_hand_index, creature_id):
 			_selected_hand_index = -1
@@ -981,7 +987,8 @@ func _on_card_dropped_on_creature(hand_index: int, creature_id: String) -> void:
 			_on_creature_card_dropped_on_land(hand_index, c.land_index)
 	elif card.is_spell_card():
 		if _is_pvp():
-			_send_pvp_command(func(): _pvp_client.send_cast_spell(hand_index, creature_id))
+			var card_iid := _pvp_hand_instance_id(hand_index)
+			_send_pvp_command(func(): _pvp_client.send_cast_spell(hand_index, creature_id, card_iid))
 			return
 		if _engine.cast_spell(GameState.TEAM_PLAYER, hand_index, creature_id):
 			_selected_hand_index = -1
@@ -997,7 +1004,8 @@ func _on_card_dropped_on_arena(hand_index: int) -> void:
 	var card: CardDef = _engine.state.player_deck.hand[hand_index]
 	if card.is_spell_card() and not card.requires_target():
 		if _is_pvp():
-			_send_pvp_command(func(): _pvp_client.send_cast_spell(hand_index, ""))
+			var card_iid := _pvp_hand_instance_id(hand_index)
+			_send_pvp_command(func(): _pvp_client.send_cast_spell(hand_index, "", card_iid))
 			return
 		if _engine.cast_spell(GameState.TEAM_PLAYER, hand_index, ""):
 			_selected_hand_index = -1
@@ -1387,6 +1395,12 @@ func _cleanup_pvp_client() -> void:
 		_session.battle_mode = "PVE"
 
 
+func _pvp_hand_instance_id(hand_index: int) -> String:
+	if hand_index >= 0 and hand_index < _pvp_hand_instance_ids.size():
+		return _pvp_hand_instance_ids[hand_index]
+	return ""
+
+
 func _pvp_team_to_local(server_team: String) -> String:
 	return GameState.TEAM_PLAYER if server_team == _session.pvp_my_team else GameState.TEAM_ENEMY
 
@@ -1526,10 +1540,21 @@ func _apply_pvp_snapshot(snap: Dictionary) -> void:
 		_engine.turn_manager.current_step = TurnManager.Step.SUMMON
 
 	st.player_deck.hand.clear()
-	for code in snap.get("myHand", []):
-		var card := _catalog.get_card(str(code))
-		if card != null:
-			st.player_deck.hand.append(card)
+	_pvp_hand_instance_ids.clear()
+	var hand_entries: Array = snap.get("myHandEntries", [])
+	if not hand_entries.is_empty():
+		for entry in hand_entries:
+			if entry is Dictionary:
+				var card := _catalog.get_card(str(entry.get("cardCode", "")))
+				if card != null:
+					st.player_deck.hand.append(card)
+					_pvp_hand_instance_ids.append(str(entry.get("instanceId", "")))
+	else:
+		for code in snap.get("myHand", []):
+			var card := _catalog.get_card(str(code))
+			if card != null:
+				st.player_deck.hand.append(card)
+				_pvp_hand_instance_ids.append("")
 
 	var my_lands: Array = snap.get("myLands", [])
 	var opp_lands: Array = snap.get("enemyLands", [])

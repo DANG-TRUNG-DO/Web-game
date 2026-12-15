@@ -3,7 +3,10 @@ package com.arcadia.cardwar.pvp.combat;
 import com.arcadia.cardwar.catalog.CardDefinition;
 import com.arcadia.cardwar.catalog.CreatureDefinition;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -66,14 +69,19 @@ public class PvpCombatEngine {
     }
 
     public ActionOutcome summonCreature(String team, int handIndex, int landIndex) {
+        return summonCreature(team, handIndex, null, landIndex);
+    }
+
+    public ActionOutcome summonCreature(String team, int handIndex, String cardInstanceId, int landIndex) {
         if (isGameOver()) return fail("Trận đấu đã kết thúc");
         if (!activeTeam.equals(team)) return fail("Chưa tới lượt của bạn");
         if (currentStep.ordinal() > Step.SUMMON.ordinal()) return fail("Đã qua bước Đặt Quái Vật trong lượt này");
         if (landIndex < 0 || landIndex >= LAND_COUNT) return fail("Ô Land không hợp lệ");
 
         PvpDeckManager deck = getDeck(team);
-        if (handIndex < 0 || handIndex >= deck.getHand().size()) return fail("Lá bài không hợp lệ");
-        CardDefinition card = deck.getHand().get(handIndex);
+        int resolvedIndex = resolveHandIndex(deck, handIndex, cardInstanceId);
+        if (resolvedIndex < 0 || resolvedIndex >= deck.getHand().size()) return fail("Lá bài không hợp lệ");
+        CardDefinition card = deck.getHand().get(resolvedIndex);
         if (!"CREATURE".equalsIgnoreCase(card.getCardType())) return fail("Đây không phải lá bài quái vật");
 
         String creatureCode = str(card.getEffectJson() != null ? card.getEffectJson().get("creatureCode") : null);
@@ -86,7 +94,7 @@ public class PvpCombatEngine {
         }
 
         List<Map<String, Object>> events = new ArrayList<>();
-        deck.getHand().remove(handIndex);
+        deck.removeFromHand(resolvedIndex);
         if (existing != null && existing.isAlive() && existing.isSummonedThisTurn()) {
             recallInternal(team, landIndex, events);
         }
@@ -132,7 +140,7 @@ public class PvpCombatEngine {
         setCreatureAt(team, landIndex, null);
         CardDefinition src = cardCatalog.get(inst.getSourceCardCode());
         if (src != null) {
-            getDeck(team).getHand().add(src);
+            getDeck(team).addToHand(src);
         }
         events.add(Map.of(
                 "event", "CREATURE_RECALLED",
@@ -143,13 +151,18 @@ public class PvpCombatEngine {
     }
 
     public ActionOutcome castSpell(String team, int handIndex, String targetId) {
+        return castSpell(team, handIndex, null, targetId);
+    }
+
+    public ActionOutcome castSpell(String team, int handIndex, String cardInstanceId, String targetId) {
         if (isGameOver()) return fail("Trận đấu đã kết thúc");
         if (!activeTeam.equals(team)) return fail("Chưa tới lượt của bạn");
         if (currentStep.ordinal() > Step.SPELL.ordinal()) return fail("Đã qua bước Dùng Phép trong lượt này");
 
         PvpDeckManager deck = getDeck(team);
-        if (handIndex < 0 || handIndex >= deck.getHand().size()) return fail("Lá bài không hợp lệ");
-        CardDefinition card = deck.getHand().get(handIndex);
+        int resolvedIndex = resolveHandIndex(deck, handIndex, cardInstanceId);
+        if (resolvedIndex < 0 || resolvedIndex >= deck.getHand().size()) return fail("Lá bài không hợp lệ");
+        CardDefinition card = deck.getHand().get(resolvedIndex);
         if (!"SPELL".equalsIgnoreCase(card.getCardType())) return fail("Đây không phải lá bài phép");
 
         Map<String, Object> eff = card.getEffectJson() != null ? card.getEffectJson() : Map.of();
@@ -174,7 +187,7 @@ public class PvpCombatEngine {
 
         lockSummonedCreatures(team);
         currentStep = Step.SPELL;
-        deck.discardFromHand(handIndex);
+        deck.discardFromHand(resolvedIndex);
         cardsPlayedCount++;
 
         List<PvpCreatureInstance> targets = resolveSpellTargets(team, targetMode, targetId);
@@ -403,6 +416,8 @@ public class PvpCombatEngine {
                         "creatureId", c.getId(),
                         "hpDamage", tick.hpDamage(),
                         "shieldAbsorbed", tick.shieldAbsorbed(),
+                        "hpAfter", c.getHp(),
+                        "shieldAfter", c.getShield(),
                         "sourceType", tick.statusType()
                 ));
                 if (tick.died()) {
@@ -505,6 +520,8 @@ public class PvpCombatEngine {
                 "creatureId", target.getId(),
                 "hpDamage", res.hpDamage(),
                 "shieldAbsorbed", res.shieldAbsorbed(),
+                "hpAfter", target.getHp(),
+                "shieldAfter", target.getShield(),
                 "sourceType", sourceType
         ));
         if (res.died()) {
@@ -587,6 +604,7 @@ public class PvpCombatEngine {
         snap.put("enemyHeroHp", getHeroHp(enemyTeam));
         snap.put("enemyHeroMaxHp", DEFAULT_HERO_HP);
         snap.put("myHand", myDeck.getHandCardCodes());
+        snap.put("myHandEntries", myDeck.getHandEntries());
         snap.put("myDrawCount", myDeck.getDrawPile().size());
         snap.put("myDiscardCount", myDeck.getDiscardPile().size());
         snap.put("enemyHandCount", oppDeck.getHand().size());
@@ -595,7 +613,47 @@ public class PvpCombatEngine {
         snap.put("myLands", myLandsSnap);
         snap.put("enemyLands", oppLandsSnap);
         snap.put("cardsPlayedCount", cardsPlayedCount);
+        snap.put("stateHash", computeStateHash());
         return snap;
+    }
+
+    public String computeStateHash() {
+        StringBuilder sb = new StringBuilder(256);
+        sb.append(turnNumber).append('|').append(activeTeam).append('|').append(currentStep.name())
+                .append('|').append(hostHeroHp).append('|').append(guestHeroHp)
+                .append('|').append(cardsPlayedCount);
+        for (PvpCreatureInstance c : hostLands) {
+            appendCreatureHash(sb, c);
+        }
+        for (PvpCreatureInstance c : guestLands) {
+            appendCreatureHash(sb, c);
+        }
+        sb.append('|').append(String.join(",", hostDeck.getHandInstanceIds()));
+        sb.append('|').append(String.join(",", guestDeck.getHandInstanceIds()));
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(sb.toString().getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest, 0, 8);
+        } catch (Exception ex) {
+            return Integer.toHexString(sb.toString().hashCode());
+        }
+    }
+
+    private static void appendCreatureHash(StringBuilder sb, PvpCreatureInstance c) {
+        if (c == null) {
+            sb.append("|_");
+        } else {
+            sb.append('|').append(c.getId()).append(':').append(c.getHp()).append(':').append(c.getShield()).append(':').append(c.getAtk());
+        }
+    }
+
+    private static int resolveHandIndex(PvpDeckManager deck, int fallbackIndex, String cardInstanceId) {
+        if (cardInstanceId != null && !cardInstanceId.isBlank()) {
+            int byId = deck.findHandIndexByInstanceId(cardInstanceId);
+            if (byId >= 0) return byId;
+            return -1;
+        }
+        return fallbackIndex;
     }
 
     public boolean isGameOver() { return currentStep == Step.GAME_OVER; }
