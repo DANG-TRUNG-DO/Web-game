@@ -1105,14 +1105,33 @@ func _run_ai_turn_async() -> void:
 
 
 func _rebuild_hand() -> void:
-	for child in _hand_container.get_children():
-		child.queue_free()
-	_hand_card_uis.clear()
 	if _engine == null or _engine.state == null:
+		for child in _hand_container.get_children():
+			child.queue_free()
+		_hand_card_uis.clear()
 		return
 
 	var hand := _engine.state.player_deck.hand
 	var active := _can_player_act()
+
+	var can_diff := _hand_card_uis.size() == hand.size()
+	if can_diff:
+		for i in range(hand.size()):
+			var ui := _hand_card_uis[i]
+			if not is_instance_valid(ui) or ui.card_def == null or ui.card_def.code != hand[i].code:
+				can_diff = false
+				break
+
+	if can_diff:
+		for i in range(hand.size()):
+			var card: CardDef = hand[i]
+			var playable := _is_hand_card_playable(card, active)
+			_hand_card_uis[i].update_state(i, playable, i == _selected_hand_index)
+		return
+
+	for child in _hand_container.get_children():
+		child.queue_free()
+	_hand_card_uis.clear()
 
 	const HAND_SCALE := 0.50
 	var slot_w := CardUI.CARD_W * HAND_SCALE + 4.0
@@ -1120,12 +1139,7 @@ func _rebuild_hand() -> void:
 
 	for i in range(hand.size()):
 		var card: CardDef = hand[i]
-		var playable := false
-		if active:
-			if card.is_creature_card():
-				playable = _engine.turn_manager.can_summon()
-			elif card.is_spell_card():
-				playable = _engine.turn_manager.can_cast_spell()
+		var playable := _is_hand_card_playable(card, active)
 
 		var slot := Control.new()
 		slot.custom_minimum_size = Vector2(slot_w, slot_h)
@@ -1141,6 +1155,16 @@ func _rebuild_hand() -> void:
 		card_ui.card_press_started.connect(_on_card_press_started)
 		slot.add_child(card_ui)
 		_hand_card_uis.append(card_ui)
+
+
+func _is_hand_card_playable(card: CardDef, active: bool) -> bool:
+	if not active or card == null:
+		return false
+	if card.is_creature_card():
+		return _engine.turn_manager.can_summon()
+	if card.is_spell_card():
+		return _engine.turn_manager.can_cast_spell()
+	return false
 
 
 func _refresh_hud() -> void:

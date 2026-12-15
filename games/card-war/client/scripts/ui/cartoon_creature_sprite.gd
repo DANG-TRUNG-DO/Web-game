@@ -33,12 +33,12 @@ func _process(delta: float) -> void:
 	_time += delta
 	if _flash_alpha > 0.0:
 		_flash_alpha = maxf(0.0, _flash_alpha - delta * 3.5)
+		queue_redraw()
 	if state == "Idle":
-		# Gentle cartoon breathing squash-and-stretch
+		# Gentle cartoon breathing squash-and-stretch (node transform only; no _draw() needed)
 		var bob := sin(_time * 3.4 + (0.0 if facing_dir > 0.0 else 1.7))
 		scale = Vector2(1.0 + bob * 0.025, 1.0 - bob * 0.03)
 		position.y = bob * 2.5
-	queue_redraw()
 
 
 func trigger_hit_flash() -> void:

@@ -43,6 +43,25 @@ var hover_zoom_mult: float = 1.08
 var _is_hovered: bool = false
 var _is_dragging: bool = false
 var _hover_tween: Tween = null
+var _bg_canvas: _CardBaseCanvas = null
+
+static var _asset_tex_cache: Dictionary = {}
+static var _custom_tex_cache: Dictionary = {}
+
+
+func update_state(p_index: int, p_playable: bool, p_selected: bool) -> void:
+	hand_index = p_index
+	var changed_visual := (is_playable != p_playable) or (is_selected != p_selected)
+	is_playable = p_playable
+	is_selected = p_selected
+	if changed_visual:
+		if _bg_canvas != null and is_instance_valid(_bg_canvas):
+			_bg_canvas.is_selected = is_selected
+			_bg_canvas.is_playable = is_playable
+			_bg_canvas.queue_redraw()
+		if not _is_dragging:
+			modulate = Color.WHITE if is_playable else Color(0.68, 0.70, 0.76, 0.90)
+			_apply_hover_transform()
 
 
 func setup(p_index: int, p_card: CardDef, p_playable: bool, p_selected: bool, p_catalog: CatalogData = null) -> void:
@@ -94,6 +113,7 @@ func _rebuild_visuals() -> void:
 	bg_canvas.palette = palette
 	bg_canvas.is_selected = is_selected
 	bg_canvas.is_playable = is_playable
+	_bg_canvas = bg_canvas
 	add_child(bg_canvas)
 
 	# 2. Khung Ảnh Minh Họa (chiều cao 98px = đúng 1/2 chiều cao card 196px)
@@ -575,17 +595,19 @@ func _gui_input(event: InputEvent) -> void:
 static func _load_asset_texture(path: String) -> Texture2D:
 	if path.is_empty():
 		return null
+	if _asset_tex_cache.has(path):
+		return _asset_tex_cache[path]
+	var tex: Texture2D = null
 	if ResourceLoader.exists(path):
-		var res_tex := load(path) as Texture2D
-		if res_tex != null:
-			return res_tex
-	var abs_path := ProjectSettings.globalize_path(path) if path.begins_with("user://") or path.begins_with("res://") else path
-	if not FileAccess.file_exists(abs_path):
-		return null
-	var img := Image.load_from_file(abs_path)
-	if img == null or img.is_empty():
-		return null
-	return ImageTexture.create_from_image(img)
+		tex = load(path) as Texture2D
+	if tex == null:
+		var abs_path := ProjectSettings.globalize_path(path) if path.begins_with("user://") or path.begins_with("res://") else path
+		if FileAccess.file_exists(abs_path):
+			var img := Image.load_from_file(abs_path)
+			if img != null and not img.is_empty():
+				tex = ImageTexture.create_from_image(img)
+	_asset_tex_cache[path] = tex
+	return tex
 
 
 static func _load_custom_texture(path: String) -> Texture2D:
@@ -596,27 +618,30 @@ static func _load_custom_texture(path: String) -> Texture2D:
 static func _load_custom_texture_with_meta(path: String) -> Dictionary:
 	if path.is_empty():
 		return {}
+	if _custom_tex_cache.has(path):
+		return _custom_tex_cache[path]
 	var resolved_path := path
 	if resolved_path.begins_with("user://custom_art/") and not FileAccess.file_exists(ProjectSettings.globalize_path(resolved_path)):
 		var fallback_res := "res://assets/art/custom_art/" + resolved_path.trim_prefix("user://custom_art/")
 		if ResourceLoader.exists(fallback_res):
 			resolved_path = fallback_res
+	var out: Dictionary = {}
 	if resolved_path.begins_with("res://") and ResourceLoader.exists(resolved_path):
 		var res_tex := load(resolved_path) as Texture2D
 		if res_tex != null:
 			var r_img := res_tex.get_image()
-			var cutout := _detect_transparent_corners(r_img)
-			return {"texture": res_tex, "is_cutout": cutout}
-	var abs_path := ProjectSettings.globalize_path(resolved_path) if resolved_path.begins_with("user://") or resolved_path.begins_with("res://") else resolved_path
-	if not FileAccess.file_exists(abs_path):
-		return {}
-	var img := Image.load_from_file(abs_path)
-	if img == null or img.is_empty():
-		return {}
-	return {
-		"texture": ImageTexture.create_from_image(img),
-		"is_cutout": _detect_transparent_corners(img),
-	}
+			out = {"texture": res_tex, "is_cutout": _detect_transparent_corners(r_img)}
+	if out.is_empty():
+		var abs_path := ProjectSettings.globalize_path(resolved_path) if resolved_path.begins_with("user://") or resolved_path.begins_with("res://") else resolved_path
+		if FileAccess.file_exists(abs_path):
+			var img := Image.load_from_file(abs_path)
+			if img != null and not img.is_empty():
+				out = {
+					"texture": ImageTexture.create_from_image(img),
+					"is_cutout": _detect_transparent_corners(img),
+				}
+	_custom_tex_cache[path] = out
+	return out
 
 
 static func _detect_transparent_corners(img: Image) -> bool:

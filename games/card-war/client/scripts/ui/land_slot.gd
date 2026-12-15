@@ -24,6 +24,13 @@ var _attack_btn: Button
 var creature_node: CreatureNode
 var is_skill_ready: bool = false
 var _drag_hovering: bool = false
+var _last_skill_ready_visual: int = -1 # -1 unset, 0 false, 1 true
+
+static var _cached_transparent_style: StyleBoxFlat = null
+static var _cached_skill_norm: StyleBoxFlat = null
+static var _cached_skill_hover: StyleBoxFlat = null
+static var _cached_skill_press: StyleBoxFlat = null
+static var _cached_border_styles: Dictionary = {}
 
 
 func setup(p_team: String, p_land_index: int) -> void:
@@ -171,32 +178,16 @@ func _apply_skill_button_visual(ready: bool, inst: CreatureInstance) -> void:
 
 	if ready:
 		_skill_btn.text = "✦ Kĩ năng"
-		var st_norm := StyleBoxFlat.new()
-		st_norm.bg_color = Color(0.76, 0.46, 0.08, 0.98)
-		st_norm.border_width_left = 2
-		st_norm.border_width_top = 2
-		st_norm.border_width_right = 2
-		st_norm.border_width_bottom = 2
-		st_norm.border_color = Color(1.0, 0.92, 0.36)
-		st_norm.corner_radius_top_left = 6
-		st_norm.corner_radius_top_right = 6
-		st_norm.corner_radius_bottom_left = 6
-		st_norm.corner_radius_bottom_right = 6
-
-		var st_hover := st_norm.duplicate() as StyleBoxFlat
-		st_hover.bg_color = Color(0.90, 0.58, 0.12, 1.0)
-		st_hover.border_color = Color(1.0, 0.98, 0.68)
-
-		var st_press := st_norm.duplicate() as StyleBoxFlat
-		st_press.bg_color = Color(0.62, 0.36, 0.06, 1.0)
-
-		_skill_btn.add_theme_stylebox_override("normal", st_norm)
-		_skill_btn.add_theme_stylebox_override("hover", st_hover)
-		_skill_btn.add_theme_stylebox_override("pressed", st_press)
-		_skill_btn.add_theme_color_override("font_color", Color(1.0, 0.98, 0.85))
-		_skill_btn.add_theme_color_override("font_hover_color", Color.WHITE)
-		_skill_btn.add_theme_color_override("font_outline_color", Color(0.12, 0.08, 0.04))
-		_skill_btn.add_theme_constant_override("outline_size", 3)
+		if _last_skill_ready_visual != 1:
+			_last_skill_ready_visual = 1
+			_ensure_skill_styles()
+			_skill_btn.add_theme_stylebox_override("normal", _cached_skill_norm)
+			_skill_btn.add_theme_stylebox_override("hover", _cached_skill_hover)
+			_skill_btn.add_theme_stylebox_override("pressed", _cached_skill_press)
+			_skill_btn.add_theme_color_override("font_color", Color(1.0, 0.98, 0.85))
+			_skill_btn.add_theme_color_override("font_hover_color", Color.WHITE)
+			_skill_btn.add_theme_color_override("font_outline_color", Color(0.12, 0.08, 0.04))
+			_skill_btn.add_theme_constant_override("outline_size", 3)
 	else:
 		if inst != null and inst.skill_cooldown_left > 0:
 			_skill_btn.text = "Hồi (%dL)" % inst.skill_cooldown_left
@@ -204,13 +195,42 @@ func _apply_skill_button_visual(ready: bool, inst: CreatureInstance) -> void:
 			_skill_btn.text = "Đã dùng"
 		else:
 			_skill_btn.text = "Kĩ năng"
-		_skill_btn.remove_theme_stylebox_override("normal")
-		_skill_btn.remove_theme_stylebox_override("hover")
-		_skill_btn.remove_theme_stylebox_override("pressed")
-		_skill_btn.remove_theme_color_override("font_color")
-		_skill_btn.remove_theme_color_override("font_hover_color")
-		_skill_btn.remove_theme_color_override("font_outline_color")
-		_skill_btn.remove_theme_constant_override("outline_size")
+		if _last_skill_ready_visual != 0:
+			_last_skill_ready_visual = 0
+			_skill_btn.remove_theme_stylebox_override("normal")
+			_skill_btn.remove_theme_stylebox_override("hover")
+			_skill_btn.remove_theme_stylebox_override("pressed")
+			_skill_btn.remove_theme_color_override("font_color")
+			_skill_btn.remove_theme_color_override("font_hover_color")
+			_skill_btn.remove_theme_color_override("font_outline_color")
+			_skill_btn.remove_theme_constant_override("outline_size")
+
+
+static func _ensure_skill_styles() -> void:
+	if _cached_skill_norm != null:
+		return
+	var st_norm := StyleBoxFlat.new()
+	st_norm.bg_color = Color(0.76, 0.46, 0.08, 0.98)
+	st_norm.border_width_left = 2
+	st_norm.border_width_top = 2
+	st_norm.border_width_right = 2
+	st_norm.border_width_bottom = 2
+	st_norm.border_color = Color(1.0, 0.92, 0.36)
+	st_norm.corner_radius_top_left = 6
+	st_norm.corner_radius_top_right = 6
+	st_norm.corner_radius_bottom_left = 6
+	st_norm.corner_radius_bottom_right = 6
+
+	var st_hover := st_norm.duplicate() as StyleBoxFlat
+	st_hover.bg_color = Color(0.90, 0.58, 0.12, 1.0)
+	st_hover.border_color = Color(1.0, 0.98, 0.68)
+
+	var st_press := st_norm.duplicate() as StyleBoxFlat
+	st_press.bg_color = Color(0.62, 0.36, 0.06, 1.0)
+
+	_cached_skill_norm = st_norm
+	_cached_skill_hover = st_hover
+	_cached_skill_press = st_press
 
 
 func set_land_highlight(active: bool, color: Color = Color(0.32, 0.92, 0.50)) -> void:
@@ -221,28 +241,33 @@ func set_land_highlight(active: bool, color: Color = Color(0.32, 0.92, 0.50)) ->
 
 
 func _set_transparent_style() -> void:
-	var st := StyleBoxFlat.new()
-	st.bg_color = Color(0, 0, 0, 0)
-	st.border_width_left = 0
-	st.border_width_top = 0
-	st.border_width_right = 0
-	st.border_width_bottom = 0
-	_bg_panel.add_theme_stylebox_override("panel", st)
+	if _cached_transparent_style == null:
+		var st := StyleBoxFlat.new()
+		st.bg_color = Color(0, 0, 0, 0)
+		st.border_width_left = 0
+		st.border_width_top = 0
+		st.border_width_right = 0
+		st.border_width_bottom = 0
+		_cached_transparent_style = st
+	_bg_panel.add_theme_stylebox_override("panel", _cached_transparent_style)
 
 
 func _set_border_style(col: Color, width: int = 2, fill_col: Color = Color(0.10, 0.14, 0.22, 0.18)) -> void:
-	var st := StyleBoxFlat.new()
-	st.bg_color = fill_col
-	st.border_width_left = width
-	st.border_width_top = width
-	st.border_width_right = width
-	st.border_width_bottom = width
-	st.border_color = Color(col.r, col.g, col.b, 0.72)
-	st.corner_radius_top_left = 10
-	st.corner_radius_top_right = 10
-	st.corner_radius_bottom_left = 10
-	st.corner_radius_bottom_right = 10
-	_bg_panel.add_theme_stylebox_override("panel", st)
+	var key := "%s|%d|%s" % [col.to_html(), width, fill_col.to_html()]
+	if not _cached_border_styles.has(key):
+		var st := StyleBoxFlat.new()
+		st.bg_color = fill_col
+		st.border_width_left = width
+		st.border_width_top = width
+		st.border_width_right = width
+		st.border_width_bottom = width
+		st.border_color = Color(col.r, col.g, col.b, 0.72)
+		st.corner_radius_top_left = 10
+		st.corner_radius_top_right = 10
+		st.corner_radius_bottom_left = 10
+		st.corner_radius_bottom_right = 10
+		_cached_border_styles[key] = st
+	_bg_panel.add_theme_stylebox_override("panel", _cached_border_styles[key])
 
 
 func play_summon_drop_anim() -> void:
