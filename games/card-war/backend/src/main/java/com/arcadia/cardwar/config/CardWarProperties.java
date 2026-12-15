@@ -3,6 +3,7 @@ package com.arcadia.cardwar.config;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.util.List;
+import java.util.UUID;
 
 @ConfigurationProperties(prefix = "cardwar")
 public record CardWarProperties(
@@ -10,6 +11,8 @@ public record CardWarProperties(
         Jwt jwt,
         Pvp pvp
 ) {
+    private static final String GENERATED_NODE_ID = "cardwar-" + UUID.randomUUID().toString().substring(0, 8);
+
     public record Platform(
             String internalApiUrl,
             String serviceApiKey
@@ -52,7 +55,7 @@ public record CardWarProperties(
         }
 
         public String effectiveNodeId() {
-            return (nodeId != null && !nodeId.isBlank()) ? nodeId : "cardwar-node-1";
+            return (nodeId != null && !nodeId.isBlank()) ? nodeId : GENERATED_NODE_ID;
         }
     }
 }

@@ -32,7 +32,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
-import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator;
 
 import java.io.IOException;
 import java.time.Duration;
@@ -45,14 +44,11 @@ import java.util.Optional;
 import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -68,9 +64,7 @@ public class PvpMatchCoordinator {
     private static final long CATALOG_CACHE_TTL_MS = 60_000L;
     private static final long LOBBY_IDLE_EVICT_MINUTES = 20;
     private static final long FINISHED_MATCH_TTL_MINUTES = 5;
-    private static final int OUTBOUND_QUEUE_LIMIT = 64;
-    private static final int WS_SEND_TIME_LIMIT_MS = 5000;
-    private static final int WS_SEND_BUFFER_LIMIT_BYTES = 65536;
+    private static final long SEND_WATCHDOG_MAX_MS = 5000;
     private static final int OPTIMISTIC_LOCK_RETRIES = 3;
 
     private final GameJwtService jwtService;
@@ -85,8 +79,8 @@ public class PvpMatchCoordinator {
     private final ObjectMapper objectMapper;
     private final int rateLimitPerSec;
 
-    private final ConcurrentHashMap<String, SessionBinding> sessions = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, ActiveMatch> activeMatches = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, PvpSessionBinding> sessions = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, PvpActiveMatch> activeMatches = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, FinishedMatchRecord> finishedMatches = new ConcurrentHashMap<>();
     private final ExecutorService virtualExecutor = Executors.newVirtualThreadPerTaskExecutor();
     private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(4);
@@ -142,10 +136,21 @@ public class PvpMatchCoordinator {
         scheduler.scheduleAtFixedRate(this::cleanupAbandonedMatches, 60, 60, TimeUnit.SECONDS);
         scheduler.scheduleAtFixedRate(this::runOutboxWorkerSafely, 15, 15, TimeUnit.SECONDS);
         scheduler.scheduleAtFixedRate(this::renewActiveMatchLeases, 10, 10, TimeUnit.SECONDS);
+        scheduler.scheduleAtFixedRate(this::closeStalledSessions, 5, 5, TimeUnit.SECONDS);
+    }
+
+    private void closeStalledSessions() {
+        long nowMs = System.currentTimeMillis();
+        for (PvpSessionBinding binding : sessions.values()) {
+            if (binding.isSendStalled(nowMs, SEND_WATCHDOG_MAX_MS)) {
+                log.warn("Closing stalled WebSocket session {}", binding.session.getId());
+                binding.forceClose(CloseStatus.SESSION_NOT_RELIABLE);
+            }
+        }
     }
 
     private void renewActiveMatchLeases() {
-        for (ActiveMatch match : activeMatches.values()) {
+        for (PvpActiveMatch match : activeMatches.values()) {
             if (match.engine != null && !match.engine.isGameOver()) {
                 redisStore.renewOwnership(match.roomId);
             }
@@ -178,22 +183,18 @@ public class PvpMatchCoordinator {
     }
 
     public void onConnected(WebSocketSession rawSession) {
-        WebSocketSession safeSession = decorateSession(rawSession);
-        SessionBinding binding = new SessionBinding(safeSession);
+        PvpSessionBinding binding = new PvpSessionBinding(rawSession);
         binding.authTimeoutTask = scheduler.schedule(() -> {
             if (binding.playerId == null && binding.session.isOpen()) {
                 sendError(binding, "AUTH_TIMEOUT", "Hết thời gian xác thực WebSocket");
-                try {
-                    binding.session.close(CloseStatus.POLICY_VIOLATION);
-                } catch (IOException ignored) {
-                }
+                binding.forceClose(CloseStatus.POLICY_VIOLATION);
             }
         }, AUTH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
         sessions.put(rawSession.getId(), binding);
     }
 
     public void onDisconnected(WebSocketSession session) {
-        SessionBinding binding = sessions.remove(session.getId());
+        PvpSessionBinding binding = sessions.remove(session.getId());
         if (binding == null) {
             return;
         }
@@ -201,14 +202,14 @@ public class PvpMatchCoordinator {
         if (binding.playerId == null || binding.roomCode == null) {
             return;
         }
-        ActiveMatch match = activeMatches.get(binding.roomCode);
+        PvpActiveMatch match = activeMatches.get(binding.roomCode);
         if (match == null) {
             return;
         }
         match.enqueue(virtualExecutor, () -> {
             String team = match.teamOf(binding.playerId);
             if (team == null) return;
-            SessionBinding current = PvpCombatEngine.TEAM_HOST.equals(team) ? match.hostBinding : match.guestBinding;
+            PvpSessionBinding current = PvpCombatEngine.TEAM_HOST.equals(team) ? match.hostBinding : match.guestBinding;
             if (current != null && !current.session.getId().equals(session.getId())) {
                 return; // Already replaced by a newer socket
             }
@@ -241,7 +242,7 @@ public class PvpMatchCoordinator {
     }
 
     public void onMessage(WebSocketSession session, Map<String, Object> msg) {
-        SessionBinding binding = sessions.computeIfAbsent(session.getId(), k -> new SessionBinding(decorateSession(session)));
+        PvpSessionBinding binding = sessions.computeIfAbsent(session.getId(), k -> new PvpSessionBinding(session));
         if (!binding.allowMessage(rateLimitPerSec)) {
             if (rateLimitedCounter != null) rateLimitedCounter.increment();
             sendError(binding, "RATE_LIMITED", "Gửi lệnh quá nhanh, vui lòng chậm lại");
@@ -273,7 +274,7 @@ public class PvpMatchCoordinator {
         }
     }
 
-    private void handleAuth(SessionBinding binding, Map<String, Object> msg) {
+    private void handleAuth(PvpSessionBinding binding, Map<String, Object> msg) {
         String token = str(msg.get("token"));
         String rawRoomCode = str(msg.get("roomCode"));
         Optional<GamePrincipal> principalOpt = jwtService.verify(token);
@@ -329,8 +330,8 @@ public class PvpMatchCoordinator {
         binding.cancelAuthTimeout();
         PvpRoomService.RoomView roomView = roomService.toRoomView(room);
 
-        ActiveMatch match = activeMatches.computeIfAbsent(roomCode,
-                k -> new ActiveMatch(room.getId(), roomCode, room.getHostPlayerId(), room.getGuestPlayerId()));
+        PvpActiveMatch match = activeMatches.computeIfAbsent(roomCode,
+                k -> new PvpActiveMatch(room.getId(), roomCode, room.getHostPlayerId(), room.getGuestPlayerId()));
         redisStore.registerRoomNode(roomCode);
 
         final boolean needsRecovery = PvpRoom.STATUS_IN_GAME.equals(room.getStatus()) && match.engine == null && redisStore.isEnabled();
@@ -385,7 +386,7 @@ public class PvpMatchCoordinator {
         });
     }
 
-    private void handleSelectDeck(SessionBinding binding, Map<String, Object> msg) {
+    private void handleSelectDeck(PvpSessionBinding binding, Map<String, Object> msg) {
         String deckIdStr = str(msg.get("deckId"));
         UUID deckId;
         try {
@@ -395,7 +396,7 @@ public class PvpMatchCoordinator {
             return;
         }
 
-        ActiveMatch match = activeMatches.get(binding.roomCode);
+        PvpActiveMatch match = activeMatches.get(binding.roomCode);
         if (match == null) {
             sendError(binding, "ROOM_NOT_FOUND", "Phòng không tồn tại");
             return;
@@ -435,9 +436,9 @@ public class PvpMatchCoordinator {
         });
     }
 
-    private void handleSetReady(SessionBinding binding, Map<String, Object> msg) {
+    private void handleSetReady(PvpSessionBinding binding, Map<String, Object> msg) {
         boolean ready = Boolean.TRUE.equals(msg.get("ready"));
-        ActiveMatch match = activeMatches.get(binding.roomCode);
+        PvpActiveMatch match = activeMatches.get(binding.roomCode);
         if (match == null) {
             sendError(binding, "ROOM_NOT_FOUND", "Phòng không tồn tại");
             return;
@@ -503,7 +504,7 @@ public class PvpMatchCoordinator {
     }
 
     private void startMatchInRoom(
-            ActiveMatch match,
+            PvpActiveMatch match,
             PvpRoom room,
             PvpRoomService.RoomView roomView,
             CatalogSnapshot catalog,
@@ -548,8 +549,8 @@ public class PvpMatchCoordinator {
         ));
     }
 
-    private void handleRequestSnapshot(SessionBinding binding) {
-        ActiveMatch match = activeMatches.get(binding.roomCode);
+    private void handleRequestSnapshot(PvpSessionBinding binding) {
+        PvpActiveMatch match = activeMatches.get(binding.roomCode);
         if (match == null) {
             sendError(binding, "MATCH_NOT_FOUND", "Trận đấu chưa bắt đầu");
             return;
@@ -568,8 +569,8 @@ public class PvpMatchCoordinator {
         });
     }
 
-    private void handleCombatCommand(SessionBinding binding, String type, Map<String, Object> msg) {
-        ActiveMatch match = activeMatches.get(binding.roomCode);
+    private void handleCombatCommand(PvpSessionBinding binding, String type, Map<String, Object> msg) {
+        PvpActiveMatch match = activeMatches.get(binding.roomCode);
         String cmdId = str(msg.get("cmdId"));
         if (match == null) {
             sendError(binding, "MATCH_NOT_FOUND", "Trận đấu chưa bắt đầu", cmdId);
@@ -592,7 +593,7 @@ public class PvpMatchCoordinator {
         });
     }
 
-    private void executeCombatCommandInActor(ActiveMatch match, SessionBinding binding, String type, String cmdId, Map<String, Object> msg) {
+    private void executeCombatCommandInActor(PvpActiveMatch match, PvpSessionBinding binding, String type, String cmdId, Map<String, Object> msg) {
             if (match.engine == null) {
                 sendError(binding, "MATCH_NOT_STARTED", "Trận đấu chưa bắt đầu", cmdId);
                 return;
@@ -653,7 +654,7 @@ public class PvpMatchCoordinator {
     }
 
     private void handleTurnTimeout(String roomCode, int expectedTurn) {
-        ActiveMatch match = activeMatches.get(roomCode);
+        PvpActiveMatch match = activeMatches.get(roomCode);
         if (match == null) return;
         match.enqueue(virtualExecutor, () -> {
             if (match.engine == null || match.engine.isGameOver() || match.engine.getTurnNumber() != expectedTurn) {
@@ -676,11 +677,11 @@ public class PvpMatchCoordinator {
     }
 
     private void handleGraceExpired(String roomCode, String disconnectedTeam) {
-        ActiveMatch match = activeMatches.get(roomCode);
+        PvpActiveMatch match = activeMatches.get(roomCode);
         if (match == null) return;
         match.enqueue(virtualExecutor, () -> {
             if (match.engine == null || match.engine.isGameOver()) return;
-            SessionBinding current = PvpCombatEngine.TEAM_HOST.equals(disconnectedTeam) ? match.hostBinding : match.guestBinding;
+            PvpSessionBinding current = PvpCombatEngine.TEAM_HOST.equals(disconnectedTeam) ? match.hostBinding : match.guestBinding;
             if (current != null && current.session.isOpen()) return;
             List<Map<String, Object>> events = new ArrayList<>();
             match.engine.forfeit(disconnectedTeam, events);
@@ -691,7 +692,7 @@ public class PvpMatchCoordinator {
         });
     }
 
-    private void scheduleTurnTimer(ActiveMatch match) {
+    private void scheduleTurnTimer(PvpActiveMatch match) {
         cancelTurnTimer(match);
         int turn = match.engine.getTurnNumber();
         match.turnDeadlineEpochMs = Instant.now().plusSeconds(TURN_TIMEOUT_SECONDS).toEpochMilli();
@@ -702,7 +703,7 @@ public class PvpMatchCoordinator {
         );
     }
 
-    private void cancelTurnTimer(ActiveMatch match) {
+    private void cancelTurnTimer(PvpActiveMatch match) {
         if (match.turnTimeoutTask != null) {
             match.turnTimeoutTask.cancel(false);
             match.turnTimeoutTask = null;
@@ -717,7 +718,7 @@ public class PvpMatchCoordinator {
         }
     }
 
-    private void finalizeMatchInActor(ActiveMatch match, String reason) {
+    private void finalizeMatchInActor(PvpActiveMatch match, String reason) {
         if (match.finalized) return;
         match.finalized = true;
 
@@ -769,7 +770,7 @@ public class PvpMatchCoordinator {
         activeMatches.remove(match.roomCode, match);
     }
 
-    private void recordRedisCommand(ActiveMatch match, String team, String type, Map<String, Object> cmd) {
+    private void recordRedisCommand(PvpActiveMatch match, String team, String type, Map<String, Object> cmd) {
         if (match.redisUnrecoverable) return;
         if (!redisStore.appendCommand(match.roomId, team, type, cmd, match.hostSeq, match.guestSeq)) {
             match.redisUnrecoverable = true;
@@ -793,22 +794,16 @@ public class PvpMatchCoordinator {
         }
     }
 
-    private void closeReplacedSession(SessionBinding oldBinding, SessionBinding newBinding) {
+    private void closeReplacedSession(PvpSessionBinding oldBinding, PvpSessionBinding newBinding) {
         if (oldBinding == null || oldBinding.session.getId().equals(newBinding.session.getId())) {
             return;
         }
-        oldBinding.cancelAuthTimeout();
-        if (oldBinding.session.isOpen()) {
-            try {
-                oldBinding.session.close(CloseStatus.POLICY_VIOLATION);
-            } catch (IOException ignored) {
-            }
-        }
+        oldBinding.forceClose(CloseStatus.POLICY_VIOLATION);
     }
 
     @SuppressWarnings("unchecked")
     private void restoreMatchFromRedis(
-            ActiveMatch match,
+            PvpActiveMatch match,
             PvpRoom room,
             Map<String, Object> meta,
             List<Map<String, Object>> cmds,
@@ -904,8 +899,8 @@ public class PvpMatchCoordinator {
     private void cleanupAbandonedMatches() {
         Instant now = Instant.now();
         Instant cutoff = now.minus(Duration.ofMinutes(LOBBY_IDLE_EVICT_MINUTES));
-        for (Map.Entry<String, ActiveMatch> entry : activeMatches.entrySet()) {
-            ActiveMatch match = entry.getValue();
+        for (Map.Entry<String, PvpActiveMatch> entry : activeMatches.entrySet()) {
+            PvpActiveMatch match = entry.getValue();
             boolean hostOpen = match.hostBinding != null && match.hostBinding.session.isOpen();
             boolean guestOpen = match.guestBinding != null && match.guestBinding.session.isOpen();
             if (!hostOpen && !guestOpen && match.lastActivityAt.isBefore(cutoff)) {
@@ -929,14 +924,7 @@ public class PvpMatchCoordinator {
         return null;
     }
 
-    private static WebSocketSession decorateSession(WebSocketSession raw) {
-        if (raw instanceof ConcurrentWebSocketSessionDecorator) {
-            return raw;
-        }
-        return new ConcurrentWebSocketSessionDecorator(raw, WS_SEND_TIME_LIMIT_MS, WS_SEND_BUFFER_LIMIT_BYTES);
-    }
-
-    private void broadcastRoomState(ActiveMatch match, PvpRoomService.RoomView roomView) {
+    private void broadcastRoomState(PvpActiveMatch match, PvpRoomService.RoomView roomView) {
         Map<String, Object> msg = Map.of("type", "ROOM_STATE", "room", roomView);
         sendJson(match.hostBinding, msg);
         sendJson(match.guestBinding, msg);
@@ -944,7 +932,7 @@ public class PvpMatchCoordinator {
 
     private record BroadcastPair(Map<String, Object> hostPayload, Map<String, Object> guestPayload) {}
 
-    private Map<String, Object> buildSnapshotPayload(ActiveMatch match, String viewerTeam) {
+    private Map<String, Object> buildSnapshotPayload(PvpActiveMatch match, String viewerTeam) {
         long remMs = Math.max(0L, match.turnDeadlineEpochMs - System.currentTimeMillis());
         return Map.of(
                 "type", "STATE_SNAPSHOT",
@@ -956,11 +944,11 @@ public class PvpMatchCoordinator {
         );
     }
 
-    private void broadcastActionResult(ActiveMatch match, String action, List<Map<String, Object>> events) {
+    private void broadcastActionResult(PvpActiveMatch match, String action, List<Map<String, Object>> events) {
         broadcastActionResult(match, action, "", events);
     }
 
-    private BroadcastPair broadcastActionResult(ActiveMatch match, String action, String cmdId, List<Map<String, Object>> events) {
+    private BroadcastPair broadcastActionResult(PvpActiveMatch match, String action, String cmdId, List<Map<String, Object>> events) {
         Map<String, Object> hostPayload = buildActionPayload(match, action, cmdId, events, PvpCombatEngine.TEAM_HOST, match.nextSeqFor(PvpCombatEngine.TEAM_HOST));
         Map<String, Object> guestPayload = buildActionPayload(match, action, cmdId, events, PvpCombatEngine.TEAM_GUEST, match.nextSeqFor(PvpCombatEngine.TEAM_GUEST));
         sendJson(match.hostBinding, hostPayload);
@@ -969,7 +957,7 @@ public class PvpMatchCoordinator {
     }
 
     private Map<String, Object> buildActionPayload(
-            ActiveMatch match,
+            PvpActiveMatch match,
             String action,
             String cmdId,
             List<Map<String, Object>> events,
@@ -993,7 +981,7 @@ public class PvpMatchCoordinator {
     }
 
     public void sendError(WebSocketSession session, String code, String message) {
-        SessionBinding binding = sessions.get(session.getId());
+        PvpSessionBinding binding = sessions.get(session.getId());
         if (binding != null) {
             sendError(binding, code, message);
             return;
@@ -1014,11 +1002,11 @@ public class PvpMatchCoordinator {
         }
     }
 
-    private void sendError(SessionBinding binding, String code, String message) {
+    private void sendError(PvpSessionBinding binding, String code, String message) {
         sendError(binding, code, message, "");
     }
 
-    private void sendError(SessionBinding binding, String code, String message, String cmdId) {
+    private void sendError(PvpSessionBinding binding, String code, String message, String cmdId) {
         Map<String, Object> err = new LinkedHashMap<>();
         err.put("type", "ERROR");
         err.put("code", code);
@@ -1029,7 +1017,7 @@ public class PvpMatchCoordinator {
         sendJson(binding, err);
     }
 
-    private void sendJson(SessionBinding binding, Object payload) {
+    private void sendJson(PvpSessionBinding binding, Object payload) {
         if (binding == null || !binding.session.isOpen()) return;
         try {
             String json = objectMapper.writeValueAsString(payload);
@@ -1064,175 +1052,6 @@ public class PvpMatchCoordinator {
 
         Map<String, Object> payloadFor(String team) {
             return PvpCombatEngine.TEAM_HOST.equals(team) ? hostEndPayload : guestEndPayload;
-        }
-    }
-
-    private static final class SessionBinding {
-        final WebSocketSession session;
-        volatile UUID playerId;
-        volatile String roomCode;
-        volatile ScheduledFuture<?> authTimeoutTask;
-
-        private final ConcurrentLinkedQueue<String> outboundQueue = new ConcurrentLinkedQueue<>();
-        private final AtomicInteger outboundCount = new AtomicInteger(0);
-        private final AtomicBoolean flushing = new AtomicBoolean(false);
-
-        private long rateWindowStartSec = 0;
-        private int rateWindowCount = 0;
-
-        SessionBinding(WebSocketSession session) {
-            this.session = session;
-        }
-
-        void cancelAuthTimeout() {
-            ScheduledFuture<?> task = authTimeoutTask;
-            if (task != null) {
-                task.cancel(false);
-                authTimeoutTask = null;
-            }
-        }
-
-        synchronized boolean allowMessage(int maxPerSec) {
-            long nowSec = Instant.now().getEpochSecond();
-            if (nowSec != rateWindowStartSec) {
-                rateWindowStartSec = nowSec;
-                rateWindowCount = 0;
-            }
-            rateWindowCount++;
-            return rateWindowCount <= maxPerSec;
-        }
-
-        void enqueueOutbound(String json, ExecutorService executor) {
-            if (!session.isOpen()) return;
-            if (outboundCount.incrementAndGet() > OUTBOUND_QUEUE_LIMIT) {
-                outboundCount.decrementAndGet();
-                try {
-                    session.close(CloseStatus.POLICY_VIOLATION);
-                } catch (IOException ignored) {
-                }
-                return;
-            }
-            outboundQueue.offer(json);
-            if (flushing.compareAndSet(false, true)) {
-                executor.execute(this::drainOutbound);
-            }
-        }
-
-        private void drainOutbound() {
-            try {
-                while (true) {
-                    String next = outboundQueue.poll();
-                    if (next == null) {
-                        flushing.set(false);
-                        if (outboundQueue.isEmpty() || !flushing.compareAndSet(false, true)) {
-                            return;
-                        }
-                        continue;
-                    }
-                    outboundCount.decrementAndGet();
-                    if (session.isOpen()) {
-                        session.sendMessage(new TextMessage(next));
-                    }
-                }
-            } catch (IOException ex) {
-                flushing.set(false);
-            }
-        }
-    }
-
-    private static final class ActiveMatch {
-        final UUID roomId;
-        final String roomCode;
-        final UUID hostPlayerId;
-        volatile UUID guestPlayerId;
-        UUID hostDeckId;
-        UUID guestDeckId;
-        SessionBinding hostBinding;
-        SessionBinding guestBinding;
-        PvpCombatEngine engine;
-        Instant startedAt;
-        volatile Instant lastActivityAt = Instant.now();
-        long turnDeadlineEpochMs;
-        ScheduledFuture<?> turnTimeoutTask;
-        ScheduledFuture<?> hostDisconnectTask;
-        ScheduledFuture<?> guestDisconnectTask;
-        boolean finalized = false;
-        boolean redisUnrecoverable = false;
-        long hostSeq = 0;
-        long guestSeq = 0;
-        final Map<String, Map<String, Object>> seenCmdIds = new LinkedHashMap<>(32, 0.75f, false) {
-            @Override
-            protected boolean removeEldestEntry(Map.Entry<String, Map<String, Object>> eldest) {
-                return size() > 32;
-            }
-        };
-
-        private final ConcurrentLinkedQueue<Runnable> mailbox = new ConcurrentLinkedQueue<>();
-        private final AtomicBoolean draining = new AtomicBoolean(false);
-
-        ActiveMatch(UUID roomId, String roomCode, UUID hostPlayerId, UUID guestPlayerId) {
-            this.roomId = roomId;
-            this.roomCode = roomCode;
-            this.hostPlayerId = hostPlayerId;
-            this.guestPlayerId = guestPlayerId;
-        }
-
-        long nextSeqFor(String team) {
-            return PvpCombatEngine.TEAM_HOST.equals(team) ? ++hostSeq : ++guestSeq;
-        }
-
-        void rememberCmd(String key, Map<String, Object> ack) {
-            seenCmdIds.put(key, ack);
-        }
-
-        void touch() {
-            lastActivityAt = Instant.now();
-        }
-
-        void enqueue(ExecutorService executor, Runnable task) {
-            mailbox.offer(task);
-            if (draining.compareAndSet(false, true)) {
-                executor.execute(() -> drainMailbox(executor));
-            }
-        }
-
-        int mailboxSize() {
-            return mailbox.size();
-        }
-
-        private void drainMailbox(ExecutorService executor) {
-            try {
-                while (true) {
-                    Runnable next = mailbox.poll();
-                    if (next == null) {
-                        draining.set(false);
-                        if (mailbox.isEmpty() || !draining.compareAndSet(false, true)) {
-                            return;
-                        }
-                        continue;
-                    }
-                    try {
-                        next.run();
-                    } catch (Exception ex) {
-                        log.error("Error in PvP match actor {}: {}", roomCode, ex.getMessage(), ex);
-                    }
-                }
-            } catch (Throwable t) {
-                draining.set(false);
-                if (!mailbox.isEmpty()) {
-                    enqueue(executor, () -> {});
-                }
-            }
-        }
-
-        String teamOf(UUID playerId) {
-            if (hostPlayerId.equals(playerId)) return PvpCombatEngine.TEAM_HOST;
-            if (guestPlayerId != null && guestPlayerId.equals(playerId)) return PvpCombatEngine.TEAM_GUEST;
-            return null;
-        }
-
-        SessionBinding opponentBinding(String myTeam) {
-            return PvpCombatEngine.TEAM_HOST.equals(myTeam) ? guestBinding : hostBinding;
         }
     }
 }
