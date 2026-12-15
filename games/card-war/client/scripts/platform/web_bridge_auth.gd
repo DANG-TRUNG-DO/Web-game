@@ -176,6 +176,10 @@ func _post_to_parent(msg_type: String, payload: Dictionary) -> void:
 
 static func _resolve_backend_base_url() -> String:
 	if OS.has_feature("web"):
+		var configured := str(JavaScriptBridge.eval("window.CARDWAR_API_BASE_URL || ''"))
+		if not configured.is_empty():
+			return configured.trim_suffix("/")
+		var proto := str(JavaScriptBridge.eval("window.location.protocol || 'http:'"))
 		var host := str(JavaScriptBridge.eval("window.location.hostname || 'localhost'"))
-		return "http://%s:8081" % host
+		return "%s//%s:8081" % [proto, host]
 	return ApiClient.DEFAULT_BASE_URL

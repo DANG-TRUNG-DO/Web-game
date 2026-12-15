@@ -2,10 +2,13 @@ package com.arcadia.cardwar.config;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+import java.util.List;
+
 @ConfigurationProperties(prefix = "cardwar")
 public record CardWarProperties(
         Platform platform,
-        Jwt jwt
+        Jwt jwt,
+        Pvp pvp
 ) {
     public record Platform(
             String internalApiUrl,
@@ -18,4 +21,32 @@ public record CardWarProperties(
             String secret,
             long ttlSeconds
     ) {}
+
+    public record Pvp(
+            List<String> allowedOrigins,
+            int wsMaxMessageBytes,
+            int wsRateLimitPerSec
+    ) {
+        public List<String> effectiveAllowedOrigins() {
+            return (allowedOrigins != null && !allowedOrigins.isEmpty())
+                    ? allowedOrigins
+                    : List.of(
+                    "http://localhost:3000",
+                    "http://localhost:3001",
+                    "http://localhost:5173",
+                    "http://localhost:3098",
+                    "http://127.0.0.1:3001",
+                    "http://127.0.0.1:5173",
+                    "http://127.0.0.1:3098"
+            );
+        }
+
+        public int effectiveMaxMessageBytes() {
+            return wsMaxMessageBytes > 0 ? wsMaxMessageBytes : 16384;
+        }
+
+        public int effectiveRateLimitPerSec() {
+            return wsRateLimitPerSec > 0 ? wsRateLimitPerSec : 20;
+        }
+    }
 }

@@ -31,3 +31,7 @@ cardwar:
     audience: card-war
     secret: ${CARDWAR_JWT_SECRET:dev-only-change-me-in-production-at-least-32-bytes-key}
     ttl-seconds: 3600
+  pvp:
+    allowed-origins: ${CARDWAR_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:3001,http://localhost:5173,http://localhost:3098,http://127.0.0.1:3001,http://127.0.0.1:5173,http://127.0.0.1:3098}
+    ws-max-message-bytes: ${CARDWAR_WS_MAX_MESSAGE_BYTES:16384}
+    ws-rate-limit-per-sec: ${CARDWAR_WS_RATE_LIMIT_PER_SEC:20}
