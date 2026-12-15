@@ -17,9 +17,15 @@ import com.arcadia.cardwar.pvp.combat.PvpCombatEngine;
 import com.arcadia.cardwar.security.GameJwtService;
 import com.arcadia.cardwar.security.GamePrincipal;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.DistributionSummary;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -84,6 +90,10 @@ public class PvpMatchCoordinator {
     private final ConcurrentHashMap<String, FinishedMatchRecord> finishedMatches = new ConcurrentHashMap<>();
     private final ExecutorService virtualExecutor = Executors.newVirtualThreadPerTaskExecutor();
     private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(4);
+    private final Timer commandLatencyTimer;
+    private final DistributionSummary mailboxDepthSummary;
+    private final Counter reconnectCounter;
+    private final Counter rateLimitedCounter;
     private volatile CatalogSnapshot catalogCache;
     private volatile boolean draining = false;
 
@@ -98,7 +108,8 @@ public class PvpMatchCoordinator {
             PvpRedisMatchStore redisStore,
             TransactionTemplate txTemplate,
             ObjectMapper objectMapper,
-            CardWarProperties properties
+            CardWarProperties properties,
+            ObjectProvider<MeterRegistry> meterRegistryProvider
     ) {
         this.jwtService = jwtService;
         this.roomRepo = roomRepo;
@@ -111,6 +122,22 @@ public class PvpMatchCoordinator {
         this.txTemplate = txTemplate;
         this.objectMapper = objectMapper;
         this.rateLimitPerSec = properties.pvp() != null ? properties.pvp().effectiveRateLimitPerSec() : 20;
+
+        MeterRegistry registry = meterRegistryProvider.getIfAvailable();
+        if (registry != null) {
+            Gauge.builder("pvp.matches.active", activeMatches, ConcurrentHashMap::size).register(registry);
+            this.commandLatencyTimer = Timer.builder("pvp.command.latency")
+                    .publishPercentiles(0.5, 0.95, 0.99)
+                    .register(registry);
+            this.mailboxDepthSummary = DistributionSummary.builder("pvp.match.mailbox.depth").register(registry);
+            this.reconnectCounter = Counter.builder("pvp.ws.reconnects").register(registry);
+            this.rateLimitedCounter = Counter.builder("pvp.ws.rate_limited").register(registry);
+        } else {
+            this.commandLatencyTimer = null;
+            this.mailboxDepthSummary = null;
+            this.reconnectCounter = null;
+            this.rateLimitedCounter = null;
+        }
 
         scheduler.scheduleAtFixedRate(this::cleanupAbandonedMatches, 60, 60, TimeUnit.SECONDS);
         scheduler.scheduleAtFixedRate(this::runOutboxWorkerSafely, 15, 15, TimeUnit.SECONDS);
@@ -207,6 +234,7 @@ public class PvpMatchCoordinator {
     public void onMessage(WebSocketSession session, Map<String, Object> msg) {
         SessionBinding binding = sessions.computeIfAbsent(session.getId(), k -> new SessionBinding(decorateSession(session)));
         if (!binding.allowMessage(rateLimitPerSec)) {
+            if (rateLimitedCounter != null) rateLimitedCounter.increment();
             sendError(binding, "RATE_LIMITED", "Gửi lệnh quá nhanh, vui lòng chậm lại");
             return;
         }
@@ -331,6 +359,7 @@ public class PvpMatchCoordinator {
             broadcastRoomState(match, roomView);
 
             if (match.engine != null) {
+                if (reconnectCounter != null) reconnectCounter.increment();
                 sendJson(binding, buildSnapshotPayload(match, team));
                 sendJson(match.opponentBinding(team), Map.of(
                         "type", "PLAYER_RECONNECTED",
@@ -516,8 +545,23 @@ public class PvpMatchCoordinator {
             return;
         }
 
+        if (mailboxDepthSummary != null) {
+            mailboxDepthSummary.record(match.mailboxSize());
+        }
+        final long receivedNs = System.nanoTime();
         match.enqueue(virtualExecutor, () -> {
             match.touch();
+            try {
+                executeCombatCommandInActor(match, binding, type, cmdId, msg);
+            } finally {
+                if (commandLatencyTimer != null) {
+                    commandLatencyTimer.record(System.nanoTime() - receivedNs, TimeUnit.NANOSECONDS);
+                }
+            }
+        });
+    }
+
+    private void executeCombatCommandInActor(ActiveMatch match, SessionBinding binding, String type, String cmdId, Map<String, Object> msg) {
             if (match.engine == null) {
                 sendError(binding, "MATCH_NOT_STARTED", "Trận đấu chưa bắt đầu", cmdId);
                 return;
@@ -575,7 +619,6 @@ public class PvpMatchCoordinator {
                 cancelTurnTimer(match);
                 finalizeMatchInActor(match, "COMBAT");
             }
-        });
     }
 
     private void handleTurnTimeout(String roomCode, int expectedTurn) {
@@ -1058,6 +1101,10 @@ public class PvpMatchCoordinator {
             if (draining.compareAndSet(false, true)) {
                 executor.execute(() -> drainMailbox(executor));
             }
+        }
+
+        int mailboxSize() {
+            return mailbox.size();
         }
 
         private void drainMailbox(ExecutorService executor) {
