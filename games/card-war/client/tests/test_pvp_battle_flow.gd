@@ -92,7 +92,7 @@ func _run() -> void:
 	var updated_snap: Dictionary = session.pvp_initial_match_data["snapshot"].duplicate(true)
 	updated_snap["myLands"][0]["hp"] = 17
 	updated_snap["myLands"][0]["shield"] = 0
-	scene._apply_pvp_snapshot(updated_snap)
+	scene._pvp_presenter.apply_snapshot(updated_snap)
 	var p_node: CreatureNode = scene._player_land_slots[0].creature_node
 	if p_node == null or p_node.creature == null or p_node.creature.hp != 17 or p_node.creature.shield != 0:
 		printerr("[LỖI] LandSlot.bind_creature không cập nhật CreatureInstance mới cho node!")
@@ -103,12 +103,12 @@ func _run() -> void:
 
 	# 3. Verify in-flight lock activates on command and unlocks on error
 	scene._on_attack_pressed("H_1")
-	if not scene._pvp_pending_cmd:
-		printerr("[LỖI] _pvp_pending_cmd không khóa sau khi gửi lệnh PvP!")
+	if not scene._pvp_presenter.pending_cmd:
+		printerr("[LỖI] pending_cmd không khóa sau khi gửi lệnh PvP!")
 		ok = false
 	pvp.ws_error.emit("ACTION_REJECTED", "Test unlock")
-	if scene._pvp_pending_cmd:
-		printerr("[LỖI] _pvp_pending_cmd không mở khóa khi nhận ws_error!")
+	if scene._pvp_presenter.pending_cmd:
+		printerr("[LỖI] pending_cmd không mở khóa khi nhận ws_error!")
 		ok = false
 
 	# 4. Verify PvP events animate and MATCH_ENDED waits until animation queue drains

@@ -1,0 +1,41 @@
+{
+  "version": "1.0",
+  "scenarios": [
+    {
+      "name": "summon_passive_and_recall",
+      "p1Deck": ["mon_corn_knight", "mon_plains_pup", "mon_flame_imp", "mon_swamp_toad", "mon_flame_drake"],
+      "p2Deck": ["mon_flame_imp", "mon_plains_pup", "mon_corn_knight", "mon_swamp_toad", "mon_flame_drake"],
+      "steps": [
+        { "actor": "P1", "cmd": "SUMMON", "cardCode": "mon_corn_knight", "landIndex": 0 },
+        { "actor": "P1", "cmd": "SUMMON", "cardCode": "mon_plains_pup", "landIndex": 1 },
+        { "assert": "CREATURE", "team": "P1", "landIndex": 0, "shield": 8, "effectiveAtk": 12 },
+        { "actor": "P1", "cmd": "RECALL", "landIndex": 1 },
+        { "assert": "EMPTY_LAND", "team": "P1", "landIndex": 1 },
+        { "assert": "CREATURE", "team": "P1", "landIndex": 0, "shield": 8, "effectiveAtk": 10 }
+      ]
+    },
+    {
+      "name": "opposite_land_attack_and_hero_damage",
+      "p1Deck": ["mon_flame_imp", "mon_corn_knight", "mon_plains_pup", "mon_swamp_toad", "mon_flame_drake"],
+      "p2Deck": ["mon_plains_pup", "mon_corn_knight", "mon_flame_imp", "mon_swamp_toad", "mon_flame_drake"],
+      "steps": [
+        { "actor": "P1", "cmd": "SUMMON", "cardCode": "mon_flame_imp", "landIndex": 2 },
+        { "assert": "CREATURE", "team": "P1", "landIndex": 2, "effectiveAtk": 14 },
+        { "actor": "P1", "cmd": "ATTACK", "landIndex": 2 },
+        { "assert": "HERO_HP", "team": "P2", "hp": 86 }
+      ]
+    },
+    {
+      "name": "active_skill_shield_bash",
+      "p1Deck": ["mon_corn_knight", "mon_plains_pup", "mon_flame_imp", "mon_swamp_toad", "mon_flame_drake"],
+      "p2Deck": ["mon_flame_imp", "mon_plains_pup", "mon_corn_knight", "mon_swamp_toad", "mon_flame_drake"],
+      "steps": [
+        { "actor": "P1", "cmd": "SUMMON", "cardCode": "mon_corn_knight", "landIndex": 0 },
+        { "actor": "P1", "cmd": "SKILL", "landIndex": 0 },
+        { "assert": "CREATURE", "team": "P1", "landIndex": 0, "shield": 0, "effectiveAtk": 14 },
+        { "actor": "P1", "cmd": "ATTACK", "landIndex": 0 },
+        { "assert": "HERO_HP", "team": "P2", "hp": 86 }
+      ]
+    }
+  ]
+}
