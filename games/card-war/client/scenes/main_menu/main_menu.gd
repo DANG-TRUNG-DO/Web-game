@@ -39,6 +39,7 @@ var _pvp_ready_btn: Button
 var _pvp_cancel_btn: Button
 var _pvp_copy_code_btn: Button
 var _pvp_copy_link_btn: Button
+var _pvp_paste_js_cb: JavaScriptObject
 var _pvp_current_room: Dictionary = {}
 var _pvp_is_ready: bool = false
 
@@ -748,10 +749,23 @@ func _build_pvp_tab() -> Control:
 	join_title.add_theme_color_override("font_color", Color(0.45, 0.88, 1.0))
 	join_box.add_child(join_title)
 
+	var code_input_row := HBoxContainer.new()
+	code_input_row.add_theme_constant_override("separation", 8)
+	join_box.add_child(code_input_row)
+
 	_pvp_room_code_input = LineEdit.new()
 	_pvp_room_code_input.placeholder_text = "Nhập mã phòng (VD: K7P9M2)"
 	_pvp_room_code_input.max_length = 8
-	join_box.add_child(_pvp_room_code_input)
+	_pvp_room_code_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	code_input_row.add_child(_pvp_room_code_input)
+
+	var paste_btn := Button.new()
+	paste_btn.text = "Dán"
+	paste_btn.custom_minimum_size = Vector2(64, 0)
+	paste_btn.pressed.connect(_on_paste_room_code)
+	code_input_row.add_child(paste_btn)
+
+	_mount_web_paste_listener()
 
 	var join_btn := Button.new()
 	join_btn.text = "Vào Phòng"
@@ -963,6 +977,74 @@ func _on_copy_room_link() -> void:
 		var link := _build_invite_link(code)
 		DisplayServer.clipboard_set(link)
 		_pvp_status_label.text = "Đã copy link mời: %s" % link
+
+
+func _on_paste_room_code() -> void:
+	if OS.has_feature("web"):
+		_pvp_paste_js_cb = JavaScriptBridge.create_callback(_on_web_clipboard_text)
+		var win := JavaScriptBridge.get_interface("window")
+		win._cardWarOnPasteText = _pvp_paste_js_cb
+		JavaScriptBridge.eval("""
+			(function() {
+				if (navigator.clipboard && navigator.clipboard.readText) {
+					navigator.clipboard.readText().then(function(txt) {
+						if (window._cardWarOnPasteText) window._cardWarOnPasteText(String(txt || ''));
+					}).catch(function() {
+						var manual = window.prompt('Dán mã phòng vào đây:');
+						if (manual !== null && window._cardWarOnPasteText) window._cardWarOnPasteText(String(manual));
+					});
+				} else {
+					var manual = window.prompt('Dán mã phòng vào đây:');
+					if (manual !== null && window._cardWarOnPasteText) window._cardWarOnPasteText(String(manual));
+				}
+			})();
+		""")
+		return
+	_apply_pasted_room_code(DisplayServer.clipboard_get())
+
+
+func _mount_web_paste_listener() -> void:
+	if not OS.has_feature("web"):
+		return
+	_pvp_paste_js_cb = JavaScriptBridge.create_callback(_on_web_clipboard_text)
+	var win := JavaScriptBridge.get_interface("window")
+	win._cardWarOnPasteText = _pvp_paste_js_cb
+	JavaScriptBridge.eval("""
+		(function() {
+			if (window._cardWarPasteMounted) return;
+			window._cardWarPasteMounted = true;
+			window.addEventListener('paste', function(e) {
+				var txt = (e.clipboardData || window.clipboardData)?.getData('text') || '';
+				if (txt && window._cardWarOnPasteText) {
+					window._cardWarOnPasteText(String(txt));
+				}
+			});
+		})();
+	""")
+
+
+func _on_web_clipboard_text(args: Array) -> void:
+	if args.is_empty():
+		return
+	_apply_pasted_room_code(str(args[0]))
+
+
+func _apply_pasted_room_code(raw_text: String) -> void:
+	if _pvp_room_code_input == null:
+		return
+	var cleaned := raw_text.strip_edges().to_upper()
+	var room_pos := cleaned.find("ROOM=")
+	if room_pos >= 0:
+		cleaned = cleaned.substr(room_pos + 5)
+		var amp := cleaned.find("&")
+		if amp >= 0:
+			cleaned = cleaned.substr(0, amp)
+	if cleaned.length() > 8:
+		cleaned = cleaned.substr(0, 8)
+	if not cleaned.is_empty():
+		_pvp_room_code_input.text = cleaned
+		_pvp_room_code_input.grab_focus()
+		_pvp_room_code_input.caret_column = cleaned.length()
 
 
 static func _difficulty_color(diff: String) -> Color:
