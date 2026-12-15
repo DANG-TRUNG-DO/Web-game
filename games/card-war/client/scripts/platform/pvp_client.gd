@@ -55,7 +55,7 @@ func connect_to_room(base_url: String, access_token: String, room_code: String) 
 	_reconnect_wait = 0.0
 	_buffered_messages.clear()
 
-	var ws_url := _build_ws_url(_base_url)
+	var ws_url := _build_ws_url(_base_url, _room_code)
 	_ws = WebSocketPeer.new()
 	var err := _ws.connect_to_url(ws_url)
 	if err != OK:
@@ -142,7 +142,7 @@ func _handle_reconnect_tick(delta: float) -> void:
 	_auth_sent = false
 	_ping_timer = 0.0
 	_ws = WebSocketPeer.new()
-	var err := _ws.connect_to_url(_build_ws_url(_base_url))
+	var err := _ws.connect_to_url(_build_ws_url(_base_url, _room_code))
 	if err != OK:
 		_reconnect_wait = delay
 	else:
@@ -273,9 +273,14 @@ func _send_dict(payload: Dictionary) -> void:
 		_ws.send_text(JSON.stringify(payload))
 
 
-static func _build_ws_url(http_base: String) -> String:
+static func _build_ws_url(http_base: String, room_code: String = "") -> String:
+	var base := ""
 	if http_base.begins_with("https://"):
-		return "wss://" + http_base.substr(8) + "/ws/pvp"
-	if http_base.begins_with("http://"):
-		return "ws://" + http_base.substr(7) + "/ws/pvp"
-	return "ws://" + http_base + "/ws/pvp"
+		base = "wss://" + http_base.substr(8) + "/ws/pvp"
+	elif http_base.begins_with("http://"):
+		base = "ws://" + http_base.substr(7) + "/ws/pvp"
+	else:
+		base = "ws://" + http_base + "/ws/pvp"
+	if not room_code.is_empty():
+		return base + "?room=" + room_code.uri_encode()
+	return base

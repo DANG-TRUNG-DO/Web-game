@@ -25,7 +25,9 @@ public record CardWarProperties(
     public record Pvp(
             List<String> allowedOrigins,
             int wsMaxMessageBytes,
-            int wsRateLimitPerSec
+            int wsRateLimitPerSec,
+            String nodeId,
+            boolean redisEnabled
     ) {
         public List<String> effectiveAllowedOrigins() {
             return (allowedOrigins != null && !allowedOrigins.isEmpty())
@@ -47,6 +49,10 @@ public record CardWarProperties(
 
         public int effectiveRateLimitPerSec() {
             return wsRateLimitPerSec > 0 ? wsRateLimitPerSec : 20;
+        }
+
+        public String effectiveNodeId() {
+            return (nodeId != null && !nodeId.isBlank()) ? nodeId : "cardwar-node-1";
         }
     }
 }

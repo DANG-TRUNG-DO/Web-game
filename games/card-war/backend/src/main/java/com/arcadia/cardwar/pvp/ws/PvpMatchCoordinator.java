@@ -9,6 +9,7 @@ import com.arcadia.cardwar.player.PlayerDeck;
 import com.arcadia.cardwar.player.PlayerDeckRepository;
 import com.arcadia.cardwar.pvp.PvpMatchOutbox;
 import com.arcadia.cardwar.pvp.PvpMatchPersistenceService;
+import com.arcadia.cardwar.pvp.PvpRedisMatchStore;
 import com.arcadia.cardwar.pvp.PvpRoom;
 import com.arcadia.cardwar.pvp.PvpRoomRepository;
 import com.arcadia.cardwar.pvp.PvpRoomService;
@@ -73,6 +74,7 @@ public class PvpMatchCoordinator {
     private final CardDefinitionRepository cardRepo;
     private final CreatureDefinitionRepository creatureRepo;
     private final PvpMatchPersistenceService persistenceService;
+    private final PvpRedisMatchStore redisStore;
     private final TransactionTemplate txTemplate;
     private final ObjectMapper objectMapper;
     private final int rateLimitPerSec;
@@ -83,6 +85,7 @@ public class PvpMatchCoordinator {
     private final ExecutorService virtualExecutor = Executors.newVirtualThreadPerTaskExecutor();
     private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(4);
     private volatile CatalogSnapshot catalogCache;
+    private volatile boolean draining = false;
 
     public PvpMatchCoordinator(
             GameJwtService jwtService,
@@ -92,6 +95,7 @@ public class PvpMatchCoordinator {
             CardDefinitionRepository cardRepo,
             CreatureDefinitionRepository creatureRepo,
             PvpMatchPersistenceService persistenceService,
+            PvpRedisMatchStore redisStore,
             TransactionTemplate txTemplate,
             ObjectMapper objectMapper,
             CardWarProperties properties
@@ -103,6 +107,7 @@ public class PvpMatchCoordinator {
         this.cardRepo = cardRepo;
         this.creatureRepo = creatureRepo;
         this.persistenceService = persistenceService;
+        this.redisStore = redisStore;
         this.txTemplate = txTemplate;
         this.objectMapper = objectMapper;
         this.rateLimitPerSec = properties.pvp() != null ? properties.pvp().effectiveRateLimitPerSec() : 20;
@@ -111,8 +116,27 @@ public class PvpMatchCoordinator {
         scheduler.scheduleAtFixedRate(this::runOutboxWorkerSafely, 15, 15, TimeUnit.SECONDS);
     }
 
+    public boolean isDraining() {
+        return draining;
+    }
+
     @PreDestroy
     public void shutdown() {
+        draining = true;
+        long deadlineMs = System.currentTimeMillis() + 45_000L;
+        while (System.currentTimeMillis() < deadlineMs) {
+            boolean anyLiveMatch = activeMatches.values().stream()
+                    .anyMatch(m -> m.engine != null && !m.engine.isGameOver());
+            if (!anyLiveMatch) {
+                break;
+            }
+            try {
+                Thread.sleep(500);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
         scheduler.shutdownNow();
         virtualExecutor.shutdownNow();
     }
@@ -265,10 +289,19 @@ public class PvpMatchCoordinator {
 
         ActiveMatch match = activeMatches.computeIfAbsent(roomCode,
                 k -> new ActiveMatch(room.getId(), roomCode, room.getHostPlayerId(), room.getGuestPlayerId()));
+        redisStore.registerRoomNode(roomCode);
+
+        final boolean needsRecovery = PvpRoom.STATUS_IN_GAME.equals(room.getStatus()) && match.engine == null && redisStore.isEnabled();
+        final Optional<Map<String, Object>> recoveryMeta = needsRecovery ? redisStore.loadMatchMeta(roomCode) : Optional.empty();
+        final List<Map<String, Object>> recoveryCmds = recoveryMeta.isPresent() ? redisStore.loadCommands(roomCode) : List.of();
+        final CatalogSnapshot recoveryCatalog = recoveryMeta.isPresent() ? getCatalogSnapshot() : null;
 
         match.enqueue(virtualExecutor, () -> {
             match.guestPlayerId = room.getGuestPlayerId();
             match.touch();
+            if (match.engine == null && recoveryMeta.isPresent() && recoveryCatalog != null) {
+                restoreMatchFromRedis(match, room, recoveryMeta.get(), recoveryCmds, recoveryCatalog);
+            }
             String team = match.teamOf(playerId);
             if (team == null) {
                 sendError(binding, "NOT_PARTICIPANT", "Bạn không thuộc phòng này");
@@ -400,6 +433,10 @@ public class PvpMatchCoordinator {
             broadcastRoomState(match, roomView);
 
             if (PvpRoom.STATUS_IN_GAME.equals(room.getStatus()) && match.engine == null) {
+                if (draining) {
+                    sendError(binding, "SERVER_DRAINING", "Máy chủ đang bảo trì, không nhận trận mới");
+                    return;
+                }
                 CatalogSnapshot catalog = getCatalogSnapshot();
                 List<CardDefinition> hostCards = loadDeckCards(room.getHostDeckId(), catalog.cards());
                 List<CardDefinition> guestCards = loadDeckCards(room.getGuestDeckId(), catalog.cards());
@@ -419,8 +456,11 @@ public class PvpMatchCoordinator {
         match.hostDeckId = room.getHostDeckId();
         match.guestDeckId = room.getGuestDeckId();
         match.startedAt = Instant.now();
-        match.engine = new PvpCombatEngine(catalog.creatures(), catalog.cards(), hostCards, guestCards, new Random());
+        long rngSeed = new Random().nextLong();
+        match.engine = new PvpCombatEngine(catalog.creatures(), catalog.cards(), hostCards, guestCards, new Random(rngSeed));
         List<Map<String, Object>> startEvents = match.engine.startMatch(PvpCombatEngine.TEAM_HOST);
+        redisStore.saveMatchMeta(match.roomCode, rngSeed, room.getHostDeckId(), room.getGuestDeckId(), PvpCombatEngine.TEAM_HOST);
+        redisStore.appendEvents(match.roomCode, 0, "MATCH_STARTED", startEvents);
         scheduleTurnTimer(match);
 
         long hostSeq = match.nextSeqFor(PvpCombatEngine.TEAM_HOST);
@@ -524,6 +564,8 @@ public class PvpMatchCoordinator {
             if ("END_TURN".equals(type) && !match.engine.isGameOver()) {
                 scheduleTurnTimer(match);
             }
+            redisStore.appendCommand(match.roomCode, team, type, msg);
+            redisStore.appendEvents(match.roomCode, match.hostSeq + 1, type, outcome.events());
             BroadcastPair pair = broadcastActionResult(match, type, cmdId, outcome.events());
             if (!cmdId.isEmpty()) {
                 match.rememberCmd(team + ":" + cmdId, PvpCombatEngine.TEAM_HOST.equals(team) ? pair.hostPayload() : pair.guestPayload());
@@ -647,7 +689,46 @@ public class PvpMatchCoordinator {
 
         sendJson(match.hostBinding, hostEndPayload);
         sendJson(match.guestBinding, guestEndPayload);
+        redisStore.unregisterRoomNode(match.roomCode);
         activeMatches.remove(match.roomCode, match);
+    }
+
+    @SuppressWarnings("unchecked")
+    private void restoreMatchFromRedis(
+            ActiveMatch match,
+            PvpRoom room,
+            Map<String, Object> meta,
+            List<Map<String, Object>> cmds,
+            CatalogSnapshot catalog
+    ) {
+        long rngSeed = meta.get("rngSeed") instanceof Number n ? n.longValue() : 1L;
+        String startingTeam = str(meta.getOrDefault("startingTeam", PvpCombatEngine.TEAM_HOST));
+        List<CardDefinition> hostCards = loadDeckCards(room.getHostDeckId(), catalog.cards());
+        List<CardDefinition> guestCards = loadDeckCards(room.getGuestDeckId(), catalog.cards());
+        match.hostDeckId = room.getHostDeckId();
+        match.guestDeckId = room.getGuestDeckId();
+        match.startedAt = room.getUpdatedAt() != null ? room.getUpdatedAt() : Instant.now();
+        match.engine = new PvpCombatEngine(catalog.creatures(), catalog.cards(), hostCards, guestCards, new Random(rngSeed));
+        match.engine.startMatch(startingTeam);
+        for (Map<String, Object> entry : cmds) {
+            String team = str(entry.get("team"));
+            String type = str(entry.get("type"));
+            Map<String, Object> msg = entry.get("cmd") instanceof Map<?, ?> m ? (Map<String, Object>) m : Map.of();
+            switch (type) {
+                case "SUMMON_CREATURE" -> match.engine.summonCreature(team, asInt(msg.get("handIndex")), str(msg.get("cardInstanceId")), asInt(msg.get("landIndex")));
+                case "RECALL_CREATURE" -> match.engine.recallCreature(team, asInt(msg.get("landIndex")));
+                case "CAST_SPELL" -> match.engine.castSpell(team, asInt(msg.get("handIndex")), str(msg.get("cardInstanceId")), str(msg.get("targetId")));
+                case "ACTIVATE_SKILL" -> match.engine.activateSkill(team, str(msg.get("creatureId")));
+                case "ATTACK" -> match.engine.attackWithCreature(team, str(msg.get("creatureId")));
+                case "ATTACK_ALL" -> match.engine.attackAll(team);
+                case "END_TURN" -> match.engine.endTurn(team);
+                default -> {}
+            }
+        }
+        if (!match.engine.isGameOver()) {
+            scheduleTurnTimer(match);
+        }
+        log.info("Recovered PvP match {} from Redis ({} commands replayed)", match.roomCode, cmds.size());
     }
 
     private void runOutboxWorkerSafely() {
