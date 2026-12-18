@@ -79,6 +79,7 @@ var _saved_list_box: VBoxContainer
 var _file_dialog: FileDialog
 var _file_dialog_target: String = "MODEL" # "MODEL" | "CARD"
 var _export_png_dialog: FileDialog
+var _web_file_js_cb: JavaScriptObject
 
 const FACTIONS := ["NGÔ", "LỬA", "ĐẦM LẦY", "ĐỒNG BẰNG"]
 const RARITIES := ["THƯỜNG", "HIẾM", "SỬ THI", "HUYỀN THOẠI", "THẦN THOẠI"]
@@ -280,10 +281,7 @@ func _build_ui() -> void:
 
 	_card_pick_btn = Button.new()
 	_card_pick_btn.text = "Chọn Ảnh Card..."
-	_card_pick_btn.pressed.connect(func():
-		_file_dialog_target = "CARD"
-		_file_dialog.popup_centered_ratio(0.65)
-	)
+	_card_pick_btn.pressed.connect(func(): _open_art_picker("CARD"))
 	row_card_art.add_child(_card_pick_btn)
 
 	_card_clear_btn = Button.new()
@@ -507,10 +505,7 @@ func _build_creature_fields(parent: VBoxContainer) -> void:
 
 	var pick_model_btn := Button.new()
 	pick_model_btn.text = "Chọn Ảnh Model..."
-	pick_model_btn.pressed.connect(func():
-		_file_dialog_target = "MODEL"
-		_file_dialog.popup_centered_ratio(0.65)
-	)
+	pick_model_btn.pressed.connect(func(): _open_art_picker("MODEL"))
 	_model_art_row.add_child(pick_model_btn)
 
 	var clear_model_btn := Button.new()
@@ -769,33 +764,137 @@ func _auto_fill_description() -> void:
 	_refresh_preview()
 
 
+func _open_art_picker(target: String) -> void:
+	_file_dialog_target = target
+	if OS.has_feature("web"):
+		_open_web_image_picker()
+	else:
+		_file_dialog.popup_centered_ratio(0.65)
+
+
+func _open_web_image_picker() -> void:
+	if _web_file_js_cb == null:
+		_web_file_js_cb = JavaScriptBridge.create_callback(_on_web_art_file_selected)
+	var win := JavaScriptBridge.get_interface("window")
+	if win != null:
+		win.__cardwarPickImageCb = _web_file_js_cb
+	_status_lbl.text = "Đang mở hộp thoại chọn ảnh từ máy..."
+	JavaScriptBridge.eval("""
+		(function() {
+			var existing = document.getElementById('cardwar-img-picker');
+			if (existing) existing.remove();
+			var input = document.createElement('input');
+			input.id = 'cardwar-img-picker';
+			input.type = 'file';
+			input.accept = 'image/png,image/jpeg,image/webp';
+			input.style.display = 'none';
+			input.onchange = function(ev) {
+				var file = ev.target && ev.target.files && ev.target.files[0];
+				if (!file) { input.remove(); return; }
+				var reader = new FileReader();
+				reader.onload = function() {
+					var res = String(reader.result || '');
+					var idx = res.indexOf('base64,');
+					var b64 = idx >= 0 ? res.slice(idx + 7) : '';
+					if (window.__cardwarPickImageCb && b64) {
+						window.__cardwarPickImageCb(file.name, b64);
+					}
+					input.remove();
+				};
+				reader.onerror = function() { input.remove(); };
+				reader.readAsDataURL(file);
+			};
+			document.body.appendChild(input);
+			input.click();
+		})();
+	""")
+
+
+func _on_web_art_file_selected(args: Array) -> void:
+	if args.size() < 2:
+		_status_lbl.text = "Không nhận được dữ liệu ảnh từ trình duyệt."
+		return
+	var file_name := str(args[0])
+	var b64 := str(args[1])
+	var bytes := Marshalls.base64_to_raw(b64)
+	if bytes.is_empty():
+		_status_lbl.text = "File ảnh rỗng hoặc không hợp lệ: %s" % file_name
+		return
+	var ext := file_name.get_extension().to_lower()
+	var img := _decode_image_from_bytes(bytes, ext)
+	if img == null or img.is_empty():
+		_status_lbl.text = "Không đọc được file ảnh: %s" % file_name
+		return
+	if _file_dialog_target == "MODEL":
+		_apply_model_image(img, file_name)
+	else:
+		if ext not in ["png", "jpg", "jpeg", "webp"]:
+			bytes = img.save_png_to_buffer()
+			ext = "png"
+		if not _apply_card_art_bytes(bytes, ext, file_name):
+			_status_lbl.text = "Không thể lưu ảnh vào bộ nhớ trình duyệt: %s" % file_name
+
+
+func _decode_image_from_bytes(bytes: PackedByteArray, ext: String) -> Image:
+	var img := Image.new()
+	var order: Array[String] = []
+	if ext in ["png", "jpg", "jpeg", "webp"]:
+		order.append("jpg" if ext == "jpeg" else ext)
+	for candidate in ["png", "jpg", "webp"]:
+		if not order.has(candidate):
+			order.append(candidate)
+	for fmt in order:
+		var err := ERR_INVALID_DATA
+		if fmt == "png":
+			err = img.load_png_from_buffer(bytes)
+		elif fmt == "jpg":
+			err = img.load_jpg_from_buffer(bytes)
+		elif fmt == "webp":
+			err = img.load_webp_from_buffer(bytes)
+		if err == OK and not img.is_empty():
+			return img
+	return null
+
+
+func _apply_model_image(raw: Image, orig_name: String) -> void:
+	_raw_model_image = raw
+	_reprocess_raw_model_image(orig_name)
+	if _type_opt.selected == 0 and _sprite_opt != null:
+		_sprite_opt.select(0)
+		_on_sprite_choice_changed(0)
+		_set_preview_mode("MODEL")
+
+
+func _apply_card_art_bytes(bytes: PackedByteArray, ext: String, orig_name: String) -> bool:
+	if bytes.is_empty():
+		return false
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(CUSTOM_ART_DIR))
+	var safe_ext := ext if ext in ["png", "jpg", "jpeg", "webp"] else "png"
+	var uid := "card_%d" % Time.get_ticks_msec()
+	var dest_virtual := "%s/%s.%s" % [CUSTOM_ART_DIR, uid, safe_ext]
+	var f := FileAccess.open(ProjectSettings.globalize_path(dest_virtual), FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_buffer(bytes)
+	f.close()
+	_card_art_path_edit.text = dest_virtual
+	_status_lbl.text = "Đã nạp ảnh mặt thẻ: %s" % orig_name
+	_refresh_preview()
+	return true
+
+
 func _on_art_file_selected(src_path: String) -> void:
 	if _file_dialog_target == "MODEL":
 		var raw := Image.load_from_file(src_path)
 		if raw == null or raw.is_empty():
 			_status_lbl.text = "Không đọc được file ảnh: %s" % src_path.get_file()
 			return
-		_raw_model_image = raw
-		_reprocess_raw_model_image(src_path.get_file())
-		if _type_opt.selected == 0 and _sprite_opt != null:
-			_sprite_opt.select(0)
-			_on_sprite_choice_changed(0)
-			_set_preview_mode("MODEL")
+		_apply_model_image(raw, src_path.get_file())
 	else:
-		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(CUSTOM_ART_DIR))
 		var ext := src_path.get_extension().to_lower()
-		var uid := "card_%d" % Time.get_ticks_msec()
-		var dest_virtual := "%s/%s.%s" % [CUSTOM_ART_DIR, uid, ext]
 		var bytes := FileAccess.get_file_as_bytes(src_path)
-		if not bytes.is_empty():
-			var f := FileAccess.open(ProjectSettings.globalize_path(dest_virtual), FileAccess.WRITE)
-			if f != null:
-				f.store_buffer(bytes)
-				f.close()
-				_card_art_path_edit.text = dest_virtual
-				_status_lbl.text = "Đã nạp ảnh mặt thẻ: %s" % src_path.get_file()
-				_refresh_preview()
-				return
+		if _apply_card_art_bytes(bytes, ext, src_path.get_file()):
+			return
 		_card_art_path_edit.text = src_path
 		_refresh_preview()
 
