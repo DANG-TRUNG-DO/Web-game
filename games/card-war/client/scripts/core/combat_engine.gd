@@ -346,11 +346,17 @@ func activate_skill(team: String, creature_id: String) -> bool:
 # BƯỚC 5: TẤN CÔNG LAND ĐỐI DIỆN (MỖI QUÁI VẬT 1 LẦN/LƯỢT)
 # ==============================================================================
 
+func is_first_turn_attack_blocked(team: String) -> bool:
+	return state != null and state.turn_number <= 1 and team == GameState.TEAM_PLAYER
+
+
 func can_attack_with_creature(team: String, creature_id: String) -> Dictionary:
 	if state == null or turn_manager.is_game_over():
 		return {"ok": false, "reason": "Trận đấu đã kết thúc"}
 	if state.active_team != team:
 		return {"ok": false, "reason": "Chưa tới lượt của bạn"}
+	if is_first_turn_attack_blocked(team):
+		return {"ok": false, "reason": "Người chơi đi trước không được tấn công ở Lượt 1"}
 	if team == GameState.TEAM_PLAYER and not turn_manager.can_attack():
 		return {"ok": false, "reason": "Không thể tấn công ở bước hiện tại"}
 

@@ -134,27 +134,40 @@ func _rebuild_visuals() -> void:
 
 	_populate_artwork(art_clip, card_def, cdef, faction_key)
 
-	# 3. Dải băng Tên Thẻ ngay dưới khung ảnh (y = 103..115, giảm 1/3 chiều cao so với 17px và căn giữa dọc)
+	# 3. Dải băng Tên Thẻ ngay dưới khung ảnh (y = 103..117, cao 14px, căn giữa chính xác cả ngang & dọc)
+	var name_clip := Control.new()
+	name_clip.name = "NameClip"
+	name_clip.position = Vector2(6, 103)
+	name_clip.size = Vector2(126, 14)
+	name_clip.clip_contents = true
+	name_clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(name_clip)
+
 	var name_lbl := Label.new()
 	name_lbl.name = "NameLabel"
 	name_lbl.text = card_def.display_name
 	name_lbl.clip_text = true
+	name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	var name_fs := 7 if card_def.display_name.length() <= 20 else 6
+	var name_fs := 8 if card_def.display_name.length() <= 18 else 7
 	name_lbl.add_theme_font_size_override("font_size", name_fs)
 	name_lbl.add_theme_constant_override("line_spacing", 0)
+	name_lbl.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
 	name_lbl.add_theme_color_override("font_color", Color(0.09, 0.06, 0.05))
 	name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(name_lbl)
-	name_lbl.position = Vector2(7, 103)
-	name_lbl.size = Vector2(124, 12)
+	name_lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
+	name_lbl.offset_left = 2
+	name_lbl.offset_right = -2
+	name_lbl.offset_top = -2
+	name_lbl.offset_bottom = 2
+	name_clip.add_child(name_lbl)
 
 	# 4. Nửa không gian bên dưới: Mô tả Kĩ năng & Nội tại (font chữ nhỏ gọn vừa khung)
 	var desc_rtl := RichTextLabel.new()
 	desc_rtl.name = "SkillPassiveBox"
-	desc_rtl.position = Vector2(7, 116)
-	desc_rtl.size = Vector2(124, 56)
+	desc_rtl.position = Vector2(7, 118)
+	desc_rtl.size = Vector2(124, 54)
 	desc_rtl.bbcode_enabled = true
 	desc_rtl.scroll_active = false
 	desc_rtl.fit_content = false
@@ -543,6 +556,13 @@ static func _build_tooltip_text(card: CardDef, cdef: CreatureDef, attr_key: Stri
 	]
 
 
+func _make_custom_tooltip(for_text: String) -> Object:
+	var is_creature := card_def != null and card_def.is_creature_card()
+	var ico := "star" if is_creature else "gem"
+	var accent := CartoonUITheme.ACCENT_AMBER if is_creature else CartoonUITheme.ACCENT_PURPLE
+	return CartoonUITheme.make_rich_tooltip(for_text, ico, accent)
+
+
 func _on_mouse_entered() -> void:
 	_is_hovered = true
 	_apply_hover_transform()
@@ -686,13 +706,13 @@ class _CardBaseCanvas extends Control:
 		# Vùng thân thẻ bên dưới (y = 103..191)
 		draw_rect(Rect2(5, 103, w - 10, h - 108), body_col, true)
 
-		# Dải băng kem chứa Tên Thẻ ngay dưới khung ảnh (y = 103..115, chiều cao 12px)
-		draw_rect(Rect2(5, 103, w - 10, 12), cream_col, true)
+		# Dải băng kem chứa Tên Thẻ ngay dưới khung ảnh (y = 103..117, chiều cao 14px)
+		draw_rect(Rect2(5, 103, w - 10, 14), cream_col, true)
 
 		# Các đường viền mực phân tách sắc nét
 		draw_rect(Rect2(5, 5, w - 10, h - 10), INK, false, 1.4)
 		draw_line(Vector2(5, 103), Vector2(w - 5, 103), INK, 1.5)
-		draw_line(Vector2(5, 115), Vector2(w - 5, 115), INK, 1.4)
+		draw_line(Vector2(5, 117), Vector2(w - 5, 117), INK, 1.4)
 
 	static func _rounded_rect_points(rect: Rect2, radius: float, segs: int = 8) -> PackedVector2Array:
 		var r := minf(radius, minf(rect.size.x, rect.size.y) * 0.5)

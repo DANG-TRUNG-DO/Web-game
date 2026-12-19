@@ -8,10 +8,14 @@ extends RefCounted
 
 const CUSTOM_CARDS_PATH := "user://custom_cards.json"
 const BUNDLED_CUSTOM_CARDS_PATH := "res://assets/data/custom_cards_bundle.json"
+const CUSTOM_MAPS_PATH := "user://custom_maps.json"
+const BUNDLED_CUSTOM_MAPS_PATH := "res://assets/data/custom_maps_bundle.json"
 
 var creatures: Dictionary = {} # code -> CreatureDef
 var cards: Dictionary = {} # code -> CardDef
 var stages: Array[StageDef] = []
+var maps: Array[BattlefieldMapDef] = []
+var active_map_code: String = ""
 var custom_entries: Array[Dictionary] = []
 var default_creature_codes: PackedStringArray = PackedStringArray()
 var default_card_codes: PackedStringArray = PackedStringArray()
@@ -43,6 +47,7 @@ func load_default_catalog() -> void:
 		stages.append(StageDef.from_dict(s_dict))
 
 	load_custom_cards()
+	load_maps()
 
 
 func load_custom_cards() -> void:
@@ -201,6 +206,114 @@ func apply_remote_catalog(remote_dict: Dictionary) -> void:
 				continue
 			if bool(c.get("isCustom", false)) or not cards.has(code):
 				cards[code] = CardDef.from_dict(c)
+
+	var remote_maps = remote_dict.get("maps", [])
+	if remote_maps is Array:
+		for m in remote_maps:
+			if m is Dictionary:
+				upsert_remote_map(m)
+
+
+func load_maps() -> void:
+	maps = BattlefieldMapDef.create_default_maps()
+	_load_custom_maps_from(BUNDLED_CUSTOM_MAPS_PATH)
+	_load_custom_maps_from(CUSTOM_MAPS_PATH)
+	_sync_active_map_code()
+
+
+func _load_custom_maps_from(file_path: String) -> void:
+	if not FileAccess.file_exists(file_path):
+		return
+	var text := FileAccess.get_file_as_string(file_path)
+	var parsed = JSON.parse_string(text)
+	if not (parsed is Array):
+		return
+	for item in parsed:
+		if item is Dictionary:
+			var m := BattlefieldMapDef.from_dict(item)
+			m.is_builtin = false
+			_upsert_map_in_memory(m)
+
+
+func _upsert_map_in_memory(map_def: BattlefieldMapDef) -> void:
+	if map_def.is_default:
+		for existing in maps:
+			existing.is_default = false
+	for i in range(maps.size()):
+		if maps[i].code == map_def.code:
+			map_def.is_builtin = maps[i].is_builtin
+			maps[i] = map_def
+			_sync_active_map_code()
+			return
+	maps.append(map_def)
+	_sync_active_map_code()
+
+
+func upsert_remote_map(map_dict: Dictionary) -> void:
+	if map_dict.is_empty():
+		return
+	var m := BattlefieldMapDef.from_dict(map_dict)
+	m.is_builtin = false
+	_upsert_map_in_memory(m)
+
+
+func save_custom_map(map_def: BattlefieldMapDef) -> bool:
+	if map_def == null or map_def.code.is_empty():
+		return false
+	_upsert_map_in_memory(map_def)
+	return _write_custom_maps_file()
+
+
+func delete_custom_map(map_code: String) -> bool:
+	for i in range(maps.size() - 1, -1, -1):
+		if maps[i].code == map_code and not maps[i].is_builtin:
+			maps.remove_at(i)
+	if active_map_code == map_code:
+		active_map_code = ""
+	_sync_active_map_code()
+	return _write_custom_maps_file()
+
+
+func _write_custom_maps_file() -> bool:
+	var out: Array[Dictionary] = []
+	for m in maps:
+		if not m.is_builtin:
+			out.append(m.to_dict())
+	var file := FileAccess.open(CUSTOM_MAPS_PATH, FileAccess.WRITE)
+	if file == null:
+		return false
+	file.store_string(JSON.stringify(out, "\t"))
+	file.close()
+	return true
+
+
+func get_map(map_code: String) -> BattlefieldMapDef:
+	for m in maps:
+		if m.code == map_code:
+			return m
+	return null
+
+
+func get_active_map() -> BattlefieldMapDef:
+	if not active_map_code.is_empty():
+		var found := get_map(active_map_code)
+		if found != null:
+			return found
+	for m in maps:
+		if m.is_default:
+			return m
+	return maps[0] if not maps.is_empty() else BattlefieldMapDef.new()
+
+
+func _sync_active_map_code() -> void:
+	if not active_map_code.is_empty() and get_map(active_map_code) != null:
+		return
+	for m in maps:
+		if m.is_default:
+			active_map_code = m.code
+			return
+	if not maps.is_empty():
+		active_map_code = maps[0].code
 
 
 func upsert_remote_entry(card_dict: Dictionary, creature_dict: Variant = null) -> void:

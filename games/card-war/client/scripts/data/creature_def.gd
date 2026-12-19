@@ -13,6 +13,12 @@ extends Resource
 @export var rarity: String = "THƯỜNG"
 @export var sprite_key: String = ""
 @export var artwork_path: String = ""
+## Độ lớn model khi đặt xuống sân: thang 1..10 (1 = 50% kích thước chuẩn, 10 = 100% kích thước tối đa hiện tại).
+@export_range(1, 10) var model_scale_level: int = 10
+
+const MIN_MODEL_SCALE_FACTOR := 0.5
+const MAX_MODEL_SCALE_FACTOR := 1.0
+const MODEL_SCALE_STEPS := 10
 
 ## Nội tại (kĩ năng thụ động)
 @export var passive_code: String = ""
@@ -37,6 +43,7 @@ static func from_dict(d: Dictionary) -> CreatureDef:
 	res.rarity = str(d.get("rarity", "THƯỜNG"))
 	res.sprite_key = str(d.get("spriteKey", d.get("sprite_key", res.code)))
 	res.artwork_path = str(d.get("artworkPath", d.get("artwork_path", "")))
+	res.model_scale_level = clampi(int(d.get("modelScaleLevel", d.get("model_scale_level", 10))), 1, MODEL_SCALE_STEPS)
 	res.passive_code = str(d.get("passiveCode", d.get("passive_code", "")))
 	res.passive_name = str(d.get("passiveName", d.get("passive_name", "")))
 	res.passive_description = str(d.get("passiveDescription", d.get("passive_description", "")))
@@ -58,6 +65,7 @@ func to_dict() -> Dictionary:
 		"rarity": rarity,
 		"spriteKey": sprite_key if not sprite_key.is_empty() else code,
 		"artworkPath": artwork_path,
+		"modelScaleLevel": clampi(model_scale_level, 1, MODEL_SCALE_STEPS),
 		"passiveCode": passive_code,
 		"passiveName": passive_name,
 		"passiveDescription": passive_description,
@@ -66,3 +74,12 @@ func to_dict() -> Dictionary:
 		"skillDescription": skill_description,
 		"skillCondition": skill_condition if not skill_condition.is_empty() else "ALWAYS",
 	}
+
+
+static func scale_level_to_factor(level: int) -> float:
+	var clamped := clampi(level, 1, MODEL_SCALE_STEPS)
+	return lerpf(MIN_MODEL_SCALE_FACTOR, MAX_MODEL_SCALE_FACTOR, float(clamped - 1) / float(MODEL_SCALE_STEPS - 1))
+
+
+func get_model_scale_factor() -> float:
+	return scale_level_to_factor(model_scale_level)

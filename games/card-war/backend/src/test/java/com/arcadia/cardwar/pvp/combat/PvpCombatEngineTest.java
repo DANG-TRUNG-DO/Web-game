@@ -60,17 +60,23 @@ class PvpCombatEngineTest {
         PvpCombatEngine.ActionOutcome wrongTurn = engine.summonCreature(PvpCombatEngine.TEAM_GUEST, 0, 0);
         assertThat(wrongTurn.ok()).isFalse();
 
-        // Host summons on land 0, attacks empty opposite land -> damages Guest hero
+        // Host summons on land 0; Turn 1 first player cannot attack
         PvpCombatEngine.ActionOutcome summon = engine.summonCreature(PvpCombatEngine.TEAM_HOST, 0, 0);
         assertThat(summon.ok()).isTrue();
 
-        PvpCombatEngine.ActionOutcome attack = engine.attackWithCreature(PvpCombatEngine.TEAM_HOST, "H_1");
-        assertThat(attack.ok()).isTrue();
-        assertThat(engine.buildSnapshotFor(PvpCombatEngine.TEAM_GUEST).get("myHeroHp")).isEqualTo(88); // 100 - (10+2)
+        PvpCombatEngine.ActionOutcome turn1Attack = engine.attackWithCreature(PvpCombatEngine.TEAM_HOST, "H_1");
+        assertThat(turn1Attack.ok()).isFalse();
+        assertThat(engine.buildSnapshotFor(PvpCombatEngine.TEAM_GUEST).get("myHeroHp")).isEqualTo(100);
 
         PvpCombatEngine.ActionOutcome endTurn = engine.endTurn(PvpCombatEngine.TEAM_HOST);
         assertThat(endTurn.ok()).isTrue();
         assertThat(engine.getActiveTeam()).isEqualTo(PvpCombatEngine.TEAM_GUEST);
+
+        // Guest (second player, Turn 2) summons on land 1 and CAN attack empty opposite land -> damages Host hero
+        assertThat(engine.summonCreature(PvpCombatEngine.TEAM_GUEST, 0, 1).ok()).isTrue();
+        PvpCombatEngine.ActionOutcome guestAttack = engine.attackWithCreature(PvpCombatEngine.TEAM_GUEST, "G_2");
+        assertThat(guestAttack.ok()).isTrue();
+        assertThat(engine.buildSnapshotFor(PvpCombatEngine.TEAM_HOST).get("myHeroHp")).isEqualTo(88); // 100 - (10+2)
     }
 
     @Test
@@ -111,6 +117,13 @@ class PvpCombatEngineTest {
         engine.startMatch(PvpCombatEngine.TEAM_HOST);
         assertThat(engine.summonCreature(PvpCombatEngine.TEAM_HOST, 0, 0).ok()).isTrue();
         assertThat(engine.summonCreature(PvpCombatEngine.TEAM_HOST, 0, 1).ok()).isTrue();
+
+        // Turn 1 first player cannot attackAll
+        assertThat(engine.attackAll(PvpCombatEngine.TEAM_HOST).ok()).isFalse();
+
+        // Advance to Host's second turn (Turn 3)
+        assertThat(engine.endTurn(PvpCombatEngine.TEAM_HOST).ok()).isTrue();
+        assertThat(engine.endTurn(PvpCombatEngine.TEAM_GUEST).ok()).isTrue();
 
         PvpCombatEngine.ActionOutcome allAtk = engine.attackAll(PvpCombatEngine.TEAM_HOST);
         assertThat(allAtk.ok()).isTrue();

@@ -49,6 +49,25 @@ func update_admin_card(card_code: String, payload: Dictionary) -> Dictionary:
 	)
 
 
+func create_admin_map(payload: Dictionary) -> Dictionary:
+	return await _request_json(HTTPClient.METHOD_POST, "/api/v1/admin/maps", payload)
+
+
+func update_admin_map(map_code: String, payload: Dictionary) -> Dictionary:
+	return await _request_json(
+		HTTPClient.METHOD_PUT,
+		"/api/v1/admin/maps/%s" % map_code.uri_encode(),
+		payload
+	)
+
+
+func delete_admin_map(map_code: String) -> Dictionary:
+	return await _request_json(
+		HTTPClient.METHOD_DELETE,
+		"/api/v1/admin/maps/%s" % map_code.uri_encode()
+	)
+
+
 func fetch_player_state() -> Dictionary:
 	return await _request_json(HTTPClient.METHOD_GET, "/api/v1/player/state")
 

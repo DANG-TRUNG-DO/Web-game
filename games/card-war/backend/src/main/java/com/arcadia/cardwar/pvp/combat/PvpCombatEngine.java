@@ -292,6 +292,7 @@ public class PvpCombatEngine {
     public ActionOutcome attackWithCreature(String team, String creatureId) {
         if (isGameOver()) return fail("Trận đấu đã kết thúc");
         if (!activeTeam.equals(team)) return fail("Chưa tới lượt của bạn");
+        if (turnNumber <= 1) return fail("Người chơi đi trước không được tấn công ở Lượt 1");
         if (currentStep.ordinal() > Step.ATTACK.ordinal()) return fail("Không thể tấn công ở bước hiện tại");
 
         PvpCreatureInstance attacker = getCreatureById(creatureId);
@@ -347,6 +348,7 @@ public class PvpCombatEngine {
     public ActionOutcome attackAll(String team) {
         if (isGameOver()) return fail("Trận đấu đã kết thúc");
         if (!activeTeam.equals(team)) return fail("Chưa tới lượt của bạn");
+        if (turnNumber <= 1) return fail("Người chơi đi trước không được tấn công ở Lượt 1");
         if (currentStep.ordinal() > Step.ATTACK.ordinal()) return fail("Không thể tấn công ở bước hiện tại");
 
         List<Map<String, Object>> allEvents = new ArrayList<>();

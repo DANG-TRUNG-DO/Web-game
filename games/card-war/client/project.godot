@@ -15,6 +15,10 @@ config/description="2D Cartoon Turn-Based Card Battle & Creature Collection"
 run/main_scene="res://scenes/boot/boot.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
 
+[autoload]
+
+CursorManager="*res://scripts/ui/cursor_manager.gd"
+
 [display]
 
 window/size/viewport_width=1280

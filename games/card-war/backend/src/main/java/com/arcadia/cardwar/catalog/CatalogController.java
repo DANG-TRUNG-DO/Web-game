@@ -14,15 +14,18 @@ public class CatalogController {
     private final CreatureDefinitionRepository creatureRepo;
     private final CardDefinitionRepository cardRepo;
     private final StageDefinitionRepository stageRepo;
+    private final BattlefieldMapRepository mapRepo;
 
     public CatalogController(
             CreatureDefinitionRepository creatureRepo,
             CardDefinitionRepository cardRepo,
-            StageDefinitionRepository stageRepo
+            StageDefinitionRepository stageRepo,
+            BattlefieldMapRepository mapRepo
     ) {
         this.creatureRepo = creatureRepo;
         this.cardRepo = cardRepo;
         this.stageRepo = stageRepo;
+        this.mapRepo = mapRepo;
     }
 
     @GetMapping
@@ -42,10 +45,19 @@ public class CatalogController {
                 ))
                 .toList();
 
-        return new CatalogResponse(creatures, cards, stages);
+        List<BattlefieldMapDto> maps = mapRepo.findAllByOrderByIdAsc().stream()
+                .map(BattlefieldMapDto::from)
+                .toList();
+
+        return new CatalogResponse(creatures, cards, stages, maps);
     }
 
-    public record CatalogResponse(List<CreatureDto> creatures, List<CardDto> cards, List<StageDto> stages) {}
+    public record CatalogResponse(
+            List<CreatureDto> creatures,
+            List<CardDto> cards,
+            List<StageDto> stages,
+            List<BattlefieldMapDto> maps
+    ) {}
 
     public record CreatureDto(
             String code, String name, String faction,
@@ -53,7 +65,7 @@ public class CatalogController {
             String rarity, String spriteKey, String passiveCode,
             String passiveName, String passiveDescription,
             String skillCode, String skillName, String skillDescription,
-            String skillCondition, String artworkPath, boolean isCustom
+            String skillCondition, String artworkPath, int modelScaleLevel, boolean isCustom
     ) {
         public static CreatureDto from(CreatureDefinition c) {
             return new CreatureDto(
@@ -62,7 +74,7 @@ public class CatalogController {
                     c.getRarity(), c.getSpriteKey(), c.getPassiveCode(),
                     c.getPassiveName(), c.getPassiveDescription(),
                     c.getSkillCode(), c.getSkillName(), c.getSkillDescription(),
-                    c.getSkillCondition(), c.getArtworkPath(), c.isCustom()
+                    c.getSkillCondition(), c.getArtworkPath(), c.getModelScaleLevel(), c.isCustom()
             );
         }
     }
@@ -87,4 +99,15 @@ public class CatalogController {
             String code, String name, String difficulty, String subtitle,
             List<String> enemyCreatures, List<String> enemyDeck, int rewardExp, int rewardGold
     ) {}
+
+    public record BattlefieldMapDto(
+            String code,
+            String name,
+            Map<String, Object> layout,
+            boolean isDefault
+    ) {
+        public static BattlefieldMapDto from(BattlefieldMapDefinition m) {
+            return new BattlefieldMapDto(m.getCode(), m.getName(), m.getLayoutJson(), m.isDefaultMap());
+        }
+    }
 }

@@ -1,13 +1,19 @@
 extends Control
 
-## Sảnh chính (MainMenu) hoàn toàn Tiếng Việt: Chọn Màn, Xây Bộ Bài, Bộ Sưu Tập, Lịch Sử Đấu.
+## Sảnh chính (MainMenu) hoàn toàn Tiếng Việt với giao diện 2D Cartoon (assets/ui).
 
 var _session: GameSession
 var _api: ApiClient
 
-var _profile_label: Label
+var _profile_name_label: Label
+var _profile_level_label: Label
+var _profile_exp_holder: Control
+var _profile_gold_label: Label
 var _status_badge: Label
+var _status_pill: PanelContainer
 var _creator_btn: Button
+var _map_creator_btn: Button
+var _map_selector_opt: OptionButton
 var _tab_container: TabContainer
 
 # Bộ bài đang chỉnh sửa
@@ -15,7 +21,6 @@ var _deck_name_edit: LineEdit
 var _draft_creatures: Array[String] = []
 var _draft_cards: Array[String] = []
 var _deck_status_label: Label
-var _deck_creatures_box: HFlowContainer
 var _deck_cards_grid: VBoxContainer
 var _deck_count_label: Label
 
@@ -83,87 +88,145 @@ func _load_deck_draft_from_session() -> void:
 
 func _build_ui() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
+	theme = CartoonUITheme.get_theme()
 
-	var bg := ColorRect.new()
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg.color = Color(0.08, 0.11, 0.19, 1.0)
-	add_child(bg)
+	# Nền giấy kẻ ô 2D Cartoon + tia nắng nhẹ
+	add_child(CartoonUITheme.create_paper_backdrop())
 
 	var margin := MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 20)
-	margin.add_theme_constant_override("margin_right", 20)
-	margin.add_theme_constant_override("margin_top", 14)
-	margin.add_theme_constant_override("margin_bottom", 14)
+	margin.add_theme_constant_override("margin_left", 18)
+	margin.add_theme_constant_override("margin_right", 18)
+	margin.add_theme_constant_override("margin_top", 12)
+	margin.add_theme_constant_override("margin_bottom", 12)
 	add_child(margin)
 
 	var root := VBoxContainer.new()
-	root.add_theme_constant_override("separation", 12)
+	root.add_theme_constant_override("separation", 10)
 	margin.add_child(root)
 
-	# Thanh tiêu đề
+	# ── THANH TIÊU ĐỀ (HEADER) ──────────────────────────────────────────────
 	var header_panel := PanelContainer.new()
-	var h_style := StyleBoxFlat.new()
-	h_style.bg_color = Color(0.12, 0.16, 0.27, 1.0)
-	h_style.border_width_left = 3
-	h_style.border_width_top = 3
-	h_style.border_width_right = 3
-	h_style.border_width_bottom = 3
-	h_style.border_color = Color(0.32, 0.42, 0.65)
-	h_style.corner_radius_top_left = 12
-	h_style.corner_radius_top_right = 12
-	h_style.corner_radius_bottom_left = 12
-	h_style.corner_radius_bottom_right = 12
-	h_style.content_margin_left = 18
-	h_style.content_margin_right = 18
-	h_style.content_margin_top = 12
-	h_style.content_margin_bottom = 12
-	header_panel.add_theme_stylebox_override("panel", h_style)
+	header_panel.add_theme_stylebox_override("panel", CartoonUITheme.make_card_panel_style(16, 10))
 	root.add_child(header_panel)
 
 	var h_row := HBoxContainer.new()
-	h_row.add_theme_constant_override("separation", 18)
+	h_row.add_theme_constant_override("separation", 12)
+	h_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	header_panel.add_child(h_row)
 
-	var title := Label.new()
-	title.text = "ARCADIA: ĐẠI CHIẾN THẺ BÀI"
-	title.add_theme_font_size_override("font_size", 20)
-	title.add_theme_color_override("font_color", Color(1.0, 0.86, 0.28))
-	h_row.add_child(title)
+	# Ruy-băng tên game
+	var title_banner := CartoonUITheme.create_ribbon_banner("ARCADIA: CARD WAR", Vector2(238, 46), 15)
+	h_row.add_child(title_banner)
 
-	_profile_label = Label.new()
-	_profile_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_profile_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_profile_label.clip_text = true
-	_profile_label.add_theme_font_size_override("font_size", 14)
-	_profile_label.add_theme_color_override("font_color", Color(0.94, 0.96, 1.0))
-	h_row.add_child(_profile_label)
+	# Cụm thông tin người chơi (Tên + Cấp/EXP + Vàng)
+	var profile_row := HBoxContainer.new()
+	profile_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	profile_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	profile_row.add_theme_constant_override("separation", 10)
+	h_row.add_child(profile_row)
+
+	var name_pill := PanelContainer.new()
+	name_pill.add_theme_stylebox_override("panel", CartoonUITheme.make_pill_style(CartoonUITheme.PAPER_WARM, CartoonUITheme.INK_DARK, 10, 4))
+	profile_row.add_child(name_pill)
+
+	var name_in := HBoxContainer.new()
+	name_in.add_theme_constant_override("separation", 6)
+	name_pill.add_child(name_in)
+
+	var user_ico := _make_icon_rect("home", 18)
+	if user_ico != null:
+		name_in.add_child(user_ico)
+
+	_profile_name_label = Label.new()
+	_profile_name_label.add_theme_font_size_override("font_size", 14)
+	_profile_name_label.add_theme_color_override("font_color", CartoonUITheme.INK_DARK)
+	name_in.add_child(_profile_name_label)
+
+	# Cấp & thanh EXP
+	var exp_pill := PanelContainer.new()
+	exp_pill.add_theme_stylebox_override("panel", CartoonUITheme.make_pill_style(Color(0.93, 0.98, 0.92, 1.0), CartoonUITheme.INK_DARK, 10, 4))
+	profile_row.add_child(exp_pill)
+
+	var exp_in := HBoxContainer.new()
+	exp_in.add_theme_constant_override("separation", 6)
+	exp_pill.add_child(exp_in)
+
+	var star_ico := _make_icon_rect("star", 17)
+	if star_ico != null:
+		exp_in.add_child(star_ico)
+
+	_profile_level_label = Label.new()
+	_profile_level_label.add_theme_font_size_override("font_size", 13)
+	_profile_level_label.add_theme_color_override("font_color", CartoonUITheme.INK_DARK)
+	exp_in.add_child(_profile_level_label)
+
+	_profile_exp_holder = Control.new()
+	_profile_exp_holder.custom_minimum_size = Vector2(76, 18)
+	_profile_exp_holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	exp_in.add_child(_profile_exp_holder)
+
+	# Vàng
+	var gold_pill := PanelContainer.new()
+	gold_pill.add_theme_stylebox_override("panel", CartoonUITheme.make_pill_style(Color(1.0, 0.95, 0.76, 1.0), CartoonUITheme.INK_DARK, 10, 4))
+	profile_row.add_child(gold_pill)
+
+	var gold_in := HBoxContainer.new()
+	gold_in.add_theme_constant_override("separation", 5)
+	gold_pill.add_child(gold_in)
+
+	var coin_ico := _make_icon_rect("coin", 18)
+	if coin_ico != null:
+		gold_in.add_child(coin_ico)
+
+	_profile_gold_label = Label.new()
+	_profile_gold_label.add_theme_font_size_override("font_size", 14)
+	_profile_gold_label.add_theme_color_override("font_color", CartoonUITheme.ACCENT_AMBER)
+	gold_in.add_child(_profile_gold_label)
+
+	# Badge Trực tuyến / Offline
+	_status_pill = PanelContainer.new()
+	h_row.add_child(_status_pill)
 
 	_status_badge = Label.new()
-	_status_badge.add_theme_font_size_override("font_size", 13)
-	h_row.add_child(_status_badge)
+	_status_badge.add_theme_font_size_override("font_size", 12)
+	_status_pill.add_child(_status_badge)
 
+	# Các nút thao tác nhanh bên phải
 	var dict_btn := Button.new()
-	dict_btn.text = "Từ Điển Thẻ"
-	dict_btn.custom_minimum_size = Vector2(124, 34)
+	dict_btn.text = "Từ Điển"
+	dict_btn.custom_minimum_size = Vector2(114, 38)
+	CartoonUITheme.style_button(dict_btn, "paper", "search", 16)
 	dict_btn.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/card_dictionary/card_dictionary.tscn"))
 	h_row.add_child(dict_btn)
 
 	_creator_btn = Button.new()
-	_creator_btn.text = "+ Tạo & Sửa Thẻ"
-	_creator_btn.custom_minimum_size = Vector2(142, 34)
+	_creator_btn.text = "Tạo Thẻ"
+	_creator_btn.custom_minimum_size = Vector2(114, 38)
 	_creator_btn.visible = _session.is_admin()
+	CartoonUITheme.style_button(_creator_btn, "sun", "plus", 16)
 	_creator_btn.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/card_creator/card_creator.tscn"))
 	h_row.add_child(_creator_btn)
 
+	_map_creator_btn = Button.new()
+	_map_creator_btn.text = "Tạo Bản Đồ"
+	_map_creator_btn.custom_minimum_size = Vector2(128, 38)
+	_map_creator_btn.visible = _session.is_admin()
+	CartoonUITheme.style_button(_map_creator_btn, "wood", "folder", 16)
+	_map_creator_btn.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/map_creator/map_creator.tscn"))
+	h_row.add_child(_map_creator_btn)
+
 	var sync_btn := Button.new()
 	sync_btn.text = "Đồng Bộ"
-	sync_btn.custom_minimum_size = Vector2(96, 34)
+	sync_btn.custom_minimum_size = Vector2(110, 38)
+	CartoonUITheme.style_button(sync_btn, "blue", "restart", 16)
 	sync_btn.pressed.connect(_on_sync_pressed)
 	h_row.add_child(sync_btn)
 
+	# ── KHU VỰC CÁC TAB CHÍNH ───────────────────────────────────────────────
 	_tab_container = TabContainer.new()
 	_tab_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_tab_container.tab_alignment = TabBar.ALIGNMENT_LEFT
 	root.add_child(_tab_container)
 
 	_tab_container.add_child(_build_stages_tab())
@@ -172,6 +235,13 @@ func _build_ui() -> void:
 	_tab_container.add_child(_build_deck_builder_tab())
 	_tab_container.add_child(_build_collection_tab())
 	_tab_container.add_child(_build_history_tab())
+
+	# Gắn icon cartoon cho từng tab
+	var tab_icons := ["play", "trophy", "search", "backpack", "star", "list"]
+	for i in range(tab_icons.size()):
+		var ico := CartoonUITheme.load_icon(tab_icons[i], 18)
+		if ico != null:
+			_tab_container.set_tab_icon(i, ico)
 
 
 func _build_dictionary_tab() -> Control:
@@ -183,64 +253,121 @@ func _build_dictionary_tab() -> Control:
 
 func _build_stages_tab() -> Control:
 	var page := VBoxContainer.new()
-	page.name = "Chiến Đấu (Chọn Màn)"
-	page.add_theme_constant_override("separation", 16)
+	page.name = "Chiến Đấu"
+	page.add_theme_constant_override("separation", 14)
+
+	# Thanh hướng dẫn nổi bật
+	var intro_pill := PanelContainer.new()
+	intro_pill.add_theme_stylebox_override("panel", CartoonUITheme.make_pill_style(CartoonUITheme.PAPER_WARM, CartoonUITheme.INK_DARK, 14, 8))
+	page.add_child(intro_pill)
+
+	var intro_row := HBoxContainer.new()
+	intro_row.add_theme_constant_override("separation", 10)
+	intro_pill.add_child(intro_row)
+
+	var info_ico := _make_icon_rect("info", 20)
+	if info_ico != null:
+		intro_row.add_child(info_ico)
 
 	var intro := Label.new()
-	intro.text = "Chọn ải PvE để bước vào chiến trường 5 Land (Không Energy — Mỗi quái vật đánh 1 lần/lượt vào ô đối diện):"
-	intro.add_theme_font_size_override("font_size", 15)
-	intro.add_theme_color_override("font_color", Color(0.86, 0.90, 0.98))
-	page.add_child(intro)
+	intro.text = "Chọn ải PvE để bước vào chiến trường 5 Land (Không Energy — Mỗi quái vật đánh 1 lần/lượt):"
+	intro.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	intro.add_theme_font_size_override("font_size", 14)
+	intro.add_theme_color_override("font_color", CartoonUITheme.INK_DARK)
+	intro_row.add_child(intro)
+
+	var map_lbl := Label.new()
+	map_lbl.text = "Bản đồ:"
+	map_lbl.add_theme_font_size_override("font_size", 13)
+	map_lbl.add_theme_color_override("font_color", CartoonUITheme.ACCENT_AMBER)
+	intro_row.add_child(map_lbl)
+
+	_map_selector_opt = OptionButton.new()
+	_map_selector_opt.custom_minimum_size = Vector2(210, 32)
+	_map_selector_opt.item_selected.connect(func(idx: int):
+		if idx >= 0 and idx < _session.catalog.maps.size():
+			_session.catalog.active_map_code = _session.catalog.maps[idx].code
+	)
+	intro_row.add_child(_map_selector_opt)
+	_refresh_map_selector()
 
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 18)
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	page.add_child(row)
 
+	var tape_tex := CartoonUITheme.load_raw_texture("%s/ui/decor/tape.png" % CartoonUITheme.MP_ROOT)
+
 	for i in range(_session.catalog.stages.size()):
 		var stage: StageDef = _session.catalog.stages[i]
+		var diff_col := _difficulty_color(stage.difficulty)
+
+		var card_col := VBoxContainer.new()
+		card_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		card_col.add_theme_constant_override("separation", -10)
+		row.add_child(card_col)
+
+		# Băng keo trang trí trên đỉnh thẻ ải
+		if tape_tex != null:
+			var tape := TextureRect.new()
+			tape.texture = tape_tex
+			tape.custom_minimum_size = Vector2(116, 26)
+			tape.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			tape.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			tape.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+			tape.z_index = 2
+			card_col.add_child(tape)
+
 		var card := PanelContainer.new()
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var st := StyleBoxFlat.new()
-		st.bg_color = Color(0.14, 0.18, 0.29, 1.0)
-		st.border_width_left = 3
-		st.border_width_top = 3
-		st.border_width_right = 3
-		st.border_width_bottom = 3
-		st.border_color = _difficulty_color(stage.difficulty)
-		st.corner_radius_top_left = 14
-		st.corner_radius_top_right = 14
-		st.corner_radius_bottom_left = 14
-		st.corner_radius_bottom_right = 14
-		st.content_margin_left = 20
-		st.content_margin_right = 20
-		st.content_margin_top = 20
-		st.content_margin_bottom = 20
-		card.add_theme_stylebox_override("panel", st)
-		row.add_child(card)
+		card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		card.add_theme_stylebox_override("panel", CartoonUITheme.make_card_panel_style(20, 18, _difficulty_card_tint(stage.difficulty)))
+		card_col.add_child(card)
 
 		var vbox := VBoxContainer.new()
-		vbox.add_theme_constant_override("separation", 12)
+		vbox.add_theme_constant_override("separation", 10)
 		card.add_child(vbox)
 
+		# Pill độ khó
+		var diff_pill := PanelContainer.new()
+		diff_pill.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		diff_pill.add_theme_stylebox_override("panel", CartoonUITheme.make_pill_style(Color(diff_col.r, diff_col.g, diff_col.b, 0.16), diff_col, 10, 3))
+		vbox.add_child(diff_pill)
+
+		var diff_row := HBoxContainer.new()
+		diff_row.add_theme_constant_override("separation", 6)
+		diff_pill.add_child(diff_row)
+
+		var diff_ico := _make_icon_rect("trophy" if stage.difficulty in ["TRÙM CUỐI", "BOSS"] else "star", 16)
+		if diff_ico != null:
+			diff_row.add_child(diff_ico)
+
 		var diff := Label.new()
-		diff.text = "[ %s ]" % stage.difficulty
-		diff.add_theme_font_size_override("font_size", 14)
-		diff.add_theme_color_override("font_color", _difficulty_color(stage.difficulty))
-		vbox.add_child(diff)
+		diff.text = stage.difficulty
+		diff.add_theme_font_size_override("font_size", 13)
+		diff.add_theme_color_override("font_color", diff_col)
+		diff_row.add_child(diff)
 
 		var s_name := Label.new()
 		s_name.text = stage.display_name
-		s_name.add_theme_font_size_override("font_size", 22)
-		s_name.add_theme_color_override("font_color", Color.WHITE)
+		s_name.add_theme_font_size_override("font_size", 21)
+		s_name.add_theme_color_override("font_color", CartoonUITheme.INK_DARK)
 		vbox.add_child(s_name)
 
 		var sub := Label.new()
 		sub.text = stage.subtitle
 		sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		sub.add_theme_font_size_override("font_size", 14)
-		sub.add_theme_color_override("font_color", Color(0.80, 0.85, 0.94))
+		sub.add_theme_font_size_override("font_size", 13)
+		sub.add_theme_color_override("font_color", CartoonUITheme.INK_MUTED)
 		vbox.add_child(sub)
+
+		# Khung danh sách quái chủ lực của địch
+		var enemy_box := PanelContainer.new()
+		enemy_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		enemy_box.add_theme_stylebox_override("panel", CartoonUITheme.make_pill_style(Color(1.0, 0.96, 0.92, 0.9), Color(0.84, 0.76, 0.66, 1.0), 12, 10))
+		vbox.add_child(enemy_box)
 
 		var enemies_names: PackedStringArray = PackedStringArray()
 		for code in stage.enemy_creatures:
@@ -249,21 +376,43 @@ func _build_stages_tab() -> Control:
 
 		var enemies_lbl := Label.new()
 		enemies_lbl.text = "Quái chủ lực của địch:\n• " + "\n• ".join(enemies_names)
-		enemies_lbl.add_theme_font_size_override("font_size", 14)
-		enemies_lbl.add_theme_color_override("font_color", Color(1.0, 0.78, 0.72))
-		vbox.add_child(enemies_lbl)
+		enemies_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		enemies_lbl.add_theme_font_size_override("font_size", 13)
+		enemies_lbl.add_theme_color_override("font_color", CartoonUITheme.INK_WARM)
+		enemy_box.add_child(enemies_lbl)
 
-		var reward_lbl := Label.new()
-		reward_lbl.text = "Thưởng chiến thắng: +%d EXP  |  +%d Vàng" % [stage.reward_exp, stage.reward_gold]
-		reward_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		reward_lbl.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-		reward_lbl.add_theme_font_size_override("font_size", 15)
-		reward_lbl.add_theme_color_override("font_color", Color(1.0, 0.88, 0.34))
-		vbox.add_child(reward_lbl)
+		# Phần thưởng chiến thắng với icon
+		var reward_pill := PanelContainer.new()
+		reward_pill.add_theme_stylebox_override("panel", CartoonUITheme.make_pill_style(Color(1.0, 0.96, 0.80, 1.0), CartoonUITheme.ACCENT_AMBER, 10, 6))
+		vbox.add_child(reward_pill)
+
+		var reward_row := HBoxContainer.new()
+		reward_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		reward_row.add_theme_constant_override("separation", 10)
+		reward_pill.add_child(reward_row)
+
+		var r_star := _make_icon_rect("star", 17)
+		if r_star != null:
+			reward_row.add_child(r_star)
+		var exp_lbl := Label.new()
+		exp_lbl.text = "+%d EXP" % stage.reward_exp
+		exp_lbl.add_theme_font_size_override("font_size", 14)
+		exp_lbl.add_theme_color_override("font_color", CartoonUITheme.INK_DARK)
+		reward_row.add_child(exp_lbl)
+
+		var r_coin := _make_icon_rect("coin", 17)
+		if r_coin != null:
+			reward_row.add_child(r_coin)
+		var gold_lbl := Label.new()
+		gold_lbl.text = "+%d Vàng" % stage.reward_gold
+		gold_lbl.add_theme_font_size_override("font_size", 14)
+		gold_lbl.add_theme_color_override("font_color", CartoonUITheme.ACCENT_AMBER)
+		reward_row.add_child(gold_lbl)
 
 		var play_btn := Button.new()
 		play_btn.text = "VÀO TRẬN NGAY"
-		play_btn.custom_minimum_size = Vector2(0, 46)
+		play_btn.custom_minimum_size = Vector2(0, 48)
+		CartoonUITheme.style_button(play_btn, "sun", "play", 20)
 		var stage_idx := i
 		play_btn.pressed.connect(func(): _launch_battle(stage_idx))
 		vbox.add_child(play_btn)
@@ -274,40 +423,48 @@ func _build_stages_tab() -> Control:
 func _build_deck_builder_tab() -> Control:
 	var page := VBoxContainer.new()
 	page.name = "Xây Bộ Bài"
-	page.add_theme_constant_override("separation", 12)
+	page.add_theme_constant_override("separation", 10)
+
+	var top_card := PanelContainer.new()
+	top_card.add_theme_stylebox_override("panel", CartoonUITheme.make_pill_style(CartoonUITheme.PAPER_WARM, CartoonUITheme.INK_DARK, 14, 10))
+	page.add_child(top_card)
 
 	var top_bar := HBoxContainer.new()
 	top_bar.add_theme_constant_override("separation", 12)
-	page.add_child(top_bar)
+	top_card.add_child(top_bar)
 
 	var name_lbl := Label.new()
 	name_lbl.text = "Tên Bộ Bài:"
+	name_lbl.add_theme_font_size_override("font_size", 14)
+	name_lbl.add_theme_color_override("font_color", CartoonUITheme.INK_DARK)
 	top_bar.add_child(name_lbl)
 
 	_deck_name_edit = LineEdit.new()
 	_deck_name_edit.text = str(_session.get_active_deck().get("name", "Đội Hình Khởi Đầu"))
-	_deck_name_edit.custom_minimum_size = Vector2(260, 34)
+	_deck_name_edit.custom_minimum_size = Vector2(250, 38)
 	top_bar.add_child(_deck_name_edit)
 
 	_deck_count_label = Label.new()
 	_deck_count_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_deck_count_label.add_theme_font_size_override("font_size", 15)
+	_deck_count_label.add_theme_font_size_override("font_size", 14)
 	top_bar.add_child(_deck_count_label)
 
 	var save_btn := Button.new()
 	save_btn.text = "Lưu Bộ Bài"
-	save_btn.custom_minimum_size = Vector2(140, 38)
+	save_btn.custom_minimum_size = Vector2(150, 40)
+	CartoonUITheme.style_button(save_btn, "green", "save", 18)
 	save_btn.pressed.connect(_on_save_deck_pressed)
 	top_bar.add_child(save_btn)
 
 	_deck_status_label = Label.new()
 	_deck_status_label.add_theme_font_size_override("font_size", 13)
-	_deck_status_label.add_theme_color_override("font_color", Color(0.70, 0.88, 1.0))
+	_deck_status_label.add_theme_color_override("font_color", CartoonUITheme.ACCENT_BLUE)
 	page.add_child(_deck_status_label)
 
 	var card_title := Label.new()
 	card_title.text = "Lắp Bộ Bài (Tối thiểu 15 lá — Quái Vật + Phép, tối đa 3 bản sao mỗi lá):"
-	card_title.add_theme_font_size_override("font_size", 15)
+	card_title.add_theme_font_size_override("font_size", 14)
+	card_title.add_theme_color_override("font_color", CartoonUITheme.INK_MUTED)
 	page.add_child(card_title)
 
 	var scroll := ScrollContainer.new()
@@ -316,7 +473,7 @@ func _build_deck_builder_tab() -> Control:
 
 	_deck_cards_grid = VBoxContainer.new()
 	_deck_cards_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_deck_cards_grid.add_theme_constant_override("separation", 6)
+	_deck_cards_grid.add_theme_constant_override("separation", 8)
 	scroll.add_child(_deck_cards_grid)
 
 	return page
@@ -327,7 +484,7 @@ func _build_collection_tab() -> Control:
 	scroll.name = "Bộ Sưu Tập"
 	_collection_box = VBoxContainer.new()
 	_collection_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_collection_box.add_theme_constant_override("separation", 10)
+	_collection_box.add_theme_constant_override("separation", 12)
 	scroll.add_child(_collection_box)
 	return scroll
 
@@ -337,12 +494,17 @@ func _build_history_tab() -> Control:
 	page.name = "Lịch Sử Đấu"
 	page.add_theme_constant_override("separation", 10)
 
+	var top_bar := HBoxContainer.new()
+	top_bar.add_theme_constant_override("separation", 12)
+	page.add_child(top_bar)
+
 	var refresh_btn := Button.new()
 	refresh_btn.text = "Tải Lại Lịch Sử"
-	refresh_btn.custom_minimum_size = Vector2(160, 34)
+	refresh_btn.custom_minimum_size = Vector2(172, 38)
 	refresh_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	CartoonUITheme.style_button(refresh_btn, "blue", "restart", 17)
 	refresh_btn.pressed.connect(_load_history)
-	page.add_child(refresh_btn)
+	top_bar.add_child(refresh_btn)
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -359,17 +521,27 @@ func _build_history_tab() -> Control:
 func _refresh_profile_bar() -> void:
 	var exp_needed := 100 * _session.level
 	var role_tag := " [ADMIN]" if _session.is_admin() else ""
-	_profile_label.text = "%s%s   •   Cấp %d (%d/%d EXP)   •   Vàng: %d" % [
-		_session.display_name, role_tag, _session.level, _session.exp, exp_needed, _session.gold
-	]
+	_profile_name_label.text = "%s%s" % [_session.display_name, role_tag]
+	_profile_level_label.text = "Cấp %d (%d/%d)" % [_session.level, _session.exp, exp_needed]
+	_profile_gold_label.text = "%d" % _session.gold
+
+	if _profile_exp_holder != null:
+		for ch in _profile_exp_holder.get_children():
+			ch.queue_free()
+		_profile_exp_holder.add_child(CartoonUITheme.create_exp_meter(float(_session.exp), float(exp_needed), Vector2(76, 18)))
+
 	if _creator_btn != null:
 		_creator_btn.visible = _session.is_admin()
+	if _map_creator_btn != null:
+		_map_creator_btn.visible = _session.is_admin()
 	if _session.online_mode:
-		_status_badge.text = "TRỰC TUYẾN (Backend :8081)"
-		_status_badge.add_theme_color_override("font_color", Color(0.32, 0.94, 0.52))
+		_status_badge.text = "TRỰC TUYẾN"
+		_status_badge.add_theme_color_override("font_color", CartoonUITheme.ACCENT_GREEN)
+		_status_pill.add_theme_stylebox_override("panel", CartoonUITheme.make_pill_style(Color(0.86, 0.98, 0.89, 1.0), CartoonUITheme.ACCENT_GREEN, 10, 4))
 	else:
-		_status_badge.text = "CHẾ ĐỘ OFFLINE"
-		_status_badge.add_theme_color_override("font_color", Color(1.0, 0.74, 0.28))
+		_status_badge.text = "OFFLINE"
+		_status_badge.add_theme_color_override("font_color", CartoonUITheme.ACCENT_AMBER)
+		_status_pill.add_theme_stylebox_override("panel", CartoonUITheme.make_pill_style(Color(1.0, 0.94, 0.80, 1.0), CartoonUITheme.ACCENT_AMBER, 10, 4))
 
 
 func _rebuild_deck_builder() -> void:
@@ -377,49 +549,79 @@ func _rebuild_deck_builder() -> void:
 		ch.queue_free()
 
 	var deck := _session.get_active_deck()
-	_deck_count_label.text = "Số lá trong bộ bài: %d (Tối thiểu 15)   |   Phiên bản: v%d" % [
+	_deck_count_label.text = "Số lá trong bộ bài: %d (Tối thiểu 15)  •  v%d" % [
 		_draft_cards.size(), int(deck.get("version", 0))
 	]
 	if _draft_cards.size() >= 15:
-		_deck_count_label.add_theme_color_override("font_color", Color(0.42, 0.96, 0.56))
+		_deck_count_label.add_theme_color_override("font_color", CartoonUITheme.ACCENT_GREEN)
 	else:
-		_deck_count_label.add_theme_color_override("font_color", Color(1.0, 0.68, 0.28))
+		_deck_count_label.add_theme_color_override("font_color", CartoonUITheme.ACCENT_RED)
 
 	for code in _session.catalog.cards.keys():
 		var card: CardDef = _session.catalog.get_card(code)
 		var owned_qty := int(_session.owned_cards.get(code, 3))
 		var in_deck := _count_in_draft(code)
 
+		var row_card := PanelContainer.new()
+		var row_bg := Color(0.95, 0.99, 0.93, 1.0) if in_deck > 0 else CartoonUITheme.PAPER_CREAM
+		var row_border := CartoonUITheme.ACCENT_GREEN if in_deck > 0 else Color(0.76, 0.72, 0.64, 1.0)
+		row_card.add_theme_stylebox_override("panel", CartoonUITheme.make_pill_style(row_bg, row_border, 12, 7))
+		var cdef: CreatureDef = _session.catalog.get_creature(card.creature_code) if card.is_creature_card() else null
+		row_card.tooltip_text = CardUI._build_tooltip_text(card, cdef, cdef.faction if cdef != null else "PHÉP")
+		_deck_cards_grid.add_child(row_card)
+
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)
-		_deck_cards_grid.add_child(row)
+		row_card.add_child(row)
 
-		var type_vi := "QUÁI VẬT" if card.is_creature_card() else "PHÉP"
+		var is_creature := card.is_creature_card()
+		var badge_pill := PanelContainer.new()
+		badge_pill.custom_minimum_size = Vector2(90, 0)
+		var badge_bg := Color(1.0, 0.92, 0.76, 1.0) if is_creature else Color(0.86, 0.94, 1.0, 1.0)
+		var badge_col := CartoonUITheme.ACCENT_AMBER if is_creature else CartoonUITheme.ACCENT_BLUE
+		badge_pill.add_theme_stylebox_override("panel", CartoonUITheme.make_pill_style(badge_bg, badge_col, 8, 2))
+		row.add_child(badge_pill)
+
+		var badge_lbl := Label.new()
+		badge_lbl.text = "QUÁI VẬT" if is_creature else "BÀI PHÉP"
+		badge_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		badge_lbl.add_theme_font_size_override("font_size", 11)
+		badge_lbl.add_theme_color_override("font_color", badge_col)
+		badge_pill.add_child(badge_lbl)
+
 		var lbl := Label.new()
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		lbl.clip_text = true
-		lbl.text = "[%s] %s — %s   |   Sở hữu: %d" % [
-			type_vi, card.display_name, card.description, owned_qty
-		]
+		lbl.text = "%s — %s" % [card.display_name, card.description]
+		lbl.add_theme_font_size_override("font_size", 13)
+		lbl.add_theme_color_override("font_color", CartoonUITheme.INK_DARK)
 		row.add_child(lbl)
 
+		var owned_lbl := Label.new()
+		owned_lbl.text = "Có: x%d" % owned_qty
+		owned_lbl.add_theme_font_size_override("font_size", 12)
+		owned_lbl.add_theme_color_override("font_color", CartoonUITheme.INK_MUTED)
+		row.add_child(owned_lbl)
+
 		var minus_btn := Button.new()
-		minus_btn.text = "-"
-		minus_btn.custom_minimum_size = Vector2(36, 30)
+		minus_btn.custom_minimum_size = Vector2(36, 32)
+		CartoonUITheme.style_button(minus_btn, "red", "minus", 14)
 		minus_btn.disabled = in_deck <= 0
 		var cc := str(code)
 		minus_btn.pressed.connect(func(): _change_draft_card(cc, -1))
 		row.add_child(minus_btn)
 
 		var qty_lbl := Label.new()
-		qty_lbl.text = " %d / 3 " % in_deck
-		qty_lbl.custom_minimum_size = Vector2(56, 0)
+		qty_lbl.text = "%d / 3" % in_deck
+		qty_lbl.custom_minimum_size = Vector2(52, 0)
 		qty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		qty_lbl.add_theme_font_size_override("font_size", 14)
+		qty_lbl.add_theme_color_override("font_color", CartoonUITheme.ACCENT_GREEN if in_deck > 0 else CartoonUITheme.INK_MUTED)
 		row.add_child(qty_lbl)
 
 		var plus_btn := Button.new()
-		plus_btn.text = "+"
-		plus_btn.custom_minimum_size = Vector2(36, 30)
+		plus_btn.custom_minimum_size = Vector2(36, 32)
+		CartoonUITheme.style_button(plus_btn, "green", "plus", 14)
 		plus_btn.disabled = in_deck >= mini(3, owned_qty) or _draft_cards.size() >= 60
 		plus_btn.pressed.connect(func(): _change_draft_card(cc, 1))
 		row.add_child(plus_btn)
@@ -470,6 +672,7 @@ func _ensure_valid_background_creatures() -> void:
 func _on_save_deck_pressed() -> void:
 	if _draft_cards.size() < 15:
 		_deck_status_label.text = "Bộ bài cần có tối thiểu 15 lá bài (hiện có %d/15)!" % _draft_cards.size()
+		_deck_status_label.add_theme_color_override("font_color", CartoonUITheme.ACCENT_RED)
 		return
 	_ensure_valid_background_creatures()
 
@@ -487,53 +690,112 @@ func _on_save_deck_pressed() -> void:
 		active["version"] = version + 1
 		_session.save_local_custom_deck(active)
 		_deck_status_label.text = "Đã lưu bộ bài cục bộ (bao gồm thẻ tự tạo) — sẵn sàng chiến đấu!"
+		_deck_status_label.add_theme_color_override("font_color", CartoonUITheme.ACCENT_GREEN)
 		_rebuild_deck_builder()
 		return
 
 	_deck_status_label.text = "Đang lưu bộ bài lên máy chủ (v%d)..." % version
+	_deck_status_label.add_theme_color_override("font_color", CartoonUITheme.ACCENT_BLUE)
 	var res := await _api.update_deck(deck_id, new_name, _draft_creatures, _draft_cards, version)
 	if res["ok"] and res["data"] is Dictionary:
 		_session.replace_deck(res["data"])
 		_load_deck_draft_from_session()
 		_deck_status_label.text = "Lưu thành công! Phiên bản mới: v%d" % int(res["data"].get("version", version + 1))
+		_deck_status_label.add_theme_color_override("font_color", CartoonUITheme.ACCENT_GREEN)
 		_rebuild_deck_builder()
 	elif int(res["status"]) == 409:
 		_deck_status_label.text = "Xung đột phiên bản (409)! Đang tải lại bộ bài mới nhất..."
+		_deck_status_label.add_theme_color_override("font_color", CartoonUITheme.ACCENT_AMBER)
 		await _on_sync_pressed()
 	else:
 		_deck_status_label.text = "Lưu thất bại: %s" % str(res["error"])
+		_deck_status_label.add_theme_color_override("font_color", CartoonUITheme.ACCENT_RED)
 
 
 func _rebuild_collection() -> void:
 	for ch in _collection_box.get_children():
 		ch.queue_free()
 
+	var h1_row := HBoxContainer.new()
+	h1_row.add_theme_constant_override("separation", 8)
+	_collection_box.add_child(h1_row)
+	var h1_ico := _make_icon_rect("star", 20)
+	if h1_ico != null:
+		h1_row.add_child(h1_ico)
 	var h1 := Label.new()
 	h1.text = "QUÁI VẬT (%d / %d Đã Mở Khóa)" % [_session.owned_creatures.size(), _session.catalog.creatures.size()]
-	h1.add_theme_font_size_override("font_size", 18)
-	h1.add_theme_color_override("font_color", Color(1.0, 0.86, 0.30))
-	_collection_box.add_child(h1)
+	h1.add_theme_font_size_override("font_size", 17)
+	h1.add_theme_color_override("font_color", CartoonUITheme.INK_DARK)
+	h1_row.add_child(h1)
+
+	var creature_flow := HFlowContainer.new()
+	creature_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	creature_flow.add_theme_constant_override("h_separation", 12)
+	creature_flow.add_theme_constant_override("v_separation", 12)
+	_collection_box.add_child(creature_flow)
 
 	for code in _session.catalog.creatures.keys():
 		var c: CreatureDef = _session.catalog.get_creature(code)
 		var owned := _session.owned_creatures.has(code)
-		var lbl := Label.new()
-		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		lbl.text = "%s  %s [%s] — HP %d | ATK %d | DEF %d\n   • Nội tại (%s): %s\n   • Kĩ năng (%s): %s" % [
-			"[ĐÃ SỞ HỮU]" if owned else "[CHƯA MỞ]",
-			c.display_name, c.faction, c.base_hp, c.base_atk, c.base_def,
-			c.passive_name, c.passive_description,
-			c.skill_name, c.skill_description
-		]
-		lbl.add_theme_color_override("font_color", Color.WHITE if owned else Color(0.55, 0.58, 0.66))
-		_collection_box.add_child(lbl)
 
+		var c_panel := PanelContainer.new()
+		c_panel.custom_minimum_size = Vector2(360, 0)
+		var bg := CartoonUITheme.PAPER_WARM if owned else Color(0.92, 0.91, 0.88, 0.85)
+		var bd := CartoonUITheme.INK_DARK if owned else Color(0.62, 0.64, 0.70, 1.0)
+		c_panel.add_theme_stylebox_override("panel", CartoonUITheme.make_pill_style(bg, bd, 14, 10))
+		c_panel.tooltip_text = "%s [%s]\nHP: %d  |  ATK: %d  |  DEF: %d\n• Nội tại (%s): %s\n• Kĩ năng (%s): %s" % [
+			c.display_name, c.faction, c.base_hp, c.base_atk, c.base_def,
+			c.passive_name, c.passive_description, c.skill_name, c.skill_description
+		]
+		creature_flow.add_child(c_panel)
+
+		var cv := VBoxContainer.new()
+		cv.add_theme_constant_override("separation", 4)
+		c_panel.add_child(cv)
+
+		var head := HBoxContainer.new()
+		head.add_theme_constant_override("separation", 8)
+		cv.add_child(head)
+
+		var c_name := Label.new()
+		c_name.text = "%s [%s]" % [c.display_name, c.faction]
+		c_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		c_name.add_theme_font_size_override("font_size", 15)
+		c_name.add_theme_color_override("font_color", CartoonUITheme.INK_DARK if owned else CartoonUITheme.INK_MUTED)
+		head.add_child(c_name)
+
+		var own_lbl := Label.new()
+		own_lbl.text = "ĐÃ SỞ HỮU" if owned else "CHƯA MỞ"
+		own_lbl.add_theme_font_size_override("font_size", 11)
+		own_lbl.add_theme_color_override("font_color", CartoonUITheme.ACCENT_GREEN if owned else CartoonUITheme.INK_MUTED)
+		head.add_child(own_lbl)
+
+		var stats := Label.new()
+		stats.text = "HP %d  •  ATK %d  •  DEF %d" % [c.base_hp, c.base_atk, c.base_def]
+		stats.add_theme_font_size_override("font_size", 13)
+		stats.add_theme_color_override("font_color", CartoonUITheme.ACCENT_AMBER if owned else CartoonUITheme.INK_MUTED)
+		cv.add_child(stats)
+
+		var detail := Label.new()
+		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		detail.text = "• Nội tại (%s): %s\n• Kĩ năng (%s): %s" % [
+			c.passive_name, c.passive_description, c.skill_name, c.skill_description
+		]
+		detail.add_theme_font_size_override("font_size", 12)
+		detail.add_theme_color_override("font_color", CartoonUITheme.INK_MUTED)
+		cv.add_child(detail)
+
+	var h2_row := HBoxContainer.new()
+	h2_row.add_theme_constant_override("separation", 8)
+	_collection_box.add_child(h2_row)
+	var h2_ico := _make_icon_rect("backpack", 20)
+	if h2_ico != null:
+		h2_row.add_child(h2_ico)
 	var h2 := Label.new()
-	h2.text = "\nKHO THẺ BÀI ĐANG SỞ HỮU (%d Loại Bài — bấm vào thẻ để chỉnh sửa)" % _session.catalog.cards.size()
-	h2.add_theme_font_size_override("font_size", 18)
-	h2.add_theme_color_override("font_color", Color(0.45, 0.85, 1.0))
-	_collection_box.add_child(h2)
+	h2.text = "KHO THẺ BÀI ĐANG SỞ HỮU (%d Loại Bài — bấm vào thẻ để chỉnh sửa)" % _session.catalog.cards.size()
+	h2.add_theme_font_size_override("font_size", 17)
+	h2.add_theme_color_override("font_color", CartoonUITheme.ACCENT_BLUE)
+	h2_row.add_child(h2)
 
 	var flow := HFlowContainer.new()
 	flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -554,7 +816,7 @@ func _rebuild_collection() -> void:
 		var qty := int(_session.owned_cards.get(code, 3))
 
 		var slot := Control.new()
-		slot.custom_minimum_size = Vector2(sw + 4, sh + 22)
+		slot.custom_minimum_size = Vector2(sw + 4, sh + 24)
 		flow.add_child(slot)
 
 		var card_ui := CardUI.new()
@@ -569,12 +831,12 @@ func _rebuild_collection() -> void:
 		)
 
 		var qty_lbl := Label.new()
-		qty_lbl.position = Vector2(0, sh + 2)
-		qty_lbl.size = Vector2(sw + 4, 18)
+		qty_lbl.position = Vector2(0, sh + 3)
+		qty_lbl.size = Vector2(sw + 4, 19)
 		qty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		qty_lbl.text = "Sở hữu: x%d" % qty
 		qty_lbl.add_theme_font_size_override("font_size", 12)
-		qty_lbl.add_theme_color_override("font_color", Color(0.92, 0.96, 1.0))
+		qty_lbl.add_theme_color_override("font_color", CartoonUITheme.INK_DARK)
 		slot.add_child(qty_lbl)
 
 
@@ -583,42 +845,74 @@ func _load_history() -> void:
 		ch.queue_free()
 
 	if not _session.online_mode:
+		var offline_card := PanelContainer.new()
+		offline_card.add_theme_stylebox_override("panel", CartoonUITheme.make_pill_style(CartoonUITheme.PAPER_WARM, CartoonUITheme.ACCENT_AMBER, 14, 10))
+		_history_box.add_child(offline_card)
 		var lbl := Label.new()
 		lbl.text = "Chế độ Offline: hãy bật Card War Backend (:8081) với profile 'dev' để lưu Lịch Sử Đấu."
-		lbl.add_theme_color_override("font_color", Color(0.85, 0.82, 0.68))
-		_history_box.add_child(lbl)
+		lbl.add_theme_color_override("font_color", CartoonUITheme.ACCENT_AMBER)
+		offline_card.add_child(lbl)
 		return
 
 	var res := await _api.fetch_match_history("", 20)
 	if not res["ok"] or not (res["data"] is Dictionary):
 		var err_lbl := Label.new()
 		err_lbl.text = "Không tải được lịch sử: %s" % str(res["error"])
+		err_lbl.add_theme_color_override("font_color", CartoonUITheme.ACCENT_RED)
 		_history_box.add_child(err_lbl)
 		return
 
 	var items: Array = res["data"].get("items", [])
 	if items.is_empty():
+		var empty_card := PanelContainer.new()
+		empty_card.add_theme_stylebox_override("panel", CartoonUITheme.make_pill_style(CartoonUITheme.PAPER_WARM, CartoonUITheme.INK_MUTED, 14, 10))
+		_history_box.add_child(empty_card)
 		var empty_lbl := Label.new()
 		empty_lbl.text = "Chưa có trận đấu nào. Hãy chọn màn ở tab Chiến Đấu để bắt đầu!"
-		_history_box.add_child(empty_lbl)
+		empty_lbl.add_theme_color_override("font_color", CartoonUITheme.INK_MUTED)
+		empty_card.add_child(empty_lbl)
 		return
 
 	for item in items:
 		if not (item is Dictionary):
 			continue
-		var lbl := Label.new()
 		var res_str := str(item.get("result", ""))
-		var res_vi := "THẮNG" if res_str == "WIN" else "THUA"
-		lbl.text = "[%s]  Ải: %s  |  Điểm: %d  |  +%d EXP  +%d Vàng  |  %d giây" % [
-			res_vi,
+		var is_win := (res_str == "WIN")
+		var res_vi := "CHIẾN THẮNG" if is_win else "THẤT BẠI"
+
+		var row_card := PanelContainer.new()
+		var bg := Color(0.90, 0.98, 0.92, 1.0) if is_win else Color(1.0, 0.93, 0.93, 1.0)
+		var bd := CartoonUITheme.ACCENT_GREEN if is_win else CartoonUITheme.ACCENT_RED
+		row_card.add_theme_stylebox_override("panel", CartoonUITheme.make_pill_style(bg, bd, 14, 9))
+		_history_box.add_child(row_card)
+
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		row_card.add_child(row)
+
+		var ico := _make_icon_rect("trophy" if is_win else "close", 20)
+		if ico != null:
+			row.add_child(ico)
+
+		var badge := Label.new()
+		badge.text = "[%s]" % res_vi
+		badge.custom_minimum_size = Vector2(118, 0)
+		badge.add_theme_font_size_override("font_size", 14)
+		badge.add_theme_color_override("font_color", bd)
+		row.add_child(badge)
+
+		var lbl := Label.new()
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lbl.text = "Ải: %s   •   Điểm: %d   •   +%d EXP   +%d Vàng   •   %d giây" % [
 			str(item.get("stageCode", "")),
 			int(item.get("score", 0)),
 			int(item.get("expGained", 0)),
 			int(item.get("goldGained", 0)),
 			int(item.get("durationSeconds", 0)),
 		]
-		lbl.add_theme_color_override("font_color", Color(0.36, 0.94, 0.54) if res_str == "WIN" else Color(1.0, 0.48, 0.44))
-		_history_box.add_child(lbl)
+		lbl.add_theme_font_size_override("font_size", 14)
+		lbl.add_theme_color_override("font_color", CartoonUITheme.INK_DARK)
+		row.add_child(lbl)
 
 
 func _on_sync_pressed() -> void:
@@ -633,6 +927,7 @@ func _on_sync_pressed() -> void:
 		_load_deck_draft_from_session()
 		_deck_name_edit.text = str(_session.get_active_deck().get("name", "Đội Hình Khởi Đầu"))
 		_refresh_profile_bar()
+		_refresh_map_selector()
 		_rebuild_deck_builder()
 		_rebuild_collection()
 		if _dictionary_tab != null:
@@ -646,16 +941,45 @@ func _launch_battle(stage_idx: int) -> void:
 	get_tree().change_scene_to_file("res://scenes/battle/battle_scene.tscn")
 
 
+func _refresh_map_selector() -> void:
+	if _map_selector_opt == null:
+		return
+	_map_selector_opt.clear()
+	var active_code := _session.catalog.get_active_map().code
+	var sel_idx := 0
+	for i in range(_session.catalog.maps.size()):
+		var m := _session.catalog.maps[i]
+		_map_selector_opt.add_item(m.name + (" ★" if m.is_default else ""))
+		if m.code == active_code:
+			sel_idx = i
+	if _map_selector_opt.item_count > 0:
+		_map_selector_opt.select(sel_idx)
+
+
 func _build_pvp_tab() -> Control:
 	var page := VBoxContainer.new()
-	page.name = "Đấu Online (PvP)"
+	page.name = "Đấu PvP"
 	page.add_theme_constant_override("separation", 14)
+
+	var intro_pill := PanelContainer.new()
+	intro_pill.add_theme_stylebox_override("panel", CartoonUITheme.make_pill_style(CartoonUITheme.PAPER_WARM, CartoonUITheme.INK_DARK, 14, 8))
+	page.add_child(intro_pill)
+
+	var intro_row := HBoxContainer.new()
+	intro_row.add_theme_constant_override("separation", 10)
+	intro_pill.add_child(intro_row)
+
+	var chat_ico := _make_icon_rect("chat", 20)
+	if chat_ico != null:
+		intro_row.add_child(chat_ico)
 
 	var intro := Label.new()
 	intro.text = "Tạo phòng đấu trực tuyến với bạn bè hoặc nhập Mã phòng / bấm Link mời để tham gia (Server-Authoritative):"
-	intro.add_theme_font_size_override("font_size", 15)
-	intro.add_theme_color_override("font_color", Color(0.86, 0.90, 0.98))
-	page.add_child(intro)
+	intro.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	intro.add_theme_font_size_override("font_size", 14)
+	intro.add_theme_color_override("font_color", CartoonUITheme.INK_DARK)
+	intro_row.add_child(intro)
 
 	var top_row := HBoxContainer.new()
 	top_row.add_theme_constant_override("separation", 16)
@@ -664,22 +988,7 @@ func _build_pvp_tab() -> Control:
 	# Panel Tạo Phòng
 	var create_panel := PanelContainer.new()
 	create_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var cp_style := StyleBoxFlat.new()
-	cp_style.bg_color = Color(0.14, 0.18, 0.29, 1.0)
-	cp_style.border_width_left = 2
-	cp_style.border_width_top = 2
-	cp_style.border_width_right = 2
-	cp_style.border_width_bottom = 2
-	cp_style.border_color = Color(0.32, 0.65, 0.96)
-	cp_style.corner_radius_top_left = 12
-	cp_style.corner_radius_top_right = 12
-	cp_style.corner_radius_bottom_left = 12
-	cp_style.corner_radius_bottom_right = 12
-	cp_style.content_margin_left = 16
-	cp_style.content_margin_right = 16
-	cp_style.content_margin_top = 14
-	cp_style.content_margin_bottom = 14
-	create_panel.add_theme_stylebox_override("panel", cp_style)
+	create_panel.add_theme_stylebox_override("panel", CartoonUITheme.make_card_panel_style(18, 16, Color(1.0, 0.99, 0.94, 1.0)))
 	top_row.add_child(create_panel)
 
 	var create_box := VBoxContainer.new()
@@ -689,12 +998,13 @@ func _build_pvp_tab() -> Control:
 	var create_title := Label.new()
 	create_title.text = "TẠO PHÒNG ĐẤU MỚI"
 	create_title.add_theme_font_size_override("font_size", 16)
-	create_title.add_theme_color_override("font_color", Color(1.0, 0.86, 0.28))
+	create_title.add_theme_color_override("font_color", CartoonUITheme.ACCENT_AMBER)
 	create_box.add_child(create_title)
 
 	var create_btn := Button.new()
-	create_btn.text = "+ Tạo Phòng Ngay"
-	create_btn.custom_minimum_size = Vector2(0, 40)
+	create_btn.text = "Tạo Phòng Ngay"
+	create_btn.custom_minimum_size = Vector2(0, 44)
+	CartoonUITheme.style_button(create_btn, "sun", "plus", 18)
 	create_btn.pressed.connect(_on_pvp_create_pressed)
 	create_box.add_child(create_btn)
 
@@ -706,12 +1016,13 @@ func _build_pvp_tab() -> Control:
 	_pvp_code_label.text = "Mã phòng: ---"
 	_pvp_code_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_pvp_code_label.add_theme_font_size_override("font_size", 16)
-	_pvp_code_label.add_theme_color_override("font_color", Color(0.38, 0.96, 0.58))
+	_pvp_code_label.add_theme_color_override("font_color", CartoonUITheme.ACCENT_GREEN)
 	code_row.add_child(_pvp_code_label)
 
 	_pvp_copy_code_btn = Button.new()
 	_pvp_copy_code_btn.text = "Copy Mã"
 	_pvp_copy_code_btn.disabled = true
+	CartoonUITheme.style_button(_pvp_copy_code_btn, "blue")
 	_pvp_copy_code_btn.pressed.connect(_on_copy_room_code)
 	code_row.add_child(_pvp_copy_code_btn)
 
@@ -724,19 +1035,20 @@ func _build_pvp_tab() -> Control:
 	_pvp_link_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_pvp_link_label.clip_text = true
 	_pvp_link_label.add_theme_font_size_override("font_size", 12)
-	_pvp_link_label.add_theme_color_override("font_color", Color(0.75, 0.84, 0.98))
+	_pvp_link_label.add_theme_color_override("font_color", CartoonUITheme.INK_MUTED)
 	link_row.add_child(_pvp_link_label)
 
 	_pvp_copy_link_btn = Button.new()
 	_pvp_copy_link_btn.text = "Copy Link"
 	_pvp_copy_link_btn.disabled = true
+	CartoonUITheme.style_button(_pvp_copy_link_btn, "blue")
 	_pvp_copy_link_btn.pressed.connect(_on_copy_room_link)
 	link_row.add_child(_pvp_copy_link_btn)
 
 	# Panel Tham Gia Phòng
 	var join_panel := PanelContainer.new()
 	join_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	join_panel.add_theme_stylebox_override("panel", cp_style)
+	join_panel.add_theme_stylebox_override("panel", CartoonUITheme.make_card_panel_style(18, 16, Color(0.95, 0.98, 1.0, 1.0)))
 	top_row.add_child(join_panel)
 
 	var join_box := VBoxContainer.new()
@@ -746,7 +1058,7 @@ func _build_pvp_tab() -> Control:
 	var join_title := Label.new()
 	join_title.text = "THAM GIA BẰNG MÃ PHÒNG"
 	join_title.add_theme_font_size_override("font_size", 16)
-	join_title.add_theme_color_override("font_color", Color(0.45, 0.88, 1.0))
+	join_title.add_theme_color_override("font_color", CartoonUITheme.ACCENT_BLUE)
 	join_box.add_child(join_title)
 
 	var code_input_row := HBoxContainer.new()
@@ -756,12 +1068,14 @@ func _build_pvp_tab() -> Control:
 	_pvp_room_code_input = LineEdit.new()
 	_pvp_room_code_input.placeholder_text = "Nhập mã phòng (VD: K7P9M2)"
 	_pvp_room_code_input.max_length = 8
+	_pvp_room_code_input.custom_minimum_size = Vector2(0, 40)
 	_pvp_room_code_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	code_input_row.add_child(_pvp_room_code_input)
 
 	var paste_btn := Button.new()
 	paste_btn.text = "Dán"
-	paste_btn.custom_minimum_size = Vector2(64, 0)
+	paste_btn.custom_minimum_size = Vector2(74, 40)
+	CartoonUITheme.style_button(paste_btn, "paper")
 	paste_btn.pressed.connect(_on_paste_room_code)
 	code_input_row.add_child(paste_btn)
 
@@ -769,21 +1083,22 @@ func _build_pvp_tab() -> Control:
 
 	var join_btn := Button.new()
 	join_btn.text = "Vào Phòng"
-	join_btn.custom_minimum_size = Vector2(0, 40)
+	join_btn.custom_minimum_size = Vector2(0, 44)
+	CartoonUITheme.style_button(join_btn, "green", "play", 18)
 	join_btn.pressed.connect(_on_pvp_join_pressed)
 	join_box.add_child(join_btn)
 
 	_pvp_status_label = Label.new()
 	_pvp_status_label.text = "Sẵn sàng đấu PvP."
 	_pvp_status_label.add_theme_font_size_override("font_size", 13)
-	_pvp_status_label.add_theme_color_override("font_color", Color(0.95, 0.85, 0.45))
+	_pvp_status_label.add_theme_color_override("font_color", CartoonUITheme.ACCENT_AMBER)
 	page.add_child(_pvp_status_label)
 
-	# Panel Phòng Chờ (Lobby)
+	# Panel Phòng Chờ (Lobby) kiểu sổ tay notebook.png
 	_pvp_lobby_box = PanelContainer.new()
 	_pvp_lobby_box.visible = false
 	_pvp_lobby_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_pvp_lobby_box.add_theme_stylebox_override("panel", cp_style)
+	_pvp_lobby_box.add_theme_stylebox_override("panel", CartoonUITheme.make_notebook_panel_style(36, 18, 16))
 	page.add_child(_pvp_lobby_box)
 
 	var lobby_v := VBoxContainer.new()
@@ -792,16 +1107,18 @@ func _build_pvp_tab() -> Control:
 
 	var lobby_title := Label.new()
 	lobby_title.text = "PHÒNG CHỜ ĐẤU TRỰC TUYẾN"
-	lobby_title.add_theme_font_size_override("font_size", 16)
-	lobby_title.add_theme_color_override("font_color", Color(1.0, 0.86, 0.28))
+	lobby_title.add_theme_font_size_override("font_size", 17)
+	lobby_title.add_theme_color_override("font_color", CartoonUITheme.ACCENT_AMBER)
 	lobby_v.add_child(lobby_title)
 
 	_pvp_host_label = Label.new()
 	_pvp_host_label.add_theme_font_size_override("font_size", 15)
+	_pvp_host_label.add_theme_color_override("font_color", CartoonUITheme.INK_DARK)
 	lobby_v.add_child(_pvp_host_label)
 
 	_pvp_guest_label = Label.new()
 	_pvp_guest_label.add_theme_font_size_override("font_size", 15)
+	_pvp_guest_label.add_theme_color_override("font_color", CartoonUITheme.INK_DARK)
 	lobby_v.add_child(_pvp_guest_label)
 
 	var lobby_actions := HBoxContainer.new()
@@ -810,13 +1127,15 @@ func _build_pvp_tab() -> Control:
 
 	_pvp_ready_btn = Button.new()
 	_pvp_ready_btn.text = "Sẵn Sàng Chiến Đấu"
-	_pvp_ready_btn.custom_minimum_size = Vector2(200, 44)
+	_pvp_ready_btn.custom_minimum_size = Vector2(220, 46)
+	CartoonUITheme.style_button(_pvp_ready_btn, "green", "check", 18)
 	_pvp_ready_btn.pressed.connect(_on_pvp_ready_pressed)
 	lobby_actions.add_child(_pvp_ready_btn)
 
 	_pvp_cancel_btn = Button.new()
 	_pvp_cancel_btn.text = "Rời / Hủy Phòng"
-	_pvp_cancel_btn.custom_minimum_size = Vector2(150, 44)
+	_pvp_cancel_btn.custom_minimum_size = Vector2(170, 46)
+	CartoonUITheme.style_button(_pvp_cancel_btn, "red", "close", 18)
 	_pvp_cancel_btn.pressed.connect(_on_pvp_cancel_pressed)
 	lobby_actions.add_child(_pvp_cancel_btn)
 
@@ -1047,11 +1366,33 @@ func _apply_pasted_room_code(raw_text: String) -> void:
 		_pvp_room_code_input.caret_column = cleaned.length()
 
 
+static func _make_icon_rect(icon_name: String, px: int = 18) -> TextureRect:
+	var tex := CartoonUITheme.load_icon(icon_name, px)
+	if tex == null:
+		return null
+	var tr := TextureRect.new()
+	tr.texture = tex
+	tr.custom_minimum_size = Vector2(px, px)
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+	tr.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return tr
+
+
 static func _difficulty_color(diff: String) -> Color:
 	match diff:
 		"TRÙM CUỐI", "BOSS":
-			return Color(0.96, 0.30, 0.28)
+			return CartoonUITheme.ACCENT_RED
 		"THÁCH ĐẤU", "CHALLENGER":
-			return Color(0.98, 0.72, 0.22)
+			return CartoonUITheme.ACCENT_AMBER
 		_:
-			return Color(0.30, 0.86, 0.50)
+			return CartoonUITheme.ACCENT_GREEN
+
+
+static func _difficulty_card_tint(diff: String) -> Color:
+	match diff:
+		"TRÙM CUỐI", "BOSS":
+			return Color(1.0, 0.96, 0.96, 1.0)
+		"THÁCH ĐẤU", "CHALLENGER":
+			return Color(1.0, 0.985, 0.93, 1.0)
+		_:
+			return Color(0.96, 1.0, 0.96, 1.0)

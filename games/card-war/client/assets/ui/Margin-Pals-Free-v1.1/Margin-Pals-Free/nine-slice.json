@@ -1,0 +1,119 @@
+{
+  "sun-normal": {
+    "png": "ui/buttons/sun-normal.png",
+    "width": 520,
+    "height": 168,
+    "left": 120,
+    "top": 64,
+    "right": 110,
+    "bottom": 68
+  },
+  "sun-hover": {
+    "png": "ui/buttons/sun-hover.png",
+    "width": 520,
+    "height": 168,
+    "left": 120,
+    "top": 64,
+    "right": 110,
+    "bottom": 68
+  },
+  "sun-pressed": {
+    "png": "ui/buttons/sun-pressed.png",
+    "width": 520,
+    "height": 168,
+    "left": 120,
+    "top": 64,
+    "right": 110,
+    "bottom": 68
+  },
+  "sun-disabled": {
+    "png": "ui/buttons/sun-disabled.png",
+    "width": 520,
+    "height": 168,
+    "left": 120,
+    "top": 64,
+    "right": 110,
+    "bottom": 68
+  },
+  "paper-normal": {
+    "png": "ui/buttons/paper-normal.png",
+    "width": 520,
+    "height": 168,
+    "left": 120,
+    "top": 64,
+    "right": 110,
+    "bottom": 68
+  },
+  "paper-hover": {
+    "png": "ui/buttons/paper-hover.png",
+    "width": 520,
+    "height": 168,
+    "left": 120,
+    "top": 64,
+    "right": 110,
+    "bottom": 68
+  },
+  "paper-pressed": {
+    "png": "ui/buttons/paper-pressed.png",
+    "width": 520,
+    "height": 168,
+    "left": 120,
+    "top": 64,
+    "right": 110,
+    "bottom": 68
+  },
+  "paper-disabled": {
+    "png": "ui/buttons/paper-disabled.png",
+    "width": 520,
+    "height": 168,
+    "left": 120,
+    "top": 64,
+    "right": 110,
+    "bottom": 68
+  },
+  "notebook": {
+    "png": "ui/panels/notebook.png",
+    "width": 840,
+    "height": 828,
+    "left": 140,
+    "top": 220,
+    "right": 132,
+    "bottom": 212
+  },
+  "card": {
+    "png": "ui/panels/card.png",
+    "width": 840,
+    "height": 628,
+    "left": 136,
+    "top": 120,
+    "right": 136,
+    "bottom": 120
+  },
+  "slider-track": {
+    "png": "ui/controls/slider-track.png",
+    "width": 600,
+    "height": 76,
+    "left": 48,
+    "top": 30,
+    "right": 48,
+    "bottom": 30
+  },
+  "meter-empty": {
+    "png": "ui/meters/meter-empty.png",
+    "width": 632,
+    "height": 104,
+    "left": 70,
+    "top": 40,
+    "right": 70,
+    "bottom": 40
+  },
+  "fill-life": {
+    "png": "ui/meters/fill-life.png",
+    "width": 580,
+    "height": 52,
+    "left": 120,
+    "top": 20,
+    "right": 64,
+    "bottom": 20
+  }
+}

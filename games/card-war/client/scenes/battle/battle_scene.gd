@@ -48,6 +48,12 @@ var _attack_all_btn: Button
 
 var _hand_container: HBoxContainer
 var _hand_card_uis: Array[CardUI] = []
+var _arena_wrapper: Control
+var _backdrop: _BattlefieldBackdrop
+var _active_map: BattlefieldMapDef
+var _map_back_layer: Control
+var _slots_layer: Control
+var _map_front_layer: Control
 var _fx_layer: Node2D
 var _drag_overlay: _DragArrowOverlay
 var _result_overlay: Control
@@ -73,34 +79,34 @@ func _is_pvp() -> bool:
 
 func _build_layout() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
+	theme = CartoonUITheme.get_theme()
 
-	var backdrop := _BattlefieldBackdrop.new()
-	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
-	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(backdrop)
+	_backdrop = _BattlefieldBackdrop.new()
+	_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_backdrop)
 
-	# 1. Thanh HUD trên cùng (co giãn vừa khít chiều ngang cửa sổ)
+	# Khung dọc responsive toàn màn hình: HUD trên -> Sân đấu (co giãn 2 nửa 50/50) -> Khay bài luôn ở đáy
+	var main_vbox := VBoxContainer.new()
+	main_vbox.set_anchors_preset(Control.PRESET_FULL_RECT)
+	main_vbox.add_theme_constant_override("separation", 0)
+	main_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(main_vbox)
+
+	# 1. Thanh HUD trên cùng
+	var hud_margin := MarginContainer.new()
+	hud_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hud_margin.add_theme_constant_override("margin_left", 12)
+	hud_margin.add_theme_constant_override("margin_right", 12)
+	hud_margin.add_theme_constant_override("margin_top", 6)
+	hud_margin.add_theme_constant_override("margin_bottom", 4)
+	main_vbox.add_child(hud_margin)
+
 	var hud_bar := PanelContainer.new()
-	hud_bar.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	hud_bar.offset_left = 12
-	hud_bar.offset_top = 8
-	hud_bar.offset_right = -12
-	hud_bar.offset_bottom = 58
-	var hud_style := StyleBoxFlat.new()
-	hud_style.bg_color = Color(0.09, 0.11, 0.18, 0.92)
-	hud_style.border_width_left = 2
-	hud_style.border_width_top = 2
-	hud_style.border_width_right = 2
-	hud_style.border_width_bottom = 2
-	hud_style.border_color = Color(0.28, 0.36, 0.54)
-	hud_style.corner_radius_top_left = 10
-	hud_style.corner_radius_top_right = 10
-	hud_style.corner_radius_bottom_left = 10
-	hud_style.corner_radius_bottom_right = 10
-	hud_style.content_margin_left = 12
-	hud_style.content_margin_right = 12
-	hud_bar.add_theme_stylebox_override("panel", hud_style)
-	add_child(hud_bar)
+	hud_bar.custom_minimum_size = Vector2(0, 50)
+	hud_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hud_bar.add_theme_stylebox_override("panel", CartoonUITheme.make_wood_panel_style(14, 6))
+	hud_margin.add_child(hud_bar)
 
 	var hud_row := HBoxContainer.new()
 	hud_row.add_theme_constant_override("separation", 8)
@@ -108,7 +114,8 @@ func _build_layout() -> void:
 
 	var menu_btn := Button.new()
 	menu_btn.text = "Menu"
-	menu_btn.custom_minimum_size = Vector2(58, 34)
+	menu_btn.custom_minimum_size = Vector2(82, 36)
+	CartoonUITheme.style_small_button(menu_btn, "paper", "home", 15)
 	menu_btn.pressed.connect(func():
 		if _is_pvp() and _pvp_presenter != null:
 			if _engine != null and not _engine.turn_manager.is_game_over() and _pvp_presenter.client != null:
@@ -119,126 +126,156 @@ func _build_layout() -> void:
 	hud_row.add_child(menu_btn)
 
 	_stage_selector = OptionButton.new()
-	_stage_selector.custom_minimum_size = Vector2(165, 32)
+	_stage_selector.custom_minimum_size = Vector2(165, 34)
 	_stage_selector.clip_text = true
 	for s in _catalog.stages:
 		_stage_selector.add_item("%s [%s]" % [s.display_name, s.difficulty])
 	_stage_selector.item_selected.connect(func(idx: int): _start_stage(idx))
 	hud_row.add_child(_stage_selector)
 
-	_player_hero_label = _make_hud_label("Ta: 100/100", Color(0.36, 0.92, 0.56), 13)
+	_player_hero_label = _make_hud_label("Ta: 100/100", Color(0.76, 1.0, 0.72), 13)
 	hud_row.add_child(_player_hero_label)
 
-	_enemy_hero_label = _make_hud_label("Địch: 100/100", Color(1.0, 0.45, 0.42), 13)
+	_enemy_hero_label = _make_hud_label("Địch: 100/100", Color(1.0, 0.80, 0.76), 13)
 	hud_row.add_child(_enemy_hero_label)
 
-	_turn_label = _make_hud_label("LƯỢT 1", Color(1.0, 0.88, 0.35), 14)
+	_turn_label = _make_hud_label("LƯỢT 1", Color(1.0, 0.94, 0.56), 14)
 	hud_row.add_child(_turn_label)
 
-	_step_label = _make_hud_label("Bước: 1. Đặt Quái Vật", Color(0.42, 0.86, 1.0), 13)
+	_step_label = _make_hud_label("Bước: 1. Đặt Quái Vật", Color(1.0, 0.98, 0.92), 13)
 	_step_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_step_label.clip_text = true
 	hud_row.add_child(_step_label)
 
-	_deck_label = _make_hud_label("Kho: 10 | Bỏ: 0", Color(0.84, 0.88, 0.96), 12)
+	_deck_label = _make_hud_label("Kho: 10 | Bỏ: 0", Color(1.0, 0.95, 0.86), 12)
 	hud_row.add_child(_deck_label)
 
 	_attack_all_btn = Button.new()
 	_attack_all_btn.text = "Đánh Hết"
-	_attack_all_btn.custom_minimum_size = Vector2(90, 34)
+	_attack_all_btn.custom_minimum_size = Vector2(106, 36)
+	CartoonUITheme.style_small_button(_attack_all_btn, "sun", "play", 14)
 	_attack_all_btn.pressed.connect(_on_attack_all_pressed)
 	hud_row.add_child(_attack_all_btn)
 
 	_end_turn_btn = Button.new()
-	_end_turn_btn.text = "Kết Thúc Lượt"
-	_end_turn_btn.custom_minimum_size = Vector2(118, 34)
+	_end_turn_btn.text = "Hết Lượt"
+	_end_turn_btn.custom_minimum_size = Vector2(106, 36)
+	CartoonUITheme.style_small_button(_end_turn_btn, "red", "forward", 14)
 	_end_turn_btn.pressed.connect(_on_end_turn_pressed)
 	hud_row.add_child(_end_turn_btn)
 
-	# 2. Thông báo hành động giữa màn
-	_banner_label = Label.new()
-	_banner_label.position = Vector2(220, 62)
-	_banner_label.size = Vector2(840, 24)
-	_banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_banner_label.add_theme_font_size_override("font_size", 16)
-	_banner_label.add_theme_color_override("font_color", Color(1.0, 0.96, 0.82))
-	_banner_label.add_theme_color_override("font_outline_color", Color(0.08, 0.06, 0.12))
-	_banner_label.add_theme_constant_override("outline_size", 4)
-	_banner_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_banner_label)
+	# 2. Khu vực chiến trường co giãn toàn bộ phần giữa màn hình (2 nửa Địch / Ta luôn chia đôi 50-50)
+	_active_map = _catalog.get_active_map() if _catalog != null else BattlefieldMapDef.new()
 
-	# 3. Vùng thả Phép toàn sân
+	_arena_wrapper = Control.new()
+	_arena_wrapper.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_arena_wrapper.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_arena_wrapper.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	main_vbox.add_child(_arena_wrapper)
+
+	_backdrop.arena_ref = _arena_wrapper
+	_backdrop.map_def = _active_map
+	_arena_wrapper.resized.connect(_layout_battlefield_map)
+
+	# Lớp nền phủ hoa văn & vật trang trí phía sau (BACK)
+	_map_back_layer = Control.new()
+	_map_back_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_map_back_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_arena_wrapper.add_child(_map_back_layer)
+
+	# Vùng thả Phép toàn sân (responsive full rect của chiến trường)
 	var arena_drop := _ArenaDropZone.new()
-	arena_drop.position = Vector2(40, 84)
-	arena_drop.size = Vector2(1200, 492)
+	arena_drop.set_anchors_preset(Control.PRESET_FULL_RECT)
 	arena_drop.card_dropped_on_arena.connect(_on_card_dropped_on_arena)
-	add_child(arena_drop)
+	_arena_wrapper.add_child(arena_drop)
 
-	# 4. Hàng 5 Ô Land Địch (Trên) & 5 Ô Land Người Chơi (Dưới) đối diện thẳng cột
-	var enemy_row := HBoxContainer.new()
-	enemy_row.position = Vector2(40, 86)
-	enemy_row.size = Vector2(1200, 236)
-	enemy_row.add_theme_constant_override("separation", 20)
-	enemy_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(enemy_row)
-
-	var player_row := HBoxContainer.new()
-	player_row.position = Vector2(40, 334)
-	player_row.size = Vector2(1200, 236)
-	player_row.add_theme_constant_override("separation", 20)
-	player_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(player_row)
+	# Lớp chứa 10 Ô Land (5 Địch nửa trên, 5 Ta nửa dưới) định vị responsive theo Bản Đồ hiện hành
+	_slots_layer = Control.new()
+	_slots_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_slots_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_arena_wrapper.add_child(_slots_layer)
 
 	_enemy_land_slots.clear()
 	_player_land_slots.clear()
 	for i in range(GameState.LAND_COUNT):
 		var e_slot := LandSlot.new()
 		e_slot.setup(GameState.TEAM_ENEMY, i)
+		e_slot.set_map_slot_style(_active_map.slot_style)
 		e_slot.land_clicked.connect(_on_land_clicked)
-		enemy_row.add_child(e_slot)
+		_slots_layer.add_child(e_slot)
 		_enemy_land_slots.append(e_slot)
 
 		var p_slot := LandSlot.new()
 		p_slot.setup(GameState.TEAM_PLAYER, i)
+		p_slot.set_map_slot_style(_active_map.slot_style)
 		p_slot.creature_card_dropped.connect(_on_creature_card_dropped_on_land)
 		p_slot.land_clicked.connect(_on_land_clicked)
 		p_slot.recall_pressed.connect(_on_recall_pressed)
 		p_slot.skill_pressed.connect(_on_skill_pressed)
 		p_slot.attack_pressed.connect(_on_attack_pressed)
-		player_row.add_child(p_slot)
+		_slots_layer.add_child(p_slot)
 		_player_land_slots.append(p_slot)
 
-	# 5. Dòng hướng dẫn
+	# Lớp vật trang trí phía trước (FRONT — không cản thao tác chuột)
+	_map_front_layer = Control.new()
+	_map_front_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_map_front_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_arena_wrapper.add_child(_map_front_layer)
+
+	call_deferred("_layout_battlefield_map")
+
+	# 3. Thông báo hành động neo trên đỉnh chiến trường
+	_banner_label = Label.new()
+	_banner_label.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_banner_label.offset_left = 24
+	_banner_label.offset_right = -24
+	_banner_label.offset_top = 2
+	_banner_label.offset_bottom = 24
+	_banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_banner_label.add_theme_font_size_override("font_size", 15)
+	_banner_label.add_theme_color_override("font_color", Color(1.0, 0.96, 0.82))
+	_banner_label.add_theme_color_override("font_outline_color", Color(0.08, 0.06, 0.12))
+	_banner_label.add_theme_constant_override("outline_size", 4)
+	_banner_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_arena_wrapper.add_child(_banner_label)
+
+	# 4. Dòng hướng dẫn neo sát mép dưới chiến trường (ngay trên khay bài)
 	_hint_label = Label.new()
-	_hint_label.position = Vector2(60, 578)
-	_hint_label.size = Vector2(1160, 22)
+	_hint_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_hint_label.offset_left = 24
+	_hint_label.offset_right = -24
+	_hint_label.offset_top = -22
+	_hint_label.offset_bottom = -2
 	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hint_label.add_theme_font_size_override("font_size", 13)
-	_hint_label.add_theme_color_override("font_color", Color(0.92, 0.96, 1.0))
+	_hint_label.add_theme_color_override("font_color", Color(0.96, 0.98, 1.0))
 	_hint_label.add_theme_color_override("font_outline_color", Color(0.08, 0.06, 0.12))
 	_hint_label.add_theme_constant_override("outline_size", 4)
 	_hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_hint_label)
+	_arena_wrapper.add_child(_hint_label)
 
-	# 6. Khay bài trên tay (thu nhỏ chiều cao gấp đôi để dành không gian cho sân đấu)
-	var hand_bg := Panel.new()
-	hand_bg.position = Vector2(40, 604)
-	hand_bg.size = Vector2(1200, 108)
-	var hand_style := StyleBoxFlat.new()
-	hand_style.bg_color = Color(0.08, 0.10, 0.16, 0.85)
-	hand_style.border_width_top = 3
-	hand_style.border_color = Color(0.28, 0.36, 0.56)
-	hand_style.corner_radius_top_left = 14
-	hand_style.corner_radius_top_right = 14
-	hand_bg.add_theme_stylebox_override("panel", hand_style)
+	# 5. Khay bài trên tay — LUÔN neo sát đáy màn hình
+	var hand_margin := MarginContainer.new()
+	hand_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hand_margin.add_theme_constant_override("margin_left", 24)
+	hand_margin.add_theme_constant_override("margin_right", 24)
+	hand_margin.add_theme_constant_override("margin_top", 0)
+	hand_margin.add_theme_constant_override("margin_bottom", 6)
+	hand_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	main_vbox.add_child(hand_margin)
+
+	var hand_bg := PanelContainer.new()
+	hand_bg.custom_minimum_size = Vector2(0, 110)
+	hand_bg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hand_bg.add_theme_stylebox_override("panel", CartoonUITheme.make_wood_panel_style(14, 8))
 	hand_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(hand_bg)
+	hand_margin.add_child(hand_bg)
 
 	var hand_center := CenterContainer.new()
-	hand_center.position = Vector2(40, 608)
-	hand_center.size = Vector2(1200, 100)
+	hand_center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hand_center.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	hand_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(hand_center)
+	hand_bg.add_child(hand_center)
 
 	_hand_container = HBoxContainer.new()
 	_hand_container.add_theme_constant_override("separation", 10)
@@ -258,6 +295,29 @@ func _build_layout() -> void:
 	_build_result_overlay()
 
 
+func _layout_battlefield_map() -> void:
+	if _arena_wrapper == null or _active_map == null:
+		return
+	var a_size := _arena_wrapper.size
+	if a_size.x <= 4.0 or a_size.y <= 4.0:
+		return
+	_active_map.ensure_valid_slots()
+	if _backdrop != null:
+		_backdrop.map_def = _active_map
+		_backdrop.queue_redraw()
+	BattlefieldMapRenderer.rebuild_overlay_and_decorations(_map_back_layer, _map_front_layer, _active_map, a_size)
+	for i in range(mini(GameState.LAND_COUNT, _enemy_land_slots.size())):
+		var e_rect := BattlefieldMapRenderer.compute_slot_rect(_active_map.enemy_slots[i], _active_map, a_size)
+		_enemy_land_slots[i].position = e_rect.position
+		_enemy_land_slots[i].size = e_rect.size
+		_enemy_land_slots[i].set_map_slot_style(_active_map.slot_style)
+	for i in range(mini(GameState.LAND_COUNT, _player_land_slots.size())):
+		var p_rect := BattlefieldMapRenderer.compute_slot_rect(_active_map.player_slots[i], _active_map, a_size)
+		_player_land_slots[i].position = p_rect.position
+		_player_land_slots[i].size = p_rect.size
+		_player_land_slots[i].set_map_slot_style(_active_map.slot_style)
+
+
 func _build_result_overlay() -> void:
 	_result_overlay = ColorRect.new()
 	_result_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -271,23 +331,8 @@ func _build_result_overlay() -> void:
 	_result_overlay.add_child(center)
 
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(480, 280)
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.12, 0.15, 0.24, 1.0)
-	style.border_width_left = 4
-	style.border_width_top = 4
-	style.border_width_right = 4
-	style.border_width_bottom = 4
-	style.border_color = Color(0.96, 0.78, 0.25)
-	style.corner_radius_top_left = 18
-	style.corner_radius_top_right = 18
-	style.corner_radius_bottom_left = 18
-	style.corner_radius_bottom_right = 18
-	style.content_margin_left = 28
-	style.content_margin_right = 28
-	style.content_margin_top = 24
-	style.content_margin_bottom = 24
-	card.add_theme_stylebox_override("panel", style)
+	card.custom_minimum_size = Vector2(500, 290)
+	card.add_theme_stylebox_override("panel", CartoonUITheme.make_card_panel_style(30, 26))
 	center.add_child(card)
 
 	var vbox := VBoxContainer.new()
@@ -298,14 +343,14 @@ func _build_result_overlay() -> void:
 	_result_title = Label.new()
 	_result_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_result_title.add_theme_font_size_override("font_size", 36)
-	_result_title.add_theme_color_override("font_outline_color", Color(0.08, 0.06, 0.12))
+	_result_title.add_theme_color_override("font_outline_color", CartoonUITheme.INK_DARK)
 	_result_title.add_theme_constant_override("outline_size", 6)
 	vbox.add_child(_result_title)
 
 	_result_stats = Label.new()
 	_result_stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_result_stats.add_theme_font_size_override("font_size", 16)
-	_result_stats.add_theme_color_override("font_color", Color(0.92, 0.94, 0.98))
+	_result_stats.add_theme_color_override("font_color", CartoonUITheme.INK_DARK)
 	vbox.add_child(_result_stats)
 
 	var btn_row := HBoxContainer.new()
@@ -315,19 +360,22 @@ func _build_result_overlay() -> void:
 
 	var menu_btn := Button.new()
 	menu_btn.text = "Menu Chính"
-	menu_btn.custom_minimum_size = Vector2(130, 42)
+	menu_btn.custom_minimum_size = Vector2(142, 46)
+	CartoonUITheme.style_button(menu_btn, "paper", "home", 17)
 	menu_btn.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/main_menu/main_menu.tscn"))
 	btn_row.add_child(menu_btn)
 
 	var replay_btn := Button.new()
 	replay_btn.text = "Chơi Lại"
-	replay_btn.custom_minimum_size = Vector2(130, 42)
+	replay_btn.custom_minimum_size = Vector2(138, 46)
+	CartoonUITheme.style_button(replay_btn, "sun", "restart", 17)
 	replay_btn.pressed.connect(func(): _start_stage(_current_stage_index))
 	btn_row.add_child(replay_btn)
 
 	var next_btn := Button.new()
-	next_btn.text = "Màn Kế Tiếp"
-	next_btn.custom_minimum_size = Vector2(130, 42)
+	next_btn.text = "Màn Tiếp"
+	next_btn.custom_minimum_size = Vector2(142, 46)
+	CartoonUITheme.style_button(next_btn, "green", "forward", 17)
 	next_btn.pressed.connect(func(): _start_stage((_current_stage_index + 1) % _catalog.stages.size()))
 	btn_row.add_child(next_btn)
 
@@ -599,7 +647,8 @@ func _process_anim_queue() -> void:
 				var target_team := str(ev["team"])
 				var land_idx := clampi(int(ev.get("land_index", 2)), 0, GameState.LAND_COUNT - 1)
 				var slot_list := _enemy_land_slots if target_team == GameState.TEAM_ENEMY else _player_land_slots
-				var pos := Vector2(640, 120) if target_team == GameState.TEAM_ENEMY else Vector2(640, 440)
+				var arena_rect := _arena_wrapper.get_global_rect() if _arena_wrapper != null else Rect2(Vector2.ZERO, size)
+				var pos := Vector2(arena_rect.position.x + arena_rect.size.x * 0.5, arena_rect.position.y + arena_rect.size.y * (0.22 if target_team == GameState.TEAM_ENEMY else 0.78))
 				if land_idx < slot_list.size() and is_instance_valid(slot_list[land_idx]):
 					pos = slot_list[land_idx].get_global_rect().get_center()
 				CombatVfx.spawn_hit_impact(_fx_layer, pos, "ATTACK", false)
@@ -863,7 +912,8 @@ func _finish_floating_card_drag(hand_idx: int, mouse_pos: Vector2) -> void:
 				return
 	elif card_def.is_spell_card():
 		if not card_def.requires_target() and mouse_pos.y < 596.0:
-			await _animate_card_drop_to(Vector2(640, 280))
+			var arena_rect := _arena_wrapper.get_global_rect() if _arena_wrapper != null else Rect2(Vector2.ZERO, size)
+			await _animate_card_drop_to(arena_rect.get_center())
 			if _is_pvp():
 				var card_iid := _pvp_presenter.hand_instance_id(hand_idx)
 				_send_pvp_command(func(): _pvp_presenter.client.send_cast_spell(hand_idx, "", card_iid))
@@ -1061,6 +1111,9 @@ func _on_attack_pressed(creature_id: String) -> void:
 
 func _on_attack_all_pressed() -> void:
 	if not _can_player_act():
+		return
+	if _engine.is_first_turn_attack_blocked(GameState.TEAM_PLAYER):
+		_banner_label.text = "Người chơi đi trước không được tấn công ở Lượt 1!"
 		return
 	if _is_pvp():
 		_send_pvp_command(func(): _pvp_presenter.client.send_attack_all())
@@ -1260,8 +1313,10 @@ func _update_controls_enabled() -> void:
 	if _end_turn_btn == null or _engine == null:
 		return
 	var active := _can_player_act()
+	var blocked_t1 := _engine.is_first_turn_attack_blocked(GameState.TEAM_PLAYER)
 	_end_turn_btn.disabled = not active
-	_attack_all_btn.disabled = not active
+	_attack_all_btn.disabled = (not active) or blocked_t1
+	_attack_all_btn.tooltip_text = "Người chơi đi trước không được tấn công ở Lượt 1" if blocked_t1 else "Cho tất cả quái vật sẵn sàng đồng loạt tấn công"
 
 
 func _show_result_overlay(winner: String, summary: Dictionary) -> void:
@@ -1358,16 +1413,22 @@ static func _make_hud_label(text: String, color: Color, font_size: int) -> Label
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	lbl.add_theme_font_size_override("font_size", font_size)
 	lbl.add_theme_color_override("font_color", color)
+	lbl.add_theme_color_override("font_outline_color", Color(0.24, 0.13, 0.06, 0.95))
+	lbl.add_theme_constant_override("outline_size", 3)
 	return lbl
 
 
 class _BattlefieldBackdrop extends Control:
+	var arena_ref: Control = null
+	var map_def: BattlefieldMapDef = null
+
 	func _draw() -> void:
-		var w := size.x
-		var h := size.y
-		draw_rect(Rect2(0, 0, w, h * 0.46), Color(0.16, 0.28, 0.50))
-		draw_rect(Rect2(0, h * 0.455, w, h * 0.545), Color(0.20, 0.44, 0.28))
-		draw_line(Vector2(36, 328), Vector2(w - 36, 328), Color(0.95, 0.85, 0.45, 0.45), 3.0)
+		var split_y := size.y * 0.5
+		var a_rect := Rect2(Vector2.ZERO, size)
+		if arena_ref != null and is_instance_valid(arena_ref) and arena_ref.size.y > 0.0:
+			split_y = arena_ref.position.y + arena_ref.size.y * 0.5
+			a_rect = Rect2(arena_ref.position, arena_ref.size)
+		BattlefieldMapRenderer.draw_map_backdrop(self, map_def, split_y, a_rect)
 
 
 class _ArenaDropZone extends Control:

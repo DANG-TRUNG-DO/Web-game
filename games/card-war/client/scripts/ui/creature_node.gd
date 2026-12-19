@@ -11,8 +11,8 @@ var is_highlighted: bool = false
 var highlight_color: Color = Color(1.0, 0.85, 0.25, 1.0)
 var is_skill_ready: bool = false
 
-const BASE_ANCHOR_POS := Vector2(108, 86)
-const BASE_ANCHOR_SCALE := Vector2(1.14, 1.14)
+var BASE_ANCHOR_POS: Vector2 = Vector2(108, 86)
+var BASE_ANCHOR_SCALE: Vector2 = Vector2(1.14, 1.14)
 
 var _skill_aura_back: _SkillReadyAuraBack
 var _skill_sparks_front: _SkillReadySparksFront
@@ -31,9 +31,12 @@ var _active_tween: Tween = null
 
 
 func _ready() -> void:
-	custom_minimum_size = Vector2(216, 202)
+	custom_minimum_size = Vector2(80, 80)
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	if not resized.is_connected(_update_responsive_layout):
+		resized.connect(_update_responsive_layout)
 	_build_ui()
+	_update_responsive_layout()
 	if creature != null:
 		refresh_from_instance()
 
@@ -56,6 +59,7 @@ func setup(p_creature: CreatureInstance) -> void:
 		1.0 if creature.team == GameState.TEAM_PLAYER else -1.0,
 		creature.def.artwork_path
 	)
+	_update_responsive_layout()
 	refresh_from_instance()
 
 
@@ -152,6 +156,54 @@ func _build_ui() -> void:
 	_status_label.add_theme_constant_override("outline_size", 2)
 	_status_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_status_label)
+	_update_responsive_layout()
+
+
+func _update_responsive_layout() -> void:
+	if not _is_built or size.x <= 1.0 or size.y <= 1.0:
+		return
+	var w := size.x
+	var h := size.y
+
+	_name_label.position = Vector2(4.0, 2.0)
+	_name_label.size = Vector2(maxf(20.0, w - 8.0), 14.0)
+
+	var bar_w := maxf(40.0, w * 0.78)
+	_hp_bar_bg.position = Vector2((w - bar_w) * 0.5, maxf(18.0, h - 46.0))
+	_hp_bar_bg.custom_minimum_size = Vector2(bar_w, 3.0)
+	_hp_bar_bg.size = Vector2(bar_w, 3.0)
+	if creature != null:
+		var ratio := clampf(creature.hp_ratio(), 0.0, 1.0)
+		_hp_bar_fill.size = Vector2(bar_w * ratio, 3.0)
+	else:
+		_hp_bar_fill.size = Vector2(bar_w, 3.0)
+
+	_hp_label.position = Vector2(4.0, maxf(22.0, h - 41.0))
+	_hp_label.size = Vector2(maxf(20.0, w - 8.0), 13.0)
+
+	_stats_label.position = Vector2(4.0, maxf(35.0, h - 28.0))
+	_stats_label.size = Vector2(maxf(20.0, w - 8.0), 13.0)
+
+	_status_label.position = Vector2(4.0, maxf(48.0, h - 15.0))
+	_status_label.size = Vector2(maxf(20.0, w - 8.0), 13.0)
+
+	# Vùng an toàn cho model: từ dưới tên (18px) đến phía trên thanh HP (h - 52px), không bao giờ đè lên HP bar.
+	# Kích thước max (100%) bị giới hạn chặt bởi kích thước ô đặt thẻ; đáy (chân) model luôn cố định tại bottom_y.
+	const MODEL_REF_SPAN := 112.0
+	const MODEL_HALF_H := 56.0
+	var top_y := 18.0
+	var bottom_y := maxf(top_y + 24.0, h - 52.0)
+	var avail_h := maxf(24.0, bottom_y - top_y)
+	var avail_w := maxf(24.0, w - 12.0)
+	var max_scale := minf(avail_w / MODEL_REF_SPAN, avail_h / MODEL_REF_SPAN)
+	var model_factor := creature.def.get_model_scale_factor() if (creature != null and creature.def != null) else 1.0
+	var final_scale := maxf(0.18, max_scale * model_factor)
+	BASE_ANCHOR_POS = Vector2(w * 0.5, bottom_y - MODEL_HALF_H * final_scale)
+	BASE_ANCHOR_SCALE = Vector2(final_scale, final_scale)
+
+	if _sprite_anchor != null and (_active_tween == null or not _active_tween.is_valid()):
+		_sprite_anchor.position = BASE_ANCHOR_POS
+		_sprite_anchor.scale = BASE_ANCHOR_SCALE
 
 
 func refresh_from_instance() -> void:
@@ -181,14 +233,22 @@ func refresh_from_instance() -> void:
 			chips.append("%s(%dL)" % [label, int(s["turns"])])
 		_status_label.text = " ".join(chips)
 
-	tooltip_text = "%s [%s]\nNội tại (%s): %s\nKĩ năng (%s): %s" % [
+	tooltip_text = "%s [%s]\nHP: %d/%d  |  ATK: %d  |  DEF: %d\n• Nội tại (%s): %s\n• Kĩ năng (%s): %s" % [
 		creature.def.display_name, creature.def.faction,
+		creature.hp, creature.max_hp, creature.get_effective_atk(), creature.defense,
 		creature.def.passive_name, creature.def.passive_description,
 		creature.def.skill_name, creature.def.skill_description
 	]
 
 	if not _is_dying:
 		modulate = Color.WHITE
+
+
+func _make_custom_tooltip(for_text: String) -> Object:
+	var is_ally := creature != null and creature.team == GameState.TEAM_PLAYER
+	var ico := "heart" if is_ally else "trophy"
+	var accent := CartoonUITheme.ACCENT_GREEN if is_ally else CartoonUITheme.ACCENT_RED
+	return CartoonUITheme.make_rich_tooltip(for_text, ico, accent)
 
 
 func set_highlight(active: bool, color: Color = Color(1.0, 0.85, 0.25, 1.0)) -> void:
@@ -213,12 +273,12 @@ func set_highlight(active: bool, color: Color = Color(1.0, 0.85, 0.25, 1.0)) -> 
 
 func set_skill_ready(ready: bool) -> void:
 	var effective := ready and not _is_dying and creature != null and creature.is_alive()
-	var became_ready := effective and not is_skill_ready
 	is_skill_ready = effective
+	# Không chạy animation/hào quang thông báo kĩ năng trên model — chỉ để nút Kĩ năng phát sáng.
 	if _skill_aura_back != null:
-		_skill_aura_back.set_active(effective, became_ready)
+		_skill_aura_back.set_active(false, false)
 	if _skill_sparks_front != null:
-		_skill_sparks_front.set_active(effective)
+		_skill_sparks_front.set_active(false)
 
 
 func play_skill_cast_anim(skill_name: String, fx_layer: Node) -> void:

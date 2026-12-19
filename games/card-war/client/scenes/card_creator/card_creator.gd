@@ -44,6 +44,8 @@ var _raw_model_image: Image = null
 var _hp_spin: SpinBox
 var _atk_spin: SpinBox
 var _def_spin: SpinBox
+var _model_scale_slider: HSlider
+var _model_scale_lbl: Label
 var _passive_opt: OptionButton
 var _passive_name_edit: LineEdit
 var _passive_desc_edit: LineEdit
@@ -153,11 +155,8 @@ func _ready() -> void:
 
 func _build_ui() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
-
-	var bg := ColorRect.new()
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg.color = Color(0.08, 0.11, 0.19, 1.0)
-	add_child(bg)
+	theme = CartoonUITheme.get_theme()
+	add_child(CartoonUITheme.create_paper_backdrop())
 
 	var margin := MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -172,47 +171,57 @@ func _build_ui() -> void:
 	margin.add_child(root)
 
 	# Thanh tiêu đề
+	var top_panel := PanelContainer.new()
+	top_panel.add_theme_stylebox_override("panel", CartoonUITheme.make_card_panel_style(16, 10))
+	root.add_child(top_panel)
+
 	var top_bar := HBoxContainer.new()
-	top_bar.add_theme_constant_override("separation", 14)
-	root.add_child(top_bar)
+	top_bar.add_theme_constant_override("separation", 12)
+	top_panel.add_child(top_bar)
 
 	var back_btn := Button.new()
-	back_btn.text = "← Quay Lại Menu"
-	back_btn.custom_minimum_size = Vector2(146, 36)
+	back_btn.text = "Quay Lại Menu"
+	back_btn.custom_minimum_size = Vector2(154, 38)
+	CartoonUITheme.style_button(back_btn, "paper", "back", 17)
 	back_btn.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/main_menu/main_menu.tscn"))
 	top_bar.add_child(back_btn)
 
 	var dict_btn := Button.new()
 	dict_btn.text = "Từ Điển Thẻ"
-	dict_btn.custom_minimum_size = Vector2(124, 36)
+	dict_btn.custom_minimum_size = Vector2(134, 38)
+	CartoonUITheme.style_button(dict_btn, "blue", "search", 17)
 	dict_btn.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/card_dictionary/card_dictionary.tscn"))
 	top_bar.add_child(dict_btn)
 
-	var title := Label.new()
-	title.text = "CÔNG CỤ TẠO & SỬA THẺ BÀI"
-	title.add_theme_font_size_override("font_size", 20)
-	title.add_theme_color_override("font_color", Color(1.0, 0.86, 0.28))
-	top_bar.add_child(title)
+	var banner := CartoonUITheme.create_ribbon_banner("TẠO & SỬA THẺ BÀI", Vector2(264, 46), 16)
+	top_bar.add_child(banner)
 
 	_status_lbl = Label.new()
 	_status_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_status_lbl.clip_text = true
 	_status_lbl.add_theme_font_size_override("font_size", 13)
-	_status_lbl.add_theme_color_override("font_color", Color(0.45, 0.92, 0.60))
+	_status_lbl.add_theme_color_override("font_color", CartoonUITheme.ACCENT_GREEN)
 	top_bar.add_child(_status_lbl)
 
 	# Thân chính chia 2 cột
 	var body := HBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body.add_theme_constant_override("separation", 18)
+	body.add_theme_constant_override("separation", 16)
 	root.add_child(body)
 
-	# CỘT TRÁI: Form nhập liệu
+	# CỘT TRÁI: Form nhập liệu trong khung card.png
+	var form_panel := PanelContainer.new()
+	form_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	form_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	form_panel.size_flags_stretch_ratio = 1.45
+	form_panel.add_theme_stylebox_override("panel", CartoonUITheme.make_card_panel_style(16, 14))
+	body.add_child(form_panel)
+
 	var form_scroll := ScrollContainer.new()
 	form_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	form_scroll.size_flags_stretch_ratio = 1.45
-	body.add_child(form_scroll)
+	form_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	form_panel.add_child(form_scroll)
 
 	var form := VBoxContainer.new()
 	form.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -358,18 +367,7 @@ func _build_ui() -> void:
 
 	var pv_panel := PanelContainer.new()
 	pv_panel.custom_minimum_size = Vector2(0, 316)
-	var pv_st := StyleBoxFlat.new()
-	pv_st.bg_color = Color(0.11, 0.14, 0.22, 1.0)
-	pv_st.border_width_left = 2
-	pv_st.border_width_top = 2
-	pv_st.border_width_right = 2
-	pv_st.border_width_bottom = 2
-	pv_st.border_color = Color(0.30, 0.40, 0.62)
-	pv_st.corner_radius_top_left = 12
-	pv_st.corner_radius_top_right = 12
-	pv_st.corner_radius_bottom_left = 12
-	pv_st.corner_radius_bottom_right = 12
-	pv_panel.add_theme_stylebox_override("panel", pv_st)
+	pv_panel.add_theme_stylebox_override("panel", CartoonUITheme.make_notebook_panel_style(32, 14, 12))
 	right_col.add_child(pv_panel)
 
 	var pv_center := CenterContainer.new()
@@ -386,26 +384,30 @@ func _build_ui() -> void:
 	_save_btn = Button.new()
 	_save_btn.text = "Lưu Thẻ Mới"
 	_save_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_save_btn.custom_minimum_size = Vector2(0, 40)
+	_save_btn.custom_minimum_size = Vector2(0, 42)
+	CartoonUITheme.style_button(_save_btn, "green", "save", 18)
 	_save_btn.pressed.connect(_on_save_card_pressed)
 	btn_row.add_child(_save_btn)
 
 	_new_mode_btn = Button.new()
-	_new_mode_btn.text = "+ Tạo Mới"
+	_new_mode_btn.text = "Tạo Mới"
 	_new_mode_btn.visible = false
-	_new_mode_btn.custom_minimum_size = Vector2(94, 40)
+	_new_mode_btn.custom_minimum_size = Vector2(102, 42)
+	CartoonUITheme.style_button(_new_mode_btn, "sun", "plus", 16)
 	_new_mode_btn.pressed.connect(_reset_to_create_mode)
 	btn_row.add_child(_new_mode_btn)
 
 	var export_png_btn := Button.new()
 	export_png_btn.text = "Xuất PNG"
-	export_png_btn.custom_minimum_size = Vector2(92, 40)
+	export_png_btn.custom_minimum_size = Vector2(96, 42)
+	CartoonUITheme.style_button(export_png_btn, "blue")
 	export_png_btn.pressed.connect(func(): _export_png_dialog.popup_centered_ratio(0.60))
 	btn_row.add_child(export_png_btn)
 
 	var copy_json_btn := Button.new()
 	copy_json_btn.text = "JSON"
-	copy_json_btn.custom_minimum_size = Vector2(68, 40)
+	copy_json_btn.custom_minimum_size = Vector2(68, 42)
+	CartoonUITheme.style_button(copy_json_btn, "paper")
 	copy_json_btn.pressed.connect(_on_copy_json_pressed)
 	btn_row.add_child(copy_json_btn)
 
@@ -564,6 +566,37 @@ func _build_creature_fields(parent: VBoxContainer) -> void:
 	_atk_spin = _add_spin(r2, 1, 40, 10)
 	_def_spin = _add_spin(r2, 0, 15, 2)
 
+	# Thang kích thước Model khi đặt xuống sân (10 mức: 1 = 50% .. 10 = 100% kích thước max hiện tại)
+	var r_scale := HBoxContainer.new()
+	r_scale.add_theme_constant_override("separation", 10)
+	parent.add_child(r_scale)
+	var l_scale := Label.new()
+	l_scale.text = "Cỡ Model trên sân:"
+	l_scale.custom_minimum_size = Vector2(150, 0)
+	r_scale.add_child(l_scale)
+
+	_model_scale_slider = HSlider.new()
+	_model_scale_slider.min_value = 1
+	_model_scale_slider.max_value = CreatureDef.MODEL_SCALE_STEPS
+	_model_scale_slider.step = 1
+	_model_scale_slider.value = CreatureDef.MODEL_SCALE_STEPS
+	_model_scale_slider.tick_count = CreatureDef.MODEL_SCALE_STEPS
+	_model_scale_slider.ticks_on_borders = true
+	_model_scale_slider.custom_minimum_size = Vector2(180, 24)
+	_model_scale_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_model_scale_slider.value_changed.connect(func(_v):
+		_update_model_scale_label()
+		_refresh_preview()
+	)
+	r_scale.add_child(_model_scale_slider)
+
+	_model_scale_lbl = Label.new()
+	_model_scale_lbl.custom_minimum_size = Vector2(175, 0)
+	_model_scale_lbl.add_theme_font_size_override("font_size", 12)
+	_model_scale_lbl.add_theme_color_override("font_color", CartoonUITheme.ACCENT_AMBER)
+	r_scale.add_child(_model_scale_lbl)
+	_update_model_scale_label()
+
 	var r3 := HBoxContainer.new()
 	r3.add_theme_constant_override("separation", 8)
 	parent.add_child(r3)
@@ -601,6 +634,19 @@ func _build_creature_fields(parent: VBoxContainer) -> void:
 
 	_skill_name_edit = _add_line_row(parent, "Tên Kĩ năng:", SKILLS[0]["name"])
 	_skill_desc_edit = _add_line_row(parent, "Mô tả Kĩ năng:", SKILLS[0]["desc"])
+
+
+func _update_model_scale_label() -> void:
+	if _model_scale_lbl == null or _model_scale_slider == null:
+		return
+	var lv := clampi(int(_model_scale_slider.value), 1, CreatureDef.MODEL_SCALE_STEPS)
+	var pct := int(round(CreatureDef.scale_level_to_factor(lv) * 100.0))
+	var tag := ""
+	if lv == 1:
+		tag = " • Nhỏ nhất"
+	elif lv == CreatureDef.MODEL_SCALE_STEPS:
+		tag = " • Lớn nhất"
+	_model_scale_lbl.text = "Mức %d/%d (%d%%%s)" % [lv, CreatureDef.MODEL_SCALE_STEPS, pct, tag]
 
 
 func _build_spell_fields(parent: VBoxContainer) -> void:
@@ -969,6 +1015,7 @@ func _build_entry_dict(for_save: bool = false) -> Dictionary:
 				"rarity": rarity,
 				"spriteKey": effective_sprite_key,
 				"artworkPath": effective_model_art,
+				"modelScaleLevel": int(_model_scale_slider.value) if _model_scale_slider != null else CreatureDef.MODEL_SCALE_STEPS,
 				"passiveCode": passive_code,
 				"passiveName": _passive_name_edit.text.strip_edges(),
 				"passiveDescription": _passive_desc_edit.text.strip_edges(),
@@ -1057,8 +1104,11 @@ func _refresh_preview() -> void:
 		_preview_holder.add_child(arena_bg)
 
 		_preview_model_host = CreatureModelHost.new()
-		_preview_model_host.position = Vector2(113, 100)
-		_preview_model_host.scale = Vector2(1.25, 1.25)
+		var scale_lv := int(cr.get("modelScaleLevel", CreatureDef.MODEL_SCALE_STEPS))
+		var sf := 1.25 * CreatureDef.scale_level_to_factor(scale_lv)
+		var y_drop := (1.0 - CreatureDef.scale_level_to_factor(scale_lv)) * 32.0
+		_preview_model_host.position = Vector2(113, 100 + y_drop)
+		_preview_model_host.scale = Vector2(sf, sf)
 		arena_bg.add_child(_preview_model_host)
 		_preview_model_host.setup(
 			str(cr.get("spriteKey", "")),
@@ -1144,6 +1194,9 @@ func _reset_to_create_mode() -> void:
 	_card_art_path_edit.text = ""
 	_card_use_model_art_chk.button_pressed = true
 	_name_edit.text = "Thẻ Mới"
+	if _model_scale_slider != null:
+		_model_scale_slider.value = CreatureDef.MODEL_SCALE_STEPS
+		_update_model_scale_label()
 	_save_btn.text = "Lưu Thẻ Mới"
 	_new_mode_btn.visible = false
 	_status_lbl.text = "Đang ở chế độ Tạo Thẻ Mới (mã tự động sinh)."
@@ -1176,6 +1229,9 @@ func _load_entry_for_edit(entry: Dictionary) -> void:
 		_hp_spin.value = int(cr.get("baseHp", 40))
 		_atk_spin.value = int(cr.get("baseAtk", 10))
 		_def_spin.value = int(cr.get("baseDef", 2))
+		if _model_scale_slider != null:
+			_model_scale_slider.value = clampi(int(cr.get("modelScaleLevel", CreatureDef.MODEL_SCALE_STEPS)), 1, CreatureDef.MODEL_SCALE_STEPS)
+			_update_model_scale_label()
 
 		var p_code := str(cr.get("passiveCode", ""))
 		for i in range(PASSIVES.size()):
@@ -1301,14 +1357,14 @@ func _refresh_saved_list() -> void:
 		_saved_list_box.add_child(row)
 
 		var origin_badge := "[TỰ TẠO]"
-		var lbl_col := Color(0.75, 0.92, 1.0)
+		var lbl_col := CartoonUITheme.ACCENT_GREEN
 		if is_default:
 			if is_modified:
 				origin_badge = "[GỐC•ĐÃ SỬA]"
-				lbl_col = Color(1.0, 0.88, 0.34)
+				lbl_col = CartoonUITheme.ACCENT_AMBER
 			else:
 				origin_badge = "[GỐC]"
-				lbl_col = Color(0.88, 0.90, 0.96)
+				lbl_col = CartoonUITheme.INK_DARK
 
 		var lbl := Label.new()
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1367,5 +1423,5 @@ func _refresh_saved_list() -> void:
 	if shown == 0:
 		var empty_lbl := Label.new()
 		empty_lbl.text = "Chưa có thẻ nào trong nhóm lọc này."
-		empty_lbl.add_theme_color_override("font_color", Color(0.68, 0.72, 0.80))
+		empty_lbl.add_theme_color_override("font_color", CartoonUITheme.INK_MUTED)
 		_saved_list_box.add_child(empty_lbl)

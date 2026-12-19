@@ -63,6 +63,9 @@ public class CreatureDefinition {
     @Column(name = "artwork_path", nullable = false)
     private String artworkPath = "";
 
+    @Column(name = "model_scale_level", nullable = false)
+    private int modelScaleLevel = 10;
+
     @Column(name = "is_custom", nullable = false)
     private boolean custom;
 
@@ -83,6 +86,7 @@ public class CreatureDefinition {
     public String getSkillDescription() { return skillDescription; }
     public String getSkillCondition() { return skillCondition; }
     public String getArtworkPath() { return artworkPath; }
+    public int getModelScaleLevel() { return modelScaleLevel; }
     public boolean isCustom() { return custom; }
 
     public void setCode(String code) { this.code = code; }
@@ -101,5 +105,6 @@ public class CreatureDefinition {
     public void setSkillDescription(String skillDescription) { this.skillDescription = skillDescription; }
     public void setSkillCondition(String skillCondition) { this.skillCondition = skillCondition; }
     public void setArtworkPath(String artworkPath) { this.artworkPath = artworkPath; }
+    public void setModelScaleLevel(int modelScaleLevel) { this.modelScaleLevel = Math.max(1, Math.min(10, modelScaleLevel)); }
     public void setCustom(boolean custom) { this.custom = custom; }
 }

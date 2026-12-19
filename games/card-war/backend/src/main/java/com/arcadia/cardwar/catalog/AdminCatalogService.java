@@ -131,6 +131,7 @@ public class AdminCatalogService {
         creature.setSkillDescription(safeString(payload.skillDescription()));
         creature.setSkillCondition(nonBlankOrDefault(payload.skillCondition(), "ALWAYS"));
         creature.setArtworkPath(safeString(payload.artworkPath()));
+        creature.setModelScaleLevel(payload.modelScaleLevel() != null ? payload.modelScaleLevel() : 10);
 
         return creatureRepo.save(creature);
     }
@@ -231,7 +232,8 @@ public class AdminCatalogService {
             @Size(max = 100) String skillName,
             @Size(max = 255) String skillDescription,
             @Size(max = 64) String skillCondition,
-            @Size(max = 255) String artworkPath
+            @Size(max = 255) String artworkPath,
+            Integer modelScaleLevel
     ) {}
 
     public record AdminCardEntryResponse(
