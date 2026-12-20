@@ -1138,10 +1138,32 @@ func _on_save_card_pressed() -> void:
 		if entry.has("creature"):
 			payload["creature"] = entry["creature"].duplicate(true)
 		_save_btn.disabled = true
-		_status_lbl.text = "Đang lưu thẻ lên máy chủ..."
+		_status_lbl.text = "Đang đồng bộ ảnh & lưu thẻ lên máy chủ..."
+
+		var uploaded_cache: Dictionary = {}
+		var card_art := str(payload.get("artworkPath", ""))
+		if card_art.begins_with("user://"):
+			var up_url := await _upload_local_art_if_needed(card_art, uploaded_cache)
+			if up_url.is_empty():
+				_save_btn.disabled = false
+				return
+			payload["artworkPath"] = up_url
+			entry["card"]["artworkPath"] = up_url
+		if payload.has("creature") and payload["creature"] is Dictionary:
+			var cr_art := str(payload["creature"].get("artworkPath", ""))
+			if cr_art.begins_with("user://"):
+				var up_cr_url := await _upload_local_art_if_needed(cr_art, uploaded_cache)
+				if up_cr_url.is_empty():
+					_save_btn.disabled = false
+					return
+				payload["creature"]["artworkPath"] = up_cr_url
+				entry["creature"]["artworkPath"] = up_cr_url
+
 		var res: Dictionary
 		if is_update:
 			res = await _api.update_admin_card(card_code, payload)
+			if not res.get("ok", false) and int(res.get("status", 0)) == 404:
+				res = await _api.create_admin_card(payload)
 		else:
 			res = await _api.create_admin_card(payload)
 		_save_btn.disabled = false
@@ -1184,6 +1206,28 @@ func _on_save_card_pressed() -> void:
 		_refresh_saved_list()
 	else:
 		_status_lbl.text = "Lỗi: không thể lưu file custom_cards.json!"
+
+
+func _upload_local_art_if_needed(local_path: String, uploaded_cache: Dictionary) -> String:
+	if uploaded_cache.has(local_path):
+		return str(uploaded_cache[local_path])
+	var abs_p := ProjectSettings.globalize_path(local_path)
+	if not FileAccess.file_exists(abs_p):
+		_status_lbl.text = "Không tìm thấy file ảnh cục bộ: %s" % local_path.get_file()
+		return ""
+	var bytes := FileAccess.get_file_as_bytes(abs_p)
+	var ext := local_path.get_extension().to_lower()
+	var ct := "image/jpeg" if ext in ["jpg", "jpeg"] else ("image/webp" if ext == "webp" else "image/png")
+	var up_res := await _api.upload_admin_media(local_path.get_file(), ct, bytes)
+	if not up_res.get("ok", false) or not (up_res.get("data", null) is Dictionary):
+		_status_lbl.text = "Lỗi tải ảnh lên máy chủ (%d): %s" % [int(up_res.get("status", 0)), str(up_res.get("error", ""))]
+		return ""
+	var url := str(up_res["data"].get("url", ""))
+	if url.is_empty():
+		_status_lbl.text = "Máy chủ không trả về đường dẫn ảnh!"
+		return ""
+	uploaded_cache[local_path] = url
+	return url
 
 
 func _reset_to_create_mode() -> void:

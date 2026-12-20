@@ -92,6 +92,7 @@ func _connect_backend_and_enter_menu(session: GameSession) -> void:
 	var cat_res := await api.fetch_catalog()
 	if cat_res["ok"] and cat_res["data"] is Dictionary:
 		session.catalog.apply_remote_catalog(cat_res["data"])
+		await api.prefetch_catalog_media(session.catalog)
 
 	if not session.access_token.is_empty():
 		var state_res := await api.fetch_player_state()

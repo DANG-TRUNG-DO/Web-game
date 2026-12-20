@@ -87,12 +87,11 @@ public class AdminCatalogService {
         }
 
         applyCardFields(card, request, cardType, savedCreature != null ? savedCreature.getCode() : null);
+        card.setCustom(true);
         card.setUpdatedAt(Instant.now());
         CardDefinition savedCard = cardRepo.save(card);
 
-        if (savedCreature != null) {
-            grantCreatureToAllExistingPlayers(savedCreature.getCode());
-        }
+        grantToAllExistingPlayers(savedCard.getCode(), savedCreature != null ? savedCreature.getCode() : null);
 
         return new AdminCardEntryResponse(
                 CatalogController.CardDto.from(savedCard),
@@ -112,9 +111,9 @@ public class AdminCatalogService {
         CreatureDefinition creature = creatureRepo.findByCode(creatureCode).orElseGet(() -> {
             CreatureDefinition c = new CreatureDefinition();
             c.setCode(creatureCode);
-            c.setCustom(isNewCard);
             return c;
         });
+        creature.setCustom(true);
 
         creature.setName(nonBlankOrDefault(payload.name(), request.name().trim()));
         creature.setFaction(nonBlankOrDefault(payload.faction(), "ĐỒNG BẰNG"));

@@ -55,6 +55,7 @@ public class SecurityConfig {
                         .requestMatchers(
                                 "/actuator/health",
                                 "/api/v1/catalog",
+                                "/api/v1/media/**",
                                 "/api/v1/sessions/exchange",
                                 "/api/v1/sessions/dev-login",
                                 "/ws/pvp"

@@ -5,6 +5,7 @@ extends Node
 ## Automatically attaches Bearer Game-Scoped JWT when present.
 
 const DEFAULT_BASE_URL := "http://localhost:8081"
+const MEDIA_CACHE_DIR := "user://media_cache"
 
 var base_url: String = DEFAULT_BASE_URL
 var access_token: String = ""
@@ -47,6 +48,90 @@ func update_admin_card(card_code: String, payload: Dictionary) -> Dictionary:
 		"/api/v1/admin/cards/%s" % card_code.uri_encode(),
 		payload
 	)
+
+
+static func is_remote_media_path(path: String) -> bool:
+	return path.begins_with("/api/v1/media/")
+
+
+static func media_cache_path(media_url: String) -> String:
+	var media_id := media_url.get_file().strip_edges()
+	if media_id.is_empty():
+		return ""
+	return "%s/%s.bin" % [MEDIA_CACHE_DIR, media_id]
+
+
+static func write_media_cache(media_url: String, bytes: PackedByteArray) -> String:
+	if bytes.is_empty():
+		return ""
+	var c_path := media_cache_path(media_url)
+	if c_path.is_empty():
+		return ""
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(MEDIA_CACHE_DIR))
+	var f := FileAccess.open(ProjectSettings.globalize_path(c_path), FileAccess.WRITE)
+	if f == null:
+		return ""
+	f.store_buffer(bytes)
+	f.close()
+	return c_path
+
+
+func upload_admin_media(file_name: String, content_type: String, raw_bytes: PackedByteArray) -> Dictionary:
+	if raw_bytes.is_empty():
+		return {"ok": false, "status": 0, "data": null, "error": "Empty media bytes"}
+	var prev_timeout := request_timeout
+	request_timeout = maxf(request_timeout, 12.0)
+	var res := await _request_json(HTTPClient.METHOD_POST, "/api/v1/admin/media", {
+		"fileName": file_name,
+		"contentType": content_type,
+		"base64Data": Marshalls.raw_to_base64(raw_bytes),
+	})
+	request_timeout = prev_timeout
+	if res.get("ok", false) and res.get("data", null) is Dictionary:
+		var url := str(res["data"].get("url", ""))
+		if not url.is_empty():
+			write_media_cache(url, raw_bytes)
+	return res
+
+
+func download_media_to_cache(media_url: String) -> String:
+	if not is_remote_media_path(media_url):
+		return ""
+	var c_path := media_cache_path(media_url)
+	if not c_path.is_empty() and FileAccess.file_exists(ProjectSettings.globalize_path(c_path)):
+		return c_path
+	var http := HTTPRequest.new()
+	http.timeout = maxf(request_timeout, 8.0)
+	add_child(http)
+	var err := http.request(base_url + media_url, PackedStringArray(), HTTPClient.METHOD_GET)
+	if err != OK:
+		http.queue_free()
+		return ""
+	var result: Array = await http.request_completed
+	http.queue_free()
+	if int(result[0]) != HTTPRequest.RESULT_SUCCESS:
+		return ""
+	var status := int(result[1])
+	var bytes: PackedByteArray = result[3]
+	if status >= 200 and status < 300 and not bytes.is_empty():
+		return write_media_cache(media_url, bytes)
+	return ""
+
+
+func prefetch_catalog_media(catalog: CatalogData) -> void:
+	if catalog == null:
+		return
+	var urls: Dictionary = {}
+	for code in catalog.cards.keys():
+		var card: CardDef = catalog.cards[code]
+		if card != null and is_remote_media_path(card.artwork_path):
+			urls[card.artwork_path] = true
+	for code in catalog.creatures.keys():
+		var cr: CreatureDef = catalog.creatures[code]
+		if cr != null and is_remote_media_path(cr.artwork_path):
+			urls[cr.artwork_path] = true
+	for media_url in urls.keys():
+		await download_media_to_cache(str(media_url))
 
 
 func create_admin_map(payload: Dictionary) -> Dictionary:

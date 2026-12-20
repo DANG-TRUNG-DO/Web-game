@@ -641,6 +641,20 @@ static func _load_custom_texture_with_meta(path: String) -> Dictionary:
 	if _custom_tex_cache.has(path):
 		return _custom_tex_cache[path]
 	var resolved_path := path
+	if ApiClient.is_remote_media_path(resolved_path):
+		var c_path := ApiClient.media_cache_path(resolved_path)
+		var abs_cache := ProjectSettings.globalize_path(c_path) if not c_path.is_empty() else ""
+		if not abs_cache.is_empty() and FileAccess.file_exists(abs_cache):
+			var raw_bytes := FileAccess.get_file_as_bytes(abs_cache)
+			var img := _decode_image_bytes(raw_bytes)
+			if img != null and not img.is_empty():
+				var cached_out := {
+					"texture": ImageTexture.create_from_image(img),
+					"is_cutout": _detect_transparent_corners(img),
+				}
+				_custom_tex_cache[path] = cached_out
+				return cached_out
+		return {}
 	if resolved_path.begins_with("user://custom_art/") and not FileAccess.file_exists(ProjectSettings.globalize_path(resolved_path)):
 		var fallback_res := "res://assets/art/custom_art/" + resolved_path.trim_prefix("user://custom_art/")
 		if ResourceLoader.exists(fallback_res):
@@ -662,6 +676,19 @@ static func _load_custom_texture_with_meta(path: String) -> Dictionary:
 				}
 	_custom_tex_cache[path] = out
 	return out
+
+
+static func _decode_image_bytes(bytes: PackedByteArray) -> Image:
+	if bytes.is_empty():
+		return null
+	var img := Image.new()
+	if img.load_png_from_buffer(bytes) == OK and not img.is_empty():
+		return img
+	if img.load_jpg_from_buffer(bytes) == OK and not img.is_empty():
+		return img
+	if img.load_webp_from_buffer(bytes) == OK and not img.is_empty():
+		return img
+	return null
 
 
 static func _detect_transparent_corners(img: Image) -> bool:

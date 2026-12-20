@@ -60,6 +60,8 @@ func _ready() -> void:
 	_rebuild_deck_builder()
 	_rebuild_collection()
 	_load_history()
+	if _session.online_mode:
+		call_deferred("_on_sync_pressed")
 
 	if not _session.pending_room_code.is_empty():
 		var code_to_join := _session.pending_room_code
@@ -921,6 +923,7 @@ func _on_sync_pressed() -> void:
 	var cat_res := await _api.fetch_catalog()
 	if cat_res["ok"] and cat_res["data"] is Dictionary:
 		_session.catalog.apply_remote_catalog(cat_res["data"])
+		await _api.prefetch_catalog_media(_session.catalog)
 	var res := await _api.fetch_player_state()
 	if res["ok"] and res["data"] is Dictionary:
 		_session.apply_player_state(res["data"])
