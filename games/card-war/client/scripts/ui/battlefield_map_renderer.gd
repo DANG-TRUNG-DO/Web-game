@@ -67,6 +67,7 @@ static func draw_map_backdrop(
 	var div_thick := map_def.divider_thickness if map_def != null else 4.0
 	var tilt := map_def.perspective_tilt if map_def != null else 0.0
 	var p_height := map_def.perspective_height if map_def != null else 1.0
+	var p_bottom := map_def.perspective_bottom if map_def != null else 1.0
 
 	# Nếu bản đồ có ảnh nền tùy chỉnh (Import Background): vẽ phủ toàn bộ khung 16:9, KHÔNG che 2 dải xanh lam / xanh lục
 	if map_def != null and not map_def.background_image_path.is_empty():
@@ -77,8 +78,8 @@ static func draw_map_backdrop(
 
 	var r := arena_rect if arena_rect.size.x > 4.0 and arena_rect.size.y > 4.0 else Rect2(Vector2.ZERO, canvas.size)
 	var mid_y := split_y
-	if tilt > 0.001 or p_height < 0.999:
-		mid_y = r.position.y + BattlefieldMapDef.project_normalized(0.5, 0.5, tilt, p_height).y * r.size.y
+	if tilt > 0.001 or p_height < 0.999 or p_bottom < 0.999:
+		mid_y = r.position.y + BattlefieldMapDef.project_normalized(0.5, 0.5, tilt, p_height, p_bottom).y * r.size.y
 
 	# Trong trận đấu thực tế (show_trapezoid_guide = false): KHÔNG vẽ thanh chia đôi 2 phe và KHÔNG cắt hình thang
 	if not show_trapezoid_guide:
@@ -87,7 +88,7 @@ static func draw_map_backdrop(
 		return
 
 	# Trong Trình Tạo Bản Đồ (show_trapezoid_guide = true) với nền 2 màu phẳng đầy khung:
-	if tilt <= 0.001 and p_height >= 0.999:
+	if tilt <= 0.001 and p_height >= 0.999 and p_bottom >= 0.999:
 		canvas.draw_rect(Rect2(0.0, 0.0, w, mid_y), enemy_col)
 		canvas.draw_rect(Rect2(0.0, mid_y, w, maxf(0.0, h - mid_y)), player_col)
 		if div_thick > 0.1:
@@ -105,24 +106,24 @@ static func draw_map_backdrop(
 			)
 		return
 
-	# Chỉ trong Trình Tạo Bản Đồ: vẽ hình thang cân (theo cả độ nghiêng & chiều cao) + vùng tối ngoài để căn chỉnh
+	# Chỉ trong Trình Tạo Bản Đồ: vẽ hình thang cân (theo độ nghiêng, chiều cao & vị trí đáy) + vùng tối ngoài để căn chỉnh
 	var outer_top := enemy_col.darkened(0.45)
 	var outer_bot := player_col.darkened(0.42)
 	canvas.draw_rect(Rect2(0.0, 0.0, w, mid_y), outer_top)
 	canvas.draw_rect(Rect2(0.0, mid_y, w, maxf(0.0, h - mid_y)), outer_bot)
 
-	var tl := r.position + BattlefieldMapDef.project_to_px(0.0, 0.0, tilt, r.size, p_height)
-	var tr := r.position + BattlefieldMapDef.project_to_px(1.0, 0.0, tilt, r.size, p_height)
-	var ml := r.position + BattlefieldMapDef.project_to_px(0.0, 0.5, tilt, r.size, p_height)
-	var mr := r.position + BattlefieldMapDef.project_to_px(1.0, 0.5, tilt, r.size, p_height)
-	var bl := r.position + BattlefieldMapDef.project_to_px(0.0, 1.0, tilt, r.size, p_height)
-	var br := r.position + BattlefieldMapDef.project_to_px(1.0, 1.0, tilt, r.size, p_height)
+	var tl := r.position + BattlefieldMapDef.project_to_px(0.0, 0.0, tilt, r.size, p_height, p_bottom)
+	var tr := r.position + BattlefieldMapDef.project_to_px(1.0, 0.0, tilt, r.size, p_height, p_bottom)
+	var ml := r.position + BattlefieldMapDef.project_to_px(0.0, 0.5, tilt, r.size, p_height, p_bottom)
+	var mr := r.position + BattlefieldMapDef.project_to_px(1.0, 0.5, tilt, r.size, p_height, p_bottom)
+	var bl := r.position + BattlefieldMapDef.project_to_px(0.0, 1.0, tilt, r.size, p_height, p_bottom)
+	var br := r.position + BattlefieldMapDef.project_to_px(1.0, 1.0, tilt, r.size, p_height, p_bottom)
 
 	canvas.draw_colored_polygon(PackedVector2Array([tl, tr, mr, ml]), enemy_col)
 	canvas.draw_colored_polygon(PackedVector2Array([ml, mr, br, bl]), player_col)
 
-	var edge_col := Color(div_col.r, div_col.g, div_col.b, 0.60)
-	canvas.draw_polyline(PackedVector2Array([bl, tl, tr, br]), edge_col, 3.0, true)
+	var edge_col := Color(div_col.r, div_col.g, div_col.b, 0.65)
+	canvas.draw_polyline(PackedVector2Array([bl, tl, tr, br, bl]), edge_col, 3.0, true)
 
 	if div_thick > 0.1:
 		canvas.draw_line(ml, mr, Color(div_col.r, div_col.g, div_col.b, 0.90), div_thick)
@@ -238,9 +239,10 @@ static func rebuild_overlay_and_decorations(
 		var u := clampf(float(dec.get("x", 0.5)), 0.0, 1.0)
 		var v := clampf(float(dec.get("y", 0.5)), 0.0, 1.0)
 		var p_scale := BattlefieldMapDef.perspective_scale(v, map_def.perspective_tilt)
-		var center := BattlefieldMapDef.project_to_px(u, v, map_def.perspective_tilt, arena_size, map_def.perspective_height)
+		var eff_h := BattlefieldMapDef.effective_perspective_height(map_def.perspective_height, map_def.perspective_bottom)
+		var center := BattlefieldMapDef.project_to_px(u, v, map_def.perspective_tilt, arena_size, map_def.perspective_height, map_def.perspective_bottom)
 		var dw := maxf(12.0, float(dec.get("w", 0.10)) * arena_size.x * p_scale)
-		var dh := maxf(12.0, float(dec.get("h", 0.12)) * arena_size.y * map_def.perspective_height * p_scale)
+		var dh := maxf(12.0, float(dec.get("h", 0.12)) * arena_size.y * eff_h * p_scale)
 
 		var tr := TextureRect.new()
 		tr.texture = tex
@@ -261,13 +263,15 @@ static func compute_slot_rect(slot_pos: Dictionary, map_def: BattlefieldMapDef, 
 	var factor := map_def.get_slot_scale_factor() if map_def != null else 1.0
 	var tilt := map_def.perspective_tilt if map_def != null else 0.0
 	var p_height := map_def.perspective_height if map_def != null else 1.0
+	var p_bottom := map_def.perspective_bottom if map_def != null else 1.0
+	var eff_h := BattlefieldMapDef.effective_perspective_height(p_height, p_bottom)
 	var u := clampf(float(slot_pos.get("x", 0.5)), 0.04, 0.96)
 	var v := clampf(float(slot_pos.get("y", 0.5)), 0.04, 0.96)
 	var p_scale := BattlefieldMapDef.perspective_scale(v, tilt)
-	var center := BattlefieldMapDef.project_to_px(u, v, tilt, arena_size, p_height)
+	var center := BattlefieldMapDef.project_to_px(u, v, tilt, arena_size, p_height, p_bottom)
 
 	var max_h := minf(
-		BattlefieldMapDef.BASE_SLOT_H_RATIO * arena_size.y * p_height,
+		BattlefieldMapDef.BASE_SLOT_H_RATIO * arena_size.y * eff_h,
 		(0.185 * arena_size.x) / BattlefieldMapDef.SLOT_ASPECT_W_OVER_H
 	)
 	var sh := maxf(40.0, max_h * factor * p_scale)
