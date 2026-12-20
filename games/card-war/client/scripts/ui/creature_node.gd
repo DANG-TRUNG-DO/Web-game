@@ -67,7 +67,13 @@ func setup(p_creature: CreatureInstance, display_snapshot: Dictionary = {}) -> v
 		creature.def.sprite_key,
 		creature.def.faction,
 		1.0 if creature.team == GameState.TEAM_PLAYER else -1.0,
-		creature.def.artwork_path
+		creature.def.artwork_path,
+		{
+			"idle": creature.def.anim_idle,
+			"attack": creature.def.anim_attack,
+			"hit": creature.def.anim_hit,
+			"death": creature.def.anim_death,
+		}
 	)
 	if display_snapshot.is_empty():
 		refresh_from_instance()
@@ -447,20 +453,42 @@ func play_attack_anim(target_global_pos: Vector2) -> void:
 		dir = Vector2(0.0, -1.0 if (creature != null and creature.team == GameState.TEAM_PLAYER) else 1.0)
 	var tilt_sign := 1.0 if (creature == null or creature.team == GameState.TEAM_PLAYER) else -1.0
 
+	var atk_style := creature.def.anim_attack if (creature != null and creature.def != null) else 1
 	var strike_tw := create_tween()
 	_active_tween = strike_tw
-	# 1) Lấy đà lùi nhẹ + nén người
-	strike_tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS - dir * 14.0, 0.08).set_ease(Tween.EASE_OUT)
-	strike_tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE * Vector2(0.90, 1.10), 0.08)
-	strike_tw.parallel().tween_property(_sprite_anchor, "rotation", -0.10 * tilt_sign, 0.08)
-	# 2) Lao mạnh tới điểm va chạm
-	strike_tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + dir * 66.0, 0.11).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
-	strike_tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE * Vector2(1.16, 0.88), 0.11)
-	strike_tw.parallel().tween_property(_sprite_anchor, "rotation", 0.16 * tilt_sign, 0.11)
+	match atk_style:
+		2: # Nhảy bổ đập xuống
+			strike_tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + dir * 18.0 + Vector2(0.0, -48.0), 0.13).set_ease(Tween.EASE_OUT)
+			strike_tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE * Vector2(0.86, 1.18), 0.13)
+			strike_tw.parallel().tween_property(_sprite_anchor, "rotation", -0.14 * tilt_sign, 0.13)
+			strike_tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + dir * 70.0 + Vector2(0.0, 6.0), 0.11).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+			strike_tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE * Vector2(1.26, 0.78), 0.11)
+			strike_tw.parallel().tween_property(_sprite_anchor, "rotation", 0.20 * tilt_sign, 0.11)
+		3: # Xoay lốc 360°
+			strike_tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS - dir * 10.0, 0.06).set_ease(Tween.EASE_OUT)
+			strike_tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + dir * 74.0, 0.20).set_ease(Tween.EASE_OUT)
+			strike_tw.parallel().tween_property(_sprite_anchor, "rotation", TAU * tilt_sign, 0.20)
+			strike_tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE * Vector2(1.14, 1.14), 0.20)
+		4: # Liên hoàn 2 nhịp
+			strike_tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + dir * 56.0 + Vector2(-10.0, 0.0), 0.09).set_ease(Tween.EASE_OUT)
+			strike_tw.parallel().tween_property(_sprite_anchor, "rotation", -0.18 * tilt_sign, 0.09)
+			strike_tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + dir * 14.0, 0.07)
+			strike_tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + dir * 72.0 + Vector2(10.0, 0.0), 0.10).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+			strike_tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE * Vector2(1.20, 0.86), 0.10)
+			strike_tw.parallel().tween_property(_sprite_anchor, "rotation", 0.22 * tilt_sign, 0.10)
+		_: # 1: Lao tới húc (mặc định)
+			strike_tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS - dir * 14.0, 0.08).set_ease(Tween.EASE_OUT)
+			strike_tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE * Vector2(0.90, 1.10), 0.08)
+			strike_tw.parallel().tween_property(_sprite_anchor, "rotation", -0.10 * tilt_sign, 0.08)
+			strike_tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + dir * 66.0, 0.11).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+			strike_tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE * Vector2(1.16, 0.88), 0.11)
+			strike_tw.parallel().tween_property(_sprite_anchor, "rotation", 0.16 * tilt_sign, 0.11)
 	await strike_tw.finished
 
 	# 3) Hồi về vị trí cũ và chờ toàn bộ animation tấn công kết thúc hoàn toàn trước khi mục tiêu nhận sát thương
 	if is_instance_valid(self) and is_inside_tree():
+		if atk_style == 3:
+			_sprite_anchor.rotation = 0.0
 		var recover_tw := create_tween()
 		_active_tween = recover_tw
 		recover_tw.set_parallel(true)
@@ -502,24 +530,54 @@ func play_hit_anim(hp_dmg: int, shield_abs: int, source_type: String, fx_layer: 
 	var knock_vec := Vector2(0.0, knock_y)
 	_sprite_anchor.modulate = Color(0.65, 1.75, 2.2, 1.0) if blocked else Color(2.15, 0.52, 0.48, 1.0)
 
+	var hit_style := creature.def.anim_hit if (creature != null and creature.def != null) else 1
 	var tw := create_tween()
 	_active_tween = tw
-	# Giật lùi + bẹp nhẹ + lắc ngang mạnh khi trúng đòn
-	tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + knock_vec + Vector2(-12.0, 0.0), 0.05).set_ease(Tween.EASE_OUT)
-	tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE * Vector2(1.20, 0.80), 0.05)
-	tw.parallel().tween_property(_sprite_anchor, "rotation", -0.17, 0.05)
+	match hit_style:
+		2: # Hất tung lên cao
+			tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + Vector2(-8.0, -30.0) + knock_vec * 0.5, 0.09).set_ease(Tween.EASE_OUT)
+			tw.parallel().tween_property(_sprite_anchor, "rotation", -0.28, 0.09)
+			tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE * Vector2(0.90, 1.15), 0.09)
+			tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + Vector2(0.0, 5.0), 0.09).set_ease(Tween.EASE_IN)
+			tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE * Vector2(1.16, 0.84), 0.09)
+			tw.parallel().tween_property(_sprite_anchor, "modulate", Color.WHITE, 0.10)
+			tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS, 0.09).set_ease(Tween.EASE_OUT)
+			tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE, 0.09)
+			tw.parallel().tween_property(_sprite_anchor, "rotation", 0.0, 0.09)
+		3: # Choáng váng lảo đảo
+			tw.tween_property(_sprite_anchor, "rotation", -0.32, 0.07)
+			tw.parallel().tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + Vector2(-12.0, 0.0), 0.07)
+			tw.tween_property(_sprite_anchor, "rotation", 0.28, 0.08)
+			tw.parallel().tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + Vector2(12.0, 0.0), 0.08)
+			tw.parallel().tween_property(_sprite_anchor, "modulate", Color.WHITE, 0.10)
+			tw.tween_property(_sprite_anchor, "rotation", -0.14, 0.07)
+			tw.parallel().tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + Vector2(-6.0, 0.0), 0.07)
+			tw.tween_property(_sprite_anchor, "rotation", 0.0, 0.08)
+			tw.parallel().tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS, 0.08)
+		4: # Ép bẹp chịu lực
+			tw.tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE * Vector2(1.38, 0.60), 0.07).set_ease(Tween.EASE_OUT)
+			tw.parallel().tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + Vector2(0.0, 16.0), 0.07)
+			tw.tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE * Vector2(0.86, 1.16), 0.09).set_ease(Tween.EASE_OUT)
+			tw.parallel().tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + Vector2(0.0, -6.0), 0.09)
+			tw.parallel().tween_property(_sprite_anchor, "modulate", Color.WHITE, 0.10)
+			tw.tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE, 0.09).set_ease(Tween.EASE_OUT)
+			tw.parallel().tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS, 0.09)
+		_: # 1: Giật lùi + bẹp nhẹ + lắc ngang mạnh (mặc định)
+			tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + knock_vec + Vector2(-12.0, 0.0), 0.05).set_ease(Tween.EASE_OUT)
+			tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE * Vector2(1.20, 0.80), 0.05)
+			tw.parallel().tween_property(_sprite_anchor, "rotation", -0.17, 0.05)
 
-	tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + knock_vec * 0.65 + Vector2(11.0, 0.0), 0.05)
-	tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE * Vector2(0.90, 1.10), 0.05)
-	tw.parallel().tween_property(_sprite_anchor, "rotation", 0.14, 0.05)
+			tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + knock_vec * 0.65 + Vector2(11.0, 0.0), 0.05)
+			tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE * Vector2(0.90, 1.10), 0.05)
+			tw.parallel().tween_property(_sprite_anchor, "rotation", 0.14, 0.05)
 
-	tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + knock_vec * 0.30 + Vector2(-7.0, 0.0), 0.05)
-	tw.parallel().tween_property(_sprite_anchor, "rotation", -0.08, 0.05)
-	tw.parallel().tween_property(_sprite_anchor, "modulate", Color.WHITE, 0.10)
+			tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + knock_vec * 0.30 + Vector2(-7.0, 0.0), 0.05)
+			tw.parallel().tween_property(_sprite_anchor, "rotation", -0.08, 0.05)
+			tw.parallel().tween_property(_sprite_anchor, "modulate", Color.WHITE, 0.10)
 
-	tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS, 0.10).set_ease(Tween.EASE_OUT)
-	tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE, 0.10).set_ease(Tween.EASE_OUT)
-	tw.parallel().tween_property(_sprite_anchor, "rotation", 0.0, 0.10).set_ease(Tween.EASE_OUT)
+			tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS, 0.10).set_ease(Tween.EASE_OUT)
+			tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE, 0.10).set_ease(Tween.EASE_OUT)
+			tw.parallel().tween_property(_sprite_anchor, "rotation", 0.0, 0.10).set_ease(Tween.EASE_OUT)
 	await tw.finished
 
 	if not is_instance_valid(self):
@@ -568,20 +626,38 @@ func play_death_anim(fx_layer: Node) -> void:
 	var fall_dir := -1.0 if (creature == null or creature.team == GameState.TEAM_PLAYER) else 1.0
 	_sprite_anchor.modulate = Color(2.2, 0.55, 0.42, 1.0)
 
+	var death_style := creature.def.anim_death if (creature != null and creature.def != null) else 1
 	var tw := create_tween()
 	_active_tween = tw
-	# Giai đoạn 1 (0.14s): Giật rung dữ dội & bật nảy lên khi trúng đòn kết liễu
-	tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + Vector2(-11.0, -10.0), 0.045)
-	tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE * Vector2(1.16, 0.86), 0.045)
-	tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + Vector2(11.0, -12.0), 0.045)
-	tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + Vector2(-6.0, -8.0), 0.045)
+	match death_style:
+		2: # Xoáy lốc hút mất
+			tw.tween_property(_sprite_anchor, "rotation", TAU * 2.2 * fall_dir, 0.46).set_ease(Tween.EASE_IN)
+			tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE * 0.05, 0.46).set_ease(Tween.EASE_IN)
+			tw.parallel().tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + Vector2(0.0, -14.0), 0.46)
+			tw.parallel().tween_property(self, "modulate:a", 0.0, 0.44).set_ease(Tween.EASE_IN)
+		3: # Nổ tung phồng vỡ
+			tw.tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE * 1.42, 0.16).set_ease(Tween.EASE_OUT)
+			tw.parallel().tween_property(_sprite_anchor, "modulate", Color(2.6, 1.4, 0.7, 1.0), 0.16)
+			tw.tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE * 0.05, 0.28).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_BACK)
+			tw.parallel().tween_property(self, "modulate:a", 0.0, 0.26).set_ease(Tween.EASE_IN)
+		4: # Đổ sập tan cát
+			tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + Vector2(-6.0, 0.0), 0.05)
+			tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + Vector2(6.0, 0.0), 0.05)
+			tw.tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE * Vector2(1.42, 0.06), 0.36).set_ease(Tween.EASE_IN)
+			tw.parallel().tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + Vector2(0.0, 36.0), 0.36).set_ease(Tween.EASE_IN)
+			tw.parallel().tween_property(_sprite_anchor, "modulate", Color(0.65, 0.60, 0.55, 1.0), 0.24)
+			tw.parallel().tween_property(self, "modulate:a", 0.0, 0.36).set_ease(Tween.EASE_IN)
+		_: # 1: Ngã nghiêng văng ra sau + tan biến (mặc định)
+			tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + Vector2(-11.0, -10.0), 0.045)
+			tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE * Vector2(1.16, 0.86), 0.045)
+			tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + Vector2(11.0, -12.0), 0.045)
+			tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + Vector2(-6.0, -8.0), 0.045)
 
-	# Giai đoạn 2 (0.38s): Ngã nghiêng văng ra sau + thu nhỏ + tan biến mượt trong khói nổ
-	tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + Vector2(18.0 * fall_dir, 22.0), 0.38).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_BACK)
-	tw.parallel().tween_property(_sprite_anchor, "rotation", 0.82 * fall_dir, 0.38).set_ease(Tween.EASE_IN)
-	tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE * 0.20, 0.38).set_ease(Tween.EASE_IN)
-	tw.parallel().tween_property(_sprite_anchor, "modulate", Color(0.45, 0.42, 0.48, 1.0), 0.24)
-	tw.parallel().tween_property(self, "modulate:a", 0.0, 0.36).set_ease(Tween.EASE_IN)
+			tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + Vector2(18.0 * fall_dir, 22.0), 0.38).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_BACK)
+			tw.parallel().tween_property(_sprite_anchor, "rotation", 0.82 * fall_dir, 0.38).set_ease(Tween.EASE_IN)
+			tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE * 0.20, 0.38).set_ease(Tween.EASE_IN)
+			tw.parallel().tween_property(_sprite_anchor, "modulate", Color(0.45, 0.42, 0.48, 1.0), 0.24)
+			tw.parallel().tween_property(self, "modulate:a", 0.0, 0.36).set_ease(Tween.EASE_IN)
 	await tw.finished
 
 

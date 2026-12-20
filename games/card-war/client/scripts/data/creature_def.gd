@@ -19,6 +19,37 @@ extends Resource
 const MIN_MODEL_SCALE_FACTOR := 0.5
 const MAX_MODEL_SCALE_FACTOR := 1.0
 const MODEL_SCALE_STEPS := 10
+const ANIM_VARIANT_COUNT := 4
+
+const ANIM_IDLE_STYLES := [
+	{"id": 1, "label": "1. Hít thở nhẹ (Mặc định)"},
+	{"id": 2, "label": "2. Lơ lửng bay bổng"},
+	{"id": 3, "label": "3. Nhảy nhót năng động"},
+	{"id": 4, "label": "4. Lắc lư đe dọa"},
+]
+const ANIM_ATTACK_STYLES := [
+	{"id": 1, "label": "1. Lao tới húc (Mặc định)"},
+	{"id": 2, "label": "2. Nhảy bổ đập xuống"},
+	{"id": 3, "label": "3. Xoay lốc 360°"},
+	{"id": 4, "label": "4. Liên hoàn 2 nhịp"},
+]
+const ANIM_HIT_STYLES := [
+	{"id": 1, "label": "1. Giật lùi lắc ngang (Mặc định)"},
+	{"id": 2, "label": "2. Hất tung lên cao"},
+	{"id": 3, "label": "3. Choáng váng lảo đảo"},
+	{"id": 4, "label": "4. Ép bẹp chịu lực"},
+]
+const ANIM_DEATH_STYLES := [
+	{"id": 1, "label": "1. Ngã nghiêng tan biến (Mặc định)"},
+	{"id": 2, "label": "2. Xoáy lốc hút mất"},
+	{"id": 3, "label": "3. Nổ tung phồng vỡ"},
+	{"id": 4, "label": "4. Đổ sập tan cát"},
+]
+
+@export_range(1, 4) var anim_idle: int = 1
+@export_range(1, 4) var anim_attack: int = 1
+@export_range(1, 4) var anim_hit: int = 1
+@export_range(1, 4) var anim_death: int = 1
 
 ## Nội tại (kĩ năng thụ động)
 @export var passive_code: String = ""
@@ -44,6 +75,10 @@ static func from_dict(d: Dictionary) -> CreatureDef:
 	res.sprite_key = str(d.get("spriteKey", d.get("sprite_key", res.code)))
 	res.artwork_path = str(d.get("artworkPath", d.get("artwork_path", "")))
 	res.model_scale_level = clampi(int(d.get("modelScaleLevel", d.get("model_scale_level", 10))), 1, MODEL_SCALE_STEPS)
+	res.anim_idle = clampi(int(d.get("animIdle", d.get("anim_idle", 1))), 1, ANIM_VARIANT_COUNT)
+	res.anim_attack = clampi(int(d.get("animAttack", d.get("anim_attack", 1))), 1, ANIM_VARIANT_COUNT)
+	res.anim_hit = clampi(int(d.get("animHit", d.get("anim_hit", 1))), 1, ANIM_VARIANT_COUNT)
+	res.anim_death = clampi(int(d.get("animDeath", d.get("anim_death", 1))), 1, ANIM_VARIANT_COUNT)
 	res.passive_code = str(d.get("passiveCode", d.get("passive_code", "")))
 	res.passive_name = str(d.get("passiveName", d.get("passive_name", "")))
 	res.passive_description = str(d.get("passiveDescription", d.get("passive_description", "")))
@@ -66,6 +101,10 @@ func to_dict() -> Dictionary:
 		"spriteKey": sprite_key if not sprite_key.is_empty() else code,
 		"artworkPath": artwork_path,
 		"modelScaleLevel": clampi(model_scale_level, 1, MODEL_SCALE_STEPS),
+		"animIdle": clampi(anim_idle, 1, ANIM_VARIANT_COUNT),
+		"animAttack": clampi(anim_attack, 1, ANIM_VARIANT_COUNT),
+		"animHit": clampi(anim_hit, 1, ANIM_VARIANT_COUNT),
+		"animDeath": clampi(anim_death, 1, ANIM_VARIANT_COUNT),
 		"passiveCode": passive_code,
 		"passiveName": passive_name,
 		"passiveDescription": passive_description,

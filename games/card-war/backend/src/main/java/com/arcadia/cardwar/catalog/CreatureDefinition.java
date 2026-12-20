@@ -66,6 +66,18 @@ public class CreatureDefinition {
     @Column(name = "model_scale_level", nullable = false)
     private int modelScaleLevel = 10;
 
+    @Column(name = "anim_idle", nullable = false)
+    private int animIdle = 1;
+
+    @Column(name = "anim_attack", nullable = false)
+    private int animAttack = 1;
+
+    @Column(name = "anim_hit", nullable = false)
+    private int animHit = 1;
+
+    @Column(name = "anim_death", nullable = false)
+    private int animDeath = 1;
+
     @Column(name = "is_custom", nullable = false)
     private boolean custom;
 
@@ -87,6 +99,10 @@ public class CreatureDefinition {
     public String getSkillCondition() { return skillCondition; }
     public String getArtworkPath() { return artworkPath; }
     public int getModelScaleLevel() { return modelScaleLevel; }
+    public int getAnimIdle() { return animIdle; }
+    public int getAnimAttack() { return animAttack; }
+    public int getAnimHit() { return animHit; }
+    public int getAnimDeath() { return animDeath; }
     public boolean isCustom() { return custom; }
 
     public void setCode(String code) { this.code = code; }
@@ -106,5 +122,9 @@ public class CreatureDefinition {
     public void setSkillCondition(String skillCondition) { this.skillCondition = skillCondition; }
     public void setArtworkPath(String artworkPath) { this.artworkPath = artworkPath; }
     public void setModelScaleLevel(int modelScaleLevel) { this.modelScaleLevel = Math.max(1, Math.min(10, modelScaleLevel)); }
+    public void setAnimIdle(int animIdle) { this.animIdle = Math.max(1, Math.min(4, animIdle)); }
+    public void setAnimAttack(int animAttack) { this.animAttack = Math.max(1, Math.min(4, animAttack)); }
+    public void setAnimHit(int animHit) { this.animHit = Math.max(1, Math.min(4, animHit)); }
+    public void setAnimDeath(int animDeath) { this.animDeath = Math.max(1, Math.min(4, animDeath)); }
     public void setCustom(boolean custom) { this.custom = custom; }
 }

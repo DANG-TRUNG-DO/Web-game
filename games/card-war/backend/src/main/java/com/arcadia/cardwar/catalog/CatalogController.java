@@ -65,7 +65,9 @@ public class CatalogController {
             String rarity, String spriteKey, String passiveCode,
             String passiveName, String passiveDescription,
             String skillCode, String skillName, String skillDescription,
-            String skillCondition, String artworkPath, int modelScaleLevel, boolean isCustom
+            String skillCondition, String artworkPath, int modelScaleLevel,
+            int animIdle, int animAttack, int animHit, int animDeath,
+            boolean isCustom
     ) {
         public static CreatureDto from(CreatureDefinition c) {
             return new CreatureDto(
@@ -74,7 +76,9 @@ public class CatalogController {
                     c.getRarity(), c.getSpriteKey(), c.getPassiveCode(),
                     c.getPassiveName(), c.getPassiveDescription(),
                     c.getSkillCode(), c.getSkillName(), c.getSkillDescription(),
-                    c.getSkillCondition(), c.getArtworkPath(), c.getModelScaleLevel(), c.isCustom()
+                    c.getSkillCondition(), c.getArtworkPath(), c.getModelScaleLevel(),
+                    c.getAnimIdle(), c.getAnimAttack(), c.getAnimHit(), c.getAnimDeath(),
+                    c.isCustom()
             );
         }
     }

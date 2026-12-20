@@ -13,10 +13,36 @@ var _anim_player: AnimationPlayer = null
 var _anim_sprite: AnimatedSprite2D = null
 var _fallback_sprite: CartoonCreatureSprite = null
 var _facing_dir: float = 1.0
+var anim_idle_variant: int = 1
+var anim_attack_variant: int = 1
+var anim_hit_variant: int = 1
+var anim_death_variant: int = 1
 
 
-func setup(sprite_key: String, faction: String, facing_dir: float, artwork_path: String = "") -> void:
+func set_anim_variants(idle_v: int = 1, attack_v: int = 1, hit_v: int = 1, death_v: int = 1) -> void:
+	anim_idle_variant = clampi(idle_v, 1, CreatureDef.ANIM_VARIANT_COUNT)
+	anim_attack_variant = clampi(attack_v, 1, CreatureDef.ANIM_VARIANT_COUNT)
+	anim_hit_variant = clampi(hit_v, 1, CreatureDef.ANIM_VARIANT_COUNT)
+	anim_death_variant = clampi(death_v, 1, CreatureDef.ANIM_VARIANT_COUNT)
+	if _fallback_sprite != null:
+		_fallback_sprite.idle_variant = anim_idle_variant
+
+
+func setup(
+	sprite_key: String,
+	faction: String,
+	facing_dir: float,
+	artwork_path: String = "",
+	anim_variants: Dictionary = {}
+) -> void:
 	_facing_dir = facing_dir
+	if not anim_variants.is_empty():
+		set_anim_variants(
+			int(anim_variants.get("idle", 1)),
+			int(anim_variants.get("attack", 1)),
+			int(anim_variants.get("hit", 1)),
+			int(anim_variants.get("death", 1))
+		)
 	_clear_current()
 
 	var scene_path := "%s/%s.tscn" % [CREATURES_DIR, sprite_key]
@@ -29,6 +55,8 @@ func setup(sprite_key: String, faction: String, facing_dir: float, artwork_path:
 				(_custom_instance as Node2D).scale.x *= _facing_dir
 			_anim_player = _find_node_of_type(_custom_instance, "AnimationPlayer") as AnimationPlayer
 			_anim_sprite = _find_node_of_type(_custom_instance, "AnimatedSprite2D") as AnimatedSprite2D
+			if _anim_player != null and _custom_instance.has_node("Visual"):
+				_register_variant_animations(_anim_player)
 			set_anim_state("Idle")
 			return
 
@@ -40,6 +68,7 @@ func setup(sprite_key: String, faction: String, facing_dir: float, artwork_path:
 
 	_fallback_sprite = CartoonCreatureSprite.new()
 	add_child(_fallback_sprite)
+	_fallback_sprite.idle_variant = anim_idle_variant
 	_fallback_sprite.setup(sprite_key, faction, facing_dir)
 
 
@@ -71,7 +100,34 @@ func _build_model_from_texture(tex: Texture2D) -> void:
 	lib.add_animation("Hit", _make_hit_anim())
 	lib.add_animation("Death", _make_death_anim())
 	_anim_player.add_animation_library("", lib)
-	_anim_player.play("Idle")
+	_register_variant_animations(_anim_player)
+	set_anim_state("Idle")
+
+
+static func _register_variant_animations(player: AnimationPlayer) -> void:
+	if player == null:
+		return
+	var lib: AnimationLibrary = player.get_animation_library("") if player.has_animation_library("") else null
+	if lib == null:
+		lib = AnimationLibrary.new()
+		player.add_animation_library("", lib)
+	var extras := {
+		"Idle_2": _make_idle_anim_2(),
+		"Idle_3": _make_idle_anim_3(),
+		"Idle_4": _make_idle_anim_4(),
+		"Attack_2": _make_attack_anim_2(),
+		"Attack_3": _make_attack_anim_3(),
+		"Attack_4": _make_attack_anim_4(),
+		"Hit_2": _make_hit_anim_2(),
+		"Hit_3": _make_hit_anim_3(),
+		"Hit_4": _make_hit_anim_4(),
+		"Death_2": _make_death_anim_2(),
+		"Death_3": _make_death_anim_3(),
+		"Death_4": _make_death_anim_4(),
+	}
+	for anim_name in extras.keys():
+		if not lib.has_animation(anim_name):
+			lib.add_animation(anim_name, extras[anim_name])
 
 
 static func _make_idle_anim() -> Animation:
@@ -124,20 +180,297 @@ static func _make_death_anim() -> Animation:
 	return anim
 
 
+# ── 3 ANIMATION MỚI CHO IDLE (ĐỨNG YÊN) ─────────────────────────────────────
+
+static func _make_idle_anim_2() -> Animation:
+	# Lơ lửng bay bổng
+	var anim := Animation.new()
+	anim.length = 1.8
+	anim.loop_mode = Animation.LOOP_LINEAR
+	var t_pos := anim.add_track(Animation.TYPE_VALUE)
+	anim.track_set_path(t_pos, "Visual:position")
+	anim.track_insert_key(t_pos, 0.0, Vector2(0, -2))
+	anim.track_insert_key(t_pos, 0.45, Vector2(3, -10))
+	anim.track_insert_key(t_pos, 0.9, Vector2(0, -14))
+	anim.track_insert_key(t_pos, 1.35, Vector2(-3, -8))
+	anim.track_insert_key(t_pos, 1.8, Vector2(0, -2))
+	var t_rot := anim.add_track(Animation.TYPE_VALUE)
+	anim.track_set_path(t_rot, "Visual:rotation")
+	anim.track_insert_key(t_rot, 0.0, -0.05)
+	anim.track_insert_key(t_rot, 0.9, 0.06)
+	anim.track_insert_key(t_rot, 1.8, -0.05)
+	return anim
+
+
+static func _make_idle_anim_3() -> Animation:
+	# Nhảy nhót năng động
+	var anim := Animation.new()
+	anim.length = 0.95
+	anim.loop_mode = Animation.LOOP_LINEAR
+	var t_pos := anim.add_track(Animation.TYPE_VALUE)
+	anim.track_set_path(t_pos, "Visual:position")
+	anim.track_insert_key(t_pos, 0.0, Vector2.ZERO)
+	anim.track_insert_key(t_pos, 0.16, Vector2(0, 3))
+	anim.track_insert_key(t_pos, 0.48, Vector2(0, -14))
+	anim.track_insert_key(t_pos, 0.80, Vector2(0, 2))
+	anim.track_insert_key(t_pos, 0.95, Vector2.ZERO)
+	var t_scale := anim.add_track(Animation.TYPE_VALUE)
+	anim.track_set_path(t_scale, "Visual:scale")
+	anim.track_insert_key(t_scale, 0.0, Vector2.ONE)
+	anim.track_insert_key(t_scale, 0.16, Vector2(1.10, 0.88))
+	anim.track_insert_key(t_scale, 0.48, Vector2(0.94, 1.09))
+	anim.track_insert_key(t_scale, 0.80, Vector2(1.08, 0.91))
+	anim.track_insert_key(t_scale, 0.95, Vector2.ONE)
+	return anim
+
+
+static func _make_idle_anim_4() -> Animation:
+	# Lắc lư đe dọa
+	var anim := Animation.new()
+	anim.length = 1.5
+	anim.loop_mode = Animation.LOOP_LINEAR
+	var t_rot := anim.add_track(Animation.TYPE_VALUE)
+	anim.track_set_path(t_rot, "Visual:rotation")
+	anim.track_insert_key(t_rot, 0.0, 0.0)
+	anim.track_insert_key(t_rot, 0.38, -0.13)
+	anim.track_insert_key(t_rot, 0.75, 0.0)
+	anim.track_insert_key(t_rot, 1.12, 0.13)
+	anim.track_insert_key(t_rot, 1.5, 0.0)
+	var t_pos := anim.add_track(Animation.TYPE_VALUE)
+	anim.track_set_path(t_pos, "Visual:position")
+	anim.track_insert_key(t_pos, 0.0, Vector2.ZERO)
+	anim.track_insert_key(t_pos, 0.38, Vector2(-5, 2))
+	anim.track_insert_key(t_pos, 0.75, Vector2(0, -2))
+	anim.track_insert_key(t_pos, 1.12, Vector2(5, 2))
+	anim.track_insert_key(t_pos, 1.5, Vector2.ZERO)
+	var t_scale := anim.add_track(Animation.TYPE_VALUE)
+	anim.track_set_path(t_scale, "Visual:scale")
+	anim.track_insert_key(t_scale, 0.0, Vector2.ONE)
+	anim.track_insert_key(t_scale, 0.75, Vector2(1.08, 0.94))
+	anim.track_insert_key(t_scale, 1.5, Vector2.ONE)
+	return anim
+
+
+# ── 3 ANIMATION MỚI CHO ATTACK (TẤN CÔNG) ───────────────────────────────────
+
+static func _make_attack_anim_2() -> Animation:
+	# Nhảy bổ đập xuống
+	var anim := Animation.new()
+	anim.length = 0.44
+	var t_pos := anim.add_track(Animation.TYPE_VALUE)
+	anim.track_set_path(t_pos, "Visual:position")
+	anim.track_insert_key(t_pos, 0.0, Vector2.ZERO)
+	anim.track_insert_key(t_pos, 0.16, Vector2(8, -34))
+	anim.track_insert_key(t_pos, 0.28, Vector2(26, 6))
+	anim.track_insert_key(t_pos, 0.44, Vector2.ZERO)
+	var t_scale := anim.add_track(Animation.TYPE_VALUE)
+	anim.track_set_path(t_scale, "Visual:scale")
+	anim.track_insert_key(t_scale, 0.0, Vector2.ONE)
+	anim.track_insert_key(t_scale, 0.16, Vector2(0.86, 1.18))
+	anim.track_insert_key(t_scale, 0.28, Vector2(1.24, 0.78))
+	anim.track_insert_key(t_scale, 0.44, Vector2.ONE)
+	return anim
+
+
+static func _make_attack_anim_3() -> Animation:
+	# Xoay lốc 360 độ
+	var anim := Animation.new()
+	anim.length = 0.42
+	var t_rot := anim.add_track(Animation.TYPE_VALUE)
+	anim.track_set_path(t_rot, "Visual:rotation")
+	anim.track_insert_key(t_rot, 0.0, 0.0)
+	anim.track_insert_key(t_rot, 0.26, TAU)
+	anim.track_insert_key(t_rot, 0.42, TAU)
+	var t_pos := anim.add_track(Animation.TYPE_VALUE)
+	anim.track_set_path(t_pos, "Visual:position")
+	anim.track_insert_key(t_pos, 0.0, Vector2.ZERO)
+	anim.track_insert_key(t_pos, 0.22, Vector2(28, -8))
+	anim.track_insert_key(t_pos, 0.42, Vector2.ZERO)
+	return anim
+
+
+static func _make_attack_anim_4() -> Animation:
+	# Liên hoàn 2 nhịp
+	var anim := Animation.new()
+	anim.length = 0.46
+	var t_pos := anim.add_track(Animation.TYPE_VALUE)
+	anim.track_set_path(t_pos, "Visual:position")
+	anim.track_insert_key(t_pos, 0.0, Vector2.ZERO)
+	anim.track_insert_key(t_pos, 0.11, Vector2(24, -10))
+	anim.track_insert_key(t_pos, 0.21, Vector2(4, -2))
+	anim.track_insert_key(t_pos, 0.32, Vector2(30, 4))
+	anim.track_insert_key(t_pos, 0.46, Vector2.ZERO)
+	var t_rot := anim.add_track(Animation.TYPE_VALUE)
+	anim.track_set_path(t_rot, "Visual:rotation")
+	anim.track_insert_key(t_rot, 0.0, 0.0)
+	anim.track_insert_key(t_rot, 0.11, 0.18)
+	anim.track_insert_key(t_rot, 0.21, -0.10)
+	anim.track_insert_key(t_rot, 0.32, 0.24)
+	anim.track_insert_key(t_rot, 0.46, 0.0)
+	return anim
+
+
+# ── 3 ANIMATION MỚI CHO HIT (CHỊU ĐÒN) ──────────────────────────────────────
+
+static func _make_hit_anim_2() -> Animation:
+	# Hất tung lên cao
+	var anim := Animation.new()
+	anim.length = 0.30
+	var t_pos := anim.add_track(Animation.TYPE_VALUE)
+	anim.track_set_path(t_pos, "Visual:position")
+	anim.track_insert_key(t_pos, 0.0, Vector2.ZERO)
+	anim.track_insert_key(t_pos, 0.10, Vector2(-12, -24))
+	anim.track_insert_key(t_pos, 0.22, Vector2(-4, 4))
+	anim.track_insert_key(t_pos, 0.30, Vector2.ZERO)
+	var t_rot := anim.add_track(Animation.TYPE_VALUE)
+	anim.track_set_path(t_rot, "Visual:rotation")
+	anim.track_insert_key(t_rot, 0.0, 0.0)
+	anim.track_insert_key(t_rot, 0.10, -0.32)
+	anim.track_insert_key(t_rot, 0.30, 0.0)
+	return anim
+
+
+static func _make_hit_anim_3() -> Animation:
+	# Choáng váng lảo đảo
+	var anim := Animation.new()
+	anim.length = 0.34
+	var t_rot := anim.add_track(Animation.TYPE_VALUE)
+	anim.track_set_path(t_rot, "Visual:rotation")
+	anim.track_insert_key(t_rot, 0.0, 0.0)
+	anim.track_insert_key(t_rot, 0.08, -0.30)
+	anim.track_insert_key(t_rot, 0.17, 0.26)
+	anim.track_insert_key(t_rot, 0.26, -0.16)
+	anim.track_insert_key(t_rot, 0.34, 0.0)
+	var t_pos := anim.add_track(Animation.TYPE_VALUE)
+	anim.track_set_path(t_pos, "Visual:position")
+	anim.track_insert_key(t_pos, 0.0, Vector2.ZERO)
+	anim.track_insert_key(t_pos, 0.08, Vector2(-10, 0))
+	anim.track_insert_key(t_pos, 0.17, Vector2(10, 0))
+	anim.track_insert_key(t_pos, 0.34, Vector2.ZERO)
+	return anim
+
+
+static func _make_hit_anim_4() -> Animation:
+	# Ép bẹp chịu lực
+	var anim := Animation.new()
+	anim.length = 0.28
+	var t_scale := anim.add_track(Animation.TYPE_VALUE)
+	anim.track_set_path(t_scale, "Visual:scale")
+	anim.track_insert_key(t_scale, 0.0, Vector2.ONE)
+	anim.track_insert_key(t_scale, 0.08, Vector2(1.36, 0.62))
+	anim.track_insert_key(t_scale, 0.18, Vector2(0.88, 1.14))
+	anim.track_insert_key(t_scale, 0.28, Vector2.ONE)
+	var t_pos := anim.add_track(Animation.TYPE_VALUE)
+	anim.track_set_path(t_pos, "Visual:position")
+	anim.track_insert_key(t_pos, 0.0, Vector2.ZERO)
+	anim.track_insert_key(t_pos, 0.08, Vector2(0, 14))
+	anim.track_insert_key(t_pos, 0.28, Vector2.ZERO)
+	return anim
+
+
+# ── 3 ANIMATION MỚI CHO DEATH (BỊ PHÁ HỦY) ──────────────────────────────────
+
+static func _make_death_anim_2() -> Animation:
+	# Xoáy lốc hút mất
+	var anim := Animation.new()
+	anim.length = 0.46
+	var t_rot := anim.add_track(Animation.TYPE_VALUE)
+	anim.track_set_path(t_rot, "Visual:rotation")
+	anim.track_insert_key(t_rot, 0.0, 0.0)
+	anim.track_insert_key(t_rot, 0.46, TAU * 2.0)
+	var t_scale := anim.add_track(Animation.TYPE_VALUE)
+	anim.track_set_path(t_scale, "Visual:scale")
+	anim.track_insert_key(t_scale, 0.0, Vector2.ONE)
+	anim.track_insert_key(t_scale, 0.46, Vector2(0.06, 0.06))
+	return anim
+
+
+static func _make_death_anim_3() -> Animation:
+	# Nổ tung phồng vỡ
+	var anim := Animation.new()
+	anim.length = 0.44
+	var t_scale := anim.add_track(Animation.TYPE_VALUE)
+	anim.track_set_path(t_scale, "Visual:scale")
+	anim.track_insert_key(t_scale, 0.0, Vector2.ONE)
+	anim.track_insert_key(t_scale, 0.18, Vector2(1.42, 1.42))
+	anim.track_insert_key(t_scale, 0.44, Vector2(0.05, 0.05))
+	var t_mod := anim.add_track(Animation.TYPE_VALUE)
+	anim.track_set_path(t_mod, "Visual:modulate")
+	anim.track_insert_key(t_mod, 0.0, Color.WHITE)
+	anim.track_insert_key(t_mod, 0.18, Color(2.5, 1.3, 0.7, 1.0))
+	anim.track_insert_key(t_mod, 0.44, Color(1.0, 1.0, 1.0, 0.0))
+	return anim
+
+
+static func _make_death_anim_4() -> Animation:
+	# Đổ sập tan cát
+	var anim := Animation.new()
+	anim.length = 0.46
+	var t_scale := anim.add_track(Animation.TYPE_VALUE)
+	anim.track_set_path(t_scale, "Visual:scale")
+	anim.track_insert_key(t_scale, 0.0, Vector2.ONE)
+	anim.track_insert_key(t_scale, 0.28, Vector2(1.30, 0.14))
+	anim.track_insert_key(t_scale, 0.46, Vector2(1.45, 0.04))
+	var t_pos := anim.add_track(Animation.TYPE_VALUE)
+	anim.track_set_path(t_pos, "Visual:position")
+	anim.track_insert_key(t_pos, 0.0, Vector2.ZERO)
+	anim.track_insert_key(t_pos, 0.46, Vector2(0, 38))
+	var t_mod := anim.add_track(Animation.TYPE_VALUE)
+	anim.track_set_path(t_mod, "Visual:modulate")
+	anim.track_insert_key(t_mod, 0.0, Color.WHITE)
+	anim.track_insert_key(t_mod, 0.46, Color(0.7, 0.65, 0.6, 0.0))
+	return anim
+
+
+func _resolve_variant_state(state_name: String) -> String:
+	var v := 1
+	match state_name.to_lower():
+		"idle":
+			v = anim_idle_variant
+		"attack":
+			v = anim_attack_variant
+		"hit":
+			v = anim_hit_variant
+		"death":
+			v = anim_death_variant
+	return state_name if v <= 1 else ("%s_%d" % [state_name, v])
+
+
+func _reset_visual_node() -> void:
+	if _custom_instance != null and _custom_instance.has_node("Visual"):
+		var vis := _custom_instance.get_node("Visual") as Node2D
+		if vis != null:
+			vis.position = Vector2.ZERO
+			vis.rotation = 0.0
+			vis.scale = Vector2.ONE
+			vis.modulate = Color.WHITE
+
+
 func set_anim_state(state_name: String) -> void:
 	if _fallback_sprite != null:
+		_fallback_sprite.idle_variant = anim_idle_variant
 		_fallback_sprite.set_anim_state(state_name)
 		return
 
+	var target_name := _resolve_variant_state(state_name)
+	if state_name == "Idle":
+		_reset_visual_node()
+
 	if _anim_player != null:
-		var matched := _match_animation_name(_anim_player.get_animation_list(), state_name)
+		var anim_list := _anim_player.get_animation_list()
+		var matched := _match_animation_name(anim_list, target_name)
+		if matched.is_empty():
+			matched = _match_animation_name(anim_list, state_name)
 		if not matched.is_empty():
 			if state_name != "Idle" or _anim_player.current_animation != matched or not _anim_player.is_playing():
 				_anim_player.stop()
 				_anim_player.play(matched)
 
 	if _anim_sprite != null and _anim_sprite.sprite_frames != null:
-		var matched_sp := _match_animation_name(_anim_sprite.sprite_frames.get_animation_names(), state_name)
+		var sp_names := _anim_sprite.sprite_frames.get_animation_names()
+		var matched_sp := _match_animation_name(sp_names, target_name)
+		if matched_sp.is_empty():
+			matched_sp = _match_animation_name(sp_names, state_name)
 		if not matched_sp.is_empty():
 			if state_name != "Idle" or _anim_sprite.animation != matched_sp or not _anim_sprite.is_playing():
 				_anim_sprite.stop()

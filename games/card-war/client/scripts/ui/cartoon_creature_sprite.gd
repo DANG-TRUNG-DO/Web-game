@@ -10,6 +10,7 @@ var sprite_key: String = "corn_knight"
 var faction: String = "CORN"
 var facing_dir: float = 1.0 # 1.0 = facing right (player), -1.0 = facing left (enemy)
 var state: String = "Idle" # Idle, Attack, Hit, Death
+var idle_variant: int = 1 # 1..4
 
 var _time: float = 0.0
 var _flash_alpha: float = 0.0
@@ -35,10 +36,28 @@ func _process(delta: float) -> void:
 		_flash_alpha = maxf(0.0, _flash_alpha - delta * 3.5)
 		queue_redraw()
 	if state == "Idle":
-		# Gentle cartoon breathing squash-and-stretch (node transform only; no _draw() needed)
-		var bob := sin(_time * 3.4 + (0.0 if facing_dir > 0.0 else 1.7))
-		scale = Vector2(1.0 + bob * 0.025, 1.0 - bob * 0.03)
-		position.y = bob * 2.5
+		var phase := _time * 3.4 + (0.0 if facing_dir > 0.0 else 1.7)
+		match idle_variant:
+			2: # Lơ lửng bay bổng
+				var f := sin(phase * 0.85)
+				position = Vector2(cos(phase * 0.45) * 3.0, -5.0 + f * 6.5)
+				rotation = sin(phase * 0.65) * 0.06
+				scale = Vector2(1.0 + f * 0.02, 1.0 - f * 0.02)
+			3: # Nhảy nhót năng động
+				var hop := absf(sin(phase * 1.15))
+				position = Vector2(0.0, -hop * 10.0)
+				rotation = sin(phase * 1.15) * 0.05
+				scale = Vector2(1.0 + (1.0 - hop) * 0.08, 1.0 - (1.0 - hop) * 0.08 + hop * 0.05)
+			4: # Lắc lư đe dọa
+				var sw := sin(phase * 0.95)
+				position = Vector2(sw * 4.5, absf(sw) * 2.0)
+				rotation = sw * 0.11
+				scale = Vector2(1.04 - absf(sw) * 0.04, 0.97 + absf(sw) * 0.06)
+			_: # 1: Hít thở nhẹ (mặc định)
+				var bob := sin(phase)
+				position = Vector2(0.0, bob * 2.5)
+				rotation = 0.0
+				scale = Vector2(1.0 + bob * 0.025, 1.0 - bob * 0.03)
 
 
 func trigger_hit_flash() -> void:

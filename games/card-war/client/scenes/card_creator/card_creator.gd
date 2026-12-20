@@ -46,6 +46,10 @@ var _atk_spin: SpinBox
 var _def_spin: SpinBox
 var _model_scale_slider: HSlider
 var _model_scale_lbl: Label
+var _anim_idle_opt: OptionButton
+var _anim_attack_opt: OptionButton
+var _anim_hit_opt: OptionButton
+var _anim_death_opt: OptionButton
 var _passive_opt: OptionButton
 var _passive_name_edit: LineEdit
 var _passive_desc_edit: LineEdit
@@ -76,6 +80,7 @@ var _btn_pv_card: Button
 var _btn_pv_model: Button
 var _btn_test_atk: Button
 var _btn_test_hit: Button
+var _btn_test_death: Button
 var _saved_list_box: VBoxContainer
 
 var _file_dialog: FileDialog
@@ -359,11 +364,23 @@ func _build_ui() -> void:
 		if is_instance_valid(_preview_model_host):
 			_preview_model_host.set_anim_state("Hit")
 			_preview_model_host.trigger_hit_flash()
-			await get_tree().create_timer(0.32).timeout
+			await get_tree().create_timer(0.40).timeout
 			if is_instance_valid(_preview_model_host):
 				_preview_model_host.set_anim_state("Idle")
 	)
 	pv_bar.add_child(_btn_test_hit)
+
+	_btn_test_death = Button.new()
+	_btn_test_death.text = "Thử Hủy"
+	_btn_test_death.visible = false
+	_btn_test_death.pressed.connect(func():
+		if is_instance_valid(_preview_model_host):
+			_preview_model_host.set_anim_state("Death")
+			await get_tree().create_timer(0.60).timeout
+			if is_instance_valid(_preview_model_host):
+				_preview_model_host.set_anim_state("Idle")
+	)
+	pv_bar.add_child(_btn_test_death)
 
 	var pv_panel := PanelContainer.new()
 	pv_panel.custom_minimum_size = Vector2(0, 316)
@@ -596,6 +613,51 @@ func _build_creature_fields(parent: VBoxContainer) -> void:
 	_model_scale_lbl.add_theme_color_override("font_color", CartoonUITheme.ACCENT_AMBER)
 	r_scale.add_child(_model_scale_lbl)
 	_update_model_scale_label()
+
+	# Chọn kiểu Animation (4 kiểu mỗi loại: Đứng yên, Tấn công, Chịu đòn, Bị phá hủy)
+	var r_anim1 := HBoxContainer.new()
+	r_anim1.add_theme_constant_override("separation", 8)
+	parent.add_child(r_anim1)
+	var l_anim1 := Label.new()
+	l_anim1.text = "Anim Đứng / Đánh:"
+	l_anim1.custom_minimum_size = Vector2(150, 0)
+	r_anim1.add_child(l_anim1)
+	_anim_idle_opt = OptionButton.new()
+	_anim_idle_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_anim_idle_opt.clip_text = true
+	for a in CreatureDef.ANIM_IDLE_STYLES:
+		_anim_idle_opt.add_item(str(a["label"]))
+	_anim_idle_opt.item_selected.connect(func(_i): _refresh_preview())
+	r_anim1.add_child(_anim_idle_opt)
+	_anim_attack_opt = OptionButton.new()
+	_anim_attack_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_anim_attack_opt.clip_text = true
+	for a in CreatureDef.ANIM_ATTACK_STYLES:
+		_anim_attack_opt.add_item(str(a["label"]))
+	_anim_attack_opt.item_selected.connect(func(_i): _refresh_preview())
+	r_anim1.add_child(_anim_attack_opt)
+
+	var r_anim2 := HBoxContainer.new()
+	r_anim2.add_theme_constant_override("separation", 8)
+	parent.add_child(r_anim2)
+	var l_anim2 := Label.new()
+	l_anim2.text = "Anim Đau / Hủy:"
+	l_anim2.custom_minimum_size = Vector2(150, 0)
+	r_anim2.add_child(l_anim2)
+	_anim_hit_opt = OptionButton.new()
+	_anim_hit_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_anim_hit_opt.clip_text = true
+	for a in CreatureDef.ANIM_HIT_STYLES:
+		_anim_hit_opt.add_item(str(a["label"]))
+	_anim_hit_opt.item_selected.connect(func(_i): _refresh_preview())
+	r_anim2.add_child(_anim_hit_opt)
+	_anim_death_opt = OptionButton.new()
+	_anim_death_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_anim_death_opt.clip_text = true
+	for a in CreatureDef.ANIM_DEATH_STYLES:
+		_anim_death_opt.add_item(str(a["label"]))
+	_anim_death_opt.item_selected.connect(func(_i): _refresh_preview())
+	r_anim2.add_child(_anim_death_opt)
 
 	var r3 := HBoxContainer.new()
 	r3.add_theme_constant_override("separation", 8)
@@ -971,6 +1033,8 @@ func _set_preview_mode(mode: String) -> void:
 		_btn_test_atk.visible = (mode == "MODEL")
 	if _btn_test_hit != null:
 		_btn_test_hit.visible = (mode == "MODEL")
+	if _btn_test_death != null:
+		_btn_test_death.visible = (mode == "MODEL")
 	_refresh_preview()
 
 
@@ -1016,6 +1080,10 @@ func _build_entry_dict(for_save: bool = false) -> Dictionary:
 				"spriteKey": effective_sprite_key,
 				"artworkPath": effective_model_art,
 				"modelScaleLevel": int(_model_scale_slider.value) if _model_scale_slider != null else CreatureDef.MODEL_SCALE_STEPS,
+				"animIdle": (_anim_idle_opt.selected + 1) if _anim_idle_opt != null else 1,
+				"animAttack": (_anim_attack_opt.selected + 1) if _anim_attack_opt != null else 1,
+				"animHit": (_anim_hit_opt.selected + 1) if _anim_hit_opt != null else 1,
+				"animDeath": (_anim_death_opt.selected + 1) if _anim_death_opt != null else 1,
 				"passiveCode": passive_code,
 				"passiveName": _passive_name_edit.text.strip_edges(),
 				"passiveDescription": _passive_desc_edit.text.strip_edges(),
@@ -1114,7 +1182,13 @@ func _refresh_preview() -> void:
 			str(cr.get("spriteKey", "")),
 			str(cr.get("faction", "ĐỒNG BẰNG")),
 			1.0,
-			str(cr.get("artworkPath", ""))
+			str(cr.get("artworkPath", "")),
+			{
+				"idle": int(cr.get("animIdle", 1)),
+				"attack": int(cr.get("animAttack", 1)),
+				"hit": int(cr.get("animHit", 1)),
+				"death": int(cr.get("animDeath", 1)),
+			}
 		)
 		return
 
@@ -1241,6 +1315,14 @@ func _reset_to_create_mode() -> void:
 	if _model_scale_slider != null:
 		_model_scale_slider.value = CreatureDef.MODEL_SCALE_STEPS
 		_update_model_scale_label()
+	if _anim_idle_opt != null:
+		_anim_idle_opt.select(0)
+	if _anim_attack_opt != null:
+		_anim_attack_opt.select(0)
+	if _anim_hit_opt != null:
+		_anim_hit_opt.select(0)
+	if _anim_death_opt != null:
+		_anim_death_opt.select(0)
 	_save_btn.text = "Lưu Thẻ Mới"
 	_new_mode_btn.visible = false
 	_status_lbl.text = "Đang ở chế độ Tạo Thẻ Mới (mã tự động sinh)."
@@ -1276,6 +1358,14 @@ func _load_entry_for_edit(entry: Dictionary) -> void:
 		if _model_scale_slider != null:
 			_model_scale_slider.value = clampi(int(cr.get("modelScaleLevel", CreatureDef.MODEL_SCALE_STEPS)), 1, CreatureDef.MODEL_SCALE_STEPS)
 			_update_model_scale_label()
+		if _anim_idle_opt != null:
+			_anim_idle_opt.select(clampi(int(cr.get("animIdle", 1)), 1, CreatureDef.ANIM_VARIANT_COUNT) - 1)
+		if _anim_attack_opt != null:
+			_anim_attack_opt.select(clampi(int(cr.get("animAttack", 1)), 1, CreatureDef.ANIM_VARIANT_COUNT) - 1)
+		if _anim_hit_opt != null:
+			_anim_hit_opt.select(clampi(int(cr.get("animHit", 1)), 1, CreatureDef.ANIM_VARIANT_COUNT) - 1)
+		if _anim_death_opt != null:
+			_anim_death_opt.select(clampi(int(cr.get("animDeath", 1)), 1, CreatureDef.ANIM_VARIANT_COUNT) - 1)
 
 		var p_code := str(cr.get("passiveCode", ""))
 		for i in range(PASSIVES.size()):

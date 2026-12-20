@@ -131,6 +131,10 @@ public class AdminCatalogService {
         creature.setSkillCondition(nonBlankOrDefault(payload.skillCondition(), "ALWAYS"));
         creature.setArtworkPath(safeString(payload.artworkPath()));
         creature.setModelScaleLevel(payload.modelScaleLevel() != null ? payload.modelScaleLevel() : 10);
+        creature.setAnimIdle(payload.animIdle() != null ? payload.animIdle() : 1);
+        creature.setAnimAttack(payload.animAttack() != null ? payload.animAttack() : 1);
+        creature.setAnimHit(payload.animHit() != null ? payload.animHit() : 1);
+        creature.setAnimDeath(payload.animDeath() != null ? payload.animDeath() : 1);
 
         return creatureRepo.save(creature);
     }
@@ -232,7 +236,11 @@ public class AdminCatalogService {
             @Size(max = 255) String skillDescription,
             @Size(max = 64) String skillCondition,
             @Size(max = 255) String artworkPath,
-            Integer modelScaleLevel
+            Integer modelScaleLevel,
+            Integer animIdle,
+            Integer animAttack,
+            Integer animHit,
+            Integer animDeath
     ) {}
 
     public record AdminCardEntryResponse(
