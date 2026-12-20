@@ -14,6 +14,12 @@ static func load_custom_image_texture(path: String) -> Texture2D:
 		return _custom_bg_cache[path]
 	if path.begins_with("res://"):
 		var t := CartoonUITheme.load_raw_texture(path)
+		if t == null:
+			var abs_p := ProjectSettings.globalize_path(path)
+			if FileAccess.file_exists(abs_p):
+				var img := Image.load_from_file(abs_p)
+				if img != null and not img.is_empty():
+					t = ImageTexture.create_from_image(img)
 		if t != null:
 			_custom_bg_cache[path] = t
 		return t

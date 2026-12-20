@@ -91,6 +91,34 @@ func _run() -> void:
 		if not is_equal_approx(mc._draft.perspective_bottom, 0.85):
 			printerr("[LỖI] Kéo slider đáy hình thang không cập nhật _draft.perspective_bottom!")
 			ok = false
+
+	# 4b. Kiểm tra mở hộp chọn ảnh Background khóa từ res://assets/lane trở đi (không cho lên thư mục cha)
+	mc._on_import_bg_pressed()
+	await process_frame
+	if not mc._bg_picker_overlay.visible or mc._bg_picker_current_dir != "res://assets/lane":
+		printerr("[LỖI] Bấm Import Background phải mở tại res://assets/lane! Thực tế=%s" % mc._bg_picker_current_dir)
+		ok = false
+	if not mc._bg_picker_up_btn.disabled:
+		printerr("[LỖI] Nút Lên phải bị khóa tại thư mục gốc res://assets/lane!")
+		ok = false
+	mc._open_bg_picker("res://assets")
+	if mc._bg_picker_current_dir != "res://assets/lane":
+		printerr("[LỖI] Không được phép truy cập thư mục cha res://assets! Thực tế=%s" % mc._bg_picker_current_dir)
+		ok = false
+	mc._open_bg_picker("res://assets/lane/candy")
+	await process_frame
+	if mc._bg_picker_grid.get_child_count() < 7:
+		printerr("[LỖI] Thư mục res://assets/lane/candy không hiển thị đủ 7 ảnh candy! Thực tế=%d" % mc._bg_picker_grid.get_child_count())
+		ok = false
+	mc._select_asset_bg("res://assets/lane/candy/candy1.png", "candy1.png")
+	await process_frame
+	if mc._draft.background_image_path != "res://assets/lane/candy/candy1.png" or mc._bg_picker_overlay.visible:
+		printerr("[LỖI] Chọn ảnh nền từ tab assets không gán đúng background_image_path hoặc không đóng tab!")
+		ok = false
+	var loaded_tex := BattlefieldMapRenderer.load_custom_image_texture("res://assets/lane/candy/candy1.png")
+	if loaded_tex == null:
+		printerr("[LỖI] Không nạp được texture res://assets/lane/candy/candy1.png!")
+		ok = false
 	mc.queue_free()
 	await process_frame
 

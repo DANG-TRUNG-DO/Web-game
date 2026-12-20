@@ -41,8 +41,15 @@ var _overlay_alpha_lbl: Label
 var _bg_img_path_edit: LineEdit
 var _bg_file_dialog: FileDialog
 var _web_bg_js_cb: JavaScriptObject
+var _bg_picker_overlay: Control
+var _bg_picker_path_lbl: Label
+var _bg_picker_up_btn: Button
+var _bg_picker_quick_row: HBoxContainer
+var _bg_picker_grid: HFlowContainer
+var _bg_picker_current_dir: String = "res://assets/lane"
 var _saved_maps_box: VBoxContainer
 
+const ASSETS_BG_ROOT := "res://assets/lane"
 const CUSTOM_MAP_BG_DIR := "user://custom_map_bg"
 
 # Center Interactive Canvas
@@ -467,6 +474,7 @@ func _build_ui() -> void:
 	_bg_file_dialog.filters = PackedStringArray(["*.png, *.jpg, *.jpeg, *.webp ; Ảnh nền (PNG/JPG/WebP)"])
 	_bg_file_dialog.file_selected.connect(_on_bg_file_selected)
 	add_child(_bg_file_dialog)
+	_build_bg_picker_overlay()
 
 	# Nút hành động Lưu / Mới / Chơi Thử
 	var act_row1 := HBoxContainer.new()
@@ -913,6 +921,284 @@ func _on_delete_prop_pressed() -> void:
 
 
 func _on_import_bg_pressed() -> void:
+	_open_bg_picker(ASSETS_BG_ROOT)
+
+
+func _build_bg_picker_overlay() -> void:
+	_bg_picker_overlay = ColorRect.new()
+	_bg_picker_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_bg_picker_overlay.color = Color(0.05, 0.06, 0.10, 0.78)
+	_bg_picker_overlay.visible = false
+	_bg_picker_overlay.z_index = 220
+	add_child(_bg_picker_overlay)
+
+	var margin := MarginContainer.new()
+	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 64)
+	margin.add_theme_constant_override("margin_right", 64)
+	margin.add_theme_constant_override("margin_top", 42)
+	margin.add_theme_constant_override("margin_bottom", 42)
+	_bg_picker_overlay.add_child(margin)
+
+	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.add_theme_stylebox_override("panel", CartoonUITheme.make_card_panel_style(18, 14))
+	margin.add_child(panel)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	panel.add_child(vbox)
+
+	# Header
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 8)
+	vbox.add_child(header)
+
+	var title := Label.new()
+	title.text = "CHỌN ẢNH BACKGROUND (LANE)"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.add_theme_font_size_override("font_size", 18)
+	title.add_theme_color_override("font_color", CartoonUITheme.INK_DARK)
+	header.add_child(title)
+
+	var upload_btn := Button.new()
+	upload_btn.text = "Tải Từ Máy..."
+	upload_btn.custom_minimum_size = Vector2(132, 34)
+	CartoonUITheme.style_small_button(upload_btn, "blue", "folder", 14)
+	upload_btn.pressed.connect(func():
+		_bg_picker_overlay.visible = false
+		_open_external_bg_picker()
+	)
+	header.add_child(upload_btn)
+
+	var close_btn := Button.new()
+	close_btn.text = "Đóng"
+	close_btn.custom_minimum_size = Vector2(80, 34)
+	CartoonUITheme.style_small_button(close_btn, "red")
+	close_btn.pressed.connect(func(): _bg_picker_overlay.visible = false)
+	header.add_child(close_btn)
+
+	# Navigation & Quick folder bar
+	var nav_row := HBoxContainer.new()
+	nav_row.add_theme_constant_override("separation", 6)
+	vbox.add_child(nav_row)
+
+	_bg_picker_up_btn = Button.new()
+	_bg_picker_up_btn.text = "↑ Lên"
+	_bg_picker_up_btn.custom_minimum_size = Vector2(72, 30)
+	CartoonUITheme.style_small_button(_bg_picker_up_btn, "paper")
+	_bg_picker_up_btn.pressed.connect(func():
+		if _bg_picker_current_dir != ASSETS_BG_ROOT and _bg_picker_current_dir.begins_with(ASSETS_BG_ROOT + "/"):
+			_open_bg_picker(_bg_picker_current_dir.get_base_dir())
+	)
+	nav_row.add_child(_bg_picker_up_btn)
+
+	var root_btn := Button.new()
+	root_btn.text = "lane"
+	root_btn.custom_minimum_size = Vector2(74, 30)
+	CartoonUITheme.style_small_button(root_btn, "sun")
+	root_btn.pressed.connect(func(): _open_bg_picker(ASSETS_BG_ROOT))
+	nav_row.add_child(root_btn)
+
+	_bg_picker_path_lbl = Label.new()
+	_bg_picker_path_lbl.text = ASSETS_BG_ROOT
+	_bg_picker_path_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_bg_picker_path_lbl.clip_text = true
+	_bg_picker_path_lbl.add_theme_font_size_override("font_size", 13)
+	_bg_picker_path_lbl.add_theme_color_override("font_color", CartoonUITheme.ACCENT_BLUE)
+	nav_row.add_child(_bg_picker_path_lbl)
+
+	_bg_picker_quick_row = HBoxContainer.new()
+	_bg_picker_quick_row.add_theme_constant_override("separation", 6)
+	vbox.add_child(_bg_picker_quick_row)
+
+	# Gallery Grid
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.add_child(scroll)
+
+	_bg_picker_grid = HFlowContainer.new()
+	_bg_picker_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_bg_picker_grid.add_theme_constant_override("h_separation", 10)
+	_bg_picker_grid.add_theme_constant_override("v_separation", 10)
+	scroll.add_child(_bg_picker_grid)
+
+
+func _open_bg_picker(dir_path: String) -> void:
+	if _bg_picker_overlay == null:
+		return
+	var target := dir_path.trim_suffix("/")
+	if target.is_empty() or not target.begins_with(ASSETS_BG_ROOT):
+		target = ASSETS_BG_ROOT
+	_bg_picker_current_dir = target
+	_bg_picker_path_lbl.text = "Thư mục: %s" % target
+	_bg_picker_up_btn.disabled = (target == ASSETS_BG_ROOT)
+	_rebuild_bg_picker_quick_links()
+	_populate_bg_picker_dir(target)
+	_bg_picker_overlay.visible = true
+
+
+func _rebuild_bg_picker_quick_links() -> void:
+	if _bg_picker_quick_row == null:
+		return
+	for ch in _bg_picker_quick_row.get_children():
+		ch.queue_free()
+
+	var quick_dirs: Array[String] = []
+	var d_lane := DirAccess.open(ASSETS_BG_ROOT)
+	if d_lane != null:
+		d_lane.list_dir_begin()
+		var sub := d_lane.get_next()
+		while not sub.is_empty():
+			if d_lane.current_is_dir() and not sub.begins_with("."):
+				quick_dirs.append("%s/%s" % [ASSETS_BG_ROOT, sub])
+			sub = d_lane.get_next()
+		d_lane.list_dir_end()
+		quick_dirs.sort()
+
+	if quick_dirs.is_empty():
+		_bg_picker_quick_row.visible = false
+		return
+	_bg_picker_quick_row.visible = true
+
+	var q_lbl := Label.new()
+	q_lbl.text = "Mở nhanh:"
+	q_lbl.add_theme_font_size_override("font_size", 12)
+	q_lbl.add_theme_color_override("font_color", CartoonUITheme.INK_DARK)
+	_bg_picker_quick_row.add_child(q_lbl)
+
+	for qd in quick_dirs:
+		var btn := Button.new()
+		btn.text = qd.trim_prefix(ASSETS_BG_ROOT + "/")
+		btn.custom_minimum_size = Vector2(96, 26)
+		CartoonUITheme.style_small_button(btn, "green" if qd == _bg_picker_current_dir else "paper")
+		var path_copy := qd
+		btn.pressed.connect(func(): _open_bg_picker(path_copy))
+		_bg_picker_quick_row.add_child(btn)
+
+
+func _populate_bg_picker_dir(dir_path: String) -> void:
+	if _bg_picker_grid == null:
+		return
+	for ch in _bg_picker_grid.get_children():
+		ch.queue_free()
+
+	var subdirs: PackedStringArray = []
+	var image_files: PackedStringArray = []
+	var seen_images: Dictionary = {}
+
+	var dir := DirAccess.open(dir_path)
+	if dir != null:
+		dir.list_dir_begin()
+		var entry := dir.get_next()
+		while not entry.is_empty():
+			if not entry.begins_with("."):
+				if dir.current_is_dir():
+					subdirs.append(entry)
+				else:
+					var clean_name := entry.trim_suffix(".import") if entry.ends_with(".import") else entry
+					var ext := clean_name.get_extension().to_lower()
+					if ext in ["png", "jpg", "jpeg", "webp"] and not seen_images.has(clean_name):
+						seen_images[clean_name] = true
+						image_files.append(clean_name)
+			entry = dir.get_next()
+		dir.list_dir_end()
+
+	subdirs.sort()
+	image_files.sort()
+
+	for sd in subdirs:
+		var folder_btn := Button.new()
+		folder_btn.custom_minimum_size = Vector2(180, 128)
+		folder_btn.tooltip_text = "Mở thư mục %s/%s" % [dir_path, sd]
+		CartoonUITheme.style_small_button(folder_btn, "sun")
+
+		var fv := VBoxContainer.new()
+		fv.set_anchors_preset(Control.PRESET_FULL_RECT)
+		fv.alignment = BoxContainer.ALIGNMENT_CENTER
+		fv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		folder_btn.add_child(fv)
+
+		var ico_lbl := Label.new()
+		ico_lbl.text = "📁"
+		ico_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		ico_lbl.add_theme_font_size_override("font_size", 34)
+		ico_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		fv.add_child(ico_lbl)
+
+		var name_lbl := Label.new()
+		name_lbl.text = sd
+		name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		name_lbl.clip_text = true
+		name_lbl.add_theme_font_size_override("font_size", 14)
+		name_lbl.add_theme_color_override("font_color", CartoonUITheme.INK_DARK)
+		name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		fv.add_child(name_lbl)
+
+		var next_path := "%s/%s" % [dir_path, sd]
+		folder_btn.pressed.connect(func(): _open_bg_picker(next_path))
+		_bg_picker_grid.add_child(folder_btn)
+
+	for fname in image_files:
+		var full_res_path := "%s/%s" % [dir_path, fname]
+		var tex := BattlefieldMapRenderer.load_custom_image_texture(full_res_path)
+		var card_btn := Button.new()
+		card_btn.custom_minimum_size = Vector2(204, 140)
+		card_btn.tooltip_text = "Chọn làm nền: %s" % full_res_path
+		CartoonUITheme.style_small_button(card_btn, "paper")
+
+		var tr := TextureRect.new()
+		tr.set_anchors_preset(Control.PRESET_FULL_RECT)
+		tr.offset_left = 8
+		tr.offset_right = -8
+		tr.offset_top = 8
+		tr.offset_bottom = -26
+		tr.texture = tex
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card_btn.add_child(tr)
+
+		var lbl := Label.new()
+		lbl.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+		lbl.offset_top = -22
+		lbl.offset_bottom = -4
+		lbl.offset_left = 6
+		lbl.offset_right = -6
+		lbl.text = fname
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl.clip_text = true
+		lbl.add_theme_font_size_override("font_size", 11)
+		lbl.add_theme_color_override("font_color", CartoonUITheme.INK_DARK)
+		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card_btn.add_child(lbl)
+
+		var sel_path := full_res_path
+		var sel_name := fname
+		card_btn.pressed.connect(func(): _select_asset_bg(sel_path, sel_name))
+		_bg_picker_grid.add_child(card_btn)
+
+	if subdirs.is_empty() and image_files.is_empty():
+		var empty_lbl := Label.new()
+		empty_lbl.text = "Không có thư mục hoặc ảnh nào trong %s" % dir_path
+		empty_lbl.add_theme_font_size_override("font_size", 14)
+		empty_lbl.add_theme_color_override("font_color", CartoonUITheme.INK_DARK)
+		_bg_picker_grid.add_child(empty_lbl)
+
+
+func _select_asset_bg(res_path: String, display_name: String) -> void:
+	_draft.background_image_path = res_path
+	if _bg_img_path_edit != null:
+		_bg_img_path_edit.text = display_name
+	if _bg_picker_overlay != null:
+		_bg_picker_overlay.visible = false
+	_canvas.refresh_canvas()
+	_status_lbl.text = "Đã chọn ảnh nền [%s] thành công!" % display_name
+
+
+func _open_external_bg_picker() -> void:
 	if OS.has_feature("web"):
 		_open_web_bg_picker()
 	elif _bg_file_dialog != null:
