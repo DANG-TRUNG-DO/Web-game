@@ -135,6 +135,10 @@ public class AdminCatalogService {
         creature.setAnimAttack(payload.animAttack() != null ? payload.animAttack() : 1);
         creature.setAnimHit(payload.animHit() != null ? payload.animHit() : 1);
         creature.setAnimDeath(payload.animDeath() != null ? payload.animDeath() : 1);
+        creature.setAnimSkillReady(payload.animSkillReady() != null ? payload.animSkillReady() : 1);
+        creature.setAnimSkillCast(payload.animSkillCast() != null ? payload.animSkillCast() : 1);
+        creature.setAnimSummon(payload.animSummon() != null ? payload.animSummon() : 1);
+        creature.setAnimBuff(payload.animBuff() != null ? payload.animBuff() : 1);
 
         return creatureRepo.save(creature);
     }
@@ -240,7 +244,11 @@ public class AdminCatalogService {
             Integer animIdle,
             Integer animAttack,
             Integer animHit,
-            Integer animDeath
+            Integer animDeath,
+            Integer animSkillReady,
+            Integer animSkillCast,
+            Integer animSummon,
+            Integer animBuff
     ) {}
 
     public record AdminCardEntryResponse(

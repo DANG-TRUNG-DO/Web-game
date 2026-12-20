@@ -319,11 +319,7 @@ func _set_border_style(col: Color, width: int = 2, fill_col: Color = Color(0.10,
 func play_summon_drop_anim() -> void:
 	if not is_instance_valid(creature_node) or not is_inside_tree():
 		return
-	creature_node.pivot_offset = creature_node.size * 0.5
-	creature_node.scale = Vector2(1.32, 1.32)
-	var tw := create_tween()
-	tw.tween_property(creature_node, "scale", Vector2(0.94, 0.94), 0.12).set_ease(Tween.EASE_OUT)
-	tw.tween_property(creature_node, "scale", Vector2.ONE, 0.10).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+	creature_node.play_summon_anim()
 
 
 func _on_mouse_exited() -> void:

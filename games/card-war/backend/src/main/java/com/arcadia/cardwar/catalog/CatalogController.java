@@ -67,6 +67,8 @@ public class CatalogController {
             String skillCode, String skillName, String skillDescription,
             String skillCondition, String artworkPath, int modelScaleLevel,
             int animIdle, int animAttack, int animHit, int animDeath,
+            int animSkillReady, int animSkillCast,
+            int animSummon, int animBuff,
             boolean isCustom
     ) {
         public static CreatureDto from(CreatureDefinition c) {
@@ -78,6 +80,8 @@ public class CatalogController {
                     c.getSkillCode(), c.getSkillName(), c.getSkillDescription(),
                     c.getSkillCondition(), c.getArtworkPath(), c.getModelScaleLevel(),
                     c.getAnimIdle(), c.getAnimAttack(), c.getAnimHit(), c.getAnimDeath(),
+                    c.getAnimSkillReady(), c.getAnimSkillCast(),
+                    c.getAnimSummon(), c.getAnimBuff(),
                     c.isCustom()
             );
         }

@@ -78,6 +78,18 @@ public class CreatureDefinition {
     @Column(name = "anim_death", nullable = false)
     private int animDeath = 1;
 
+    @Column(name = "anim_skill_ready", nullable = false)
+    private int animSkillReady = 1;
+
+    @Column(name = "anim_skill_cast", nullable = false)
+    private int animSkillCast = 1;
+
+    @Column(name = "anim_summon", nullable = false)
+    private int animSummon = 1;
+
+    @Column(name = "anim_buff", nullable = false)
+    private int animBuff = 1;
+
     @Column(name = "is_custom", nullable = false)
     private boolean custom;
 
@@ -103,6 +115,10 @@ public class CreatureDefinition {
     public int getAnimAttack() { return animAttack; }
     public int getAnimHit() { return animHit; }
     public int getAnimDeath() { return animDeath; }
+    public int getAnimSkillReady() { return animSkillReady; }
+    public int getAnimSkillCast() { return animSkillCast; }
+    public int getAnimSummon() { return animSummon; }
+    public int getAnimBuff() { return animBuff; }
     public boolean isCustom() { return custom; }
 
     public void setCode(String code) { this.code = code; }
@@ -122,9 +138,13 @@ public class CreatureDefinition {
     public void setSkillCondition(String skillCondition) { this.skillCondition = skillCondition; }
     public void setArtworkPath(String artworkPath) { this.artworkPath = artworkPath; }
     public void setModelScaleLevel(int modelScaleLevel) { this.modelScaleLevel = Math.max(1, Math.min(10, modelScaleLevel)); }
-    public void setAnimIdle(int animIdle) { this.animIdle = Math.max(1, Math.min(4, animIdle)); }
-    public void setAnimAttack(int animAttack) { this.animAttack = Math.max(1, Math.min(4, animAttack)); }
-    public void setAnimHit(int animHit) { this.animHit = Math.max(1, Math.min(4, animHit)); }
-    public void setAnimDeath(int animDeath) { this.animDeath = Math.max(1, Math.min(4, animDeath)); }
+    public void setAnimIdle(int animIdle) { this.animIdle = Math.max(1, Math.min(9, animIdle)); }
+    public void setAnimAttack(int animAttack) { this.animAttack = Math.max(1, Math.min(9, animAttack)); }
+    public void setAnimHit(int animHit) { this.animHit = Math.max(1, Math.min(9, animHit)); }
+    public void setAnimDeath(int animDeath) { this.animDeath = Math.max(1, Math.min(9, animDeath)); }
+    public void setAnimSkillReady(int animSkillReady) { this.animSkillReady = Math.max(1, Math.min(3, animSkillReady)); }
+    public void setAnimSkillCast(int animSkillCast) { this.animSkillCast = Math.max(1, Math.min(3, animSkillCast)); }
+    public void setAnimSummon(int animSummon) { this.animSummon = Math.max(1, Math.min(6, animSummon)); }
+    public void setAnimBuff(int animBuff) { this.animBuff = Math.max(1, Math.min(6, animBuff)); }
     public void setCustom(boolean custom) { this.custom = custom; }
 }

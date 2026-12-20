@@ -53,6 +53,33 @@ func _process(delta: float) -> void:
 				position = Vector2(sw * 4.5, absf(sw) * 2.0)
 				rotation = sw * 0.11
 				scale = Vector2(1.04 - absf(sw) * 0.04, 0.97 + absf(sw) * 0.06)
+			5: # Đập cánh bay lượn (Quái bay)
+				var flap := sin(phase * 1.9)
+				position = Vector2(sin(phase * 0.6) * 5.0, -10.0 + flap * 7.5)
+				rotation = cos(phase * 0.6) * 0.08
+				scale = Vector2(1.0 + flap * 0.07, 1.0 - flap * 0.05)
+			6: # Bơi lượn dưới nước (Thủy quái)
+				var w1 := sin(phase * 0.9)
+				var w2 := cos(phase * 0.9)
+				position = Vector2(w1 * 8.0, -2.0 + sin(phase * 1.8) * 3.5)
+				rotation = w2 * 0.12
+				scale = Vector2(1.04 + w1 * 0.04, 0.96 - w1 * 0.04)
+			7: # Gồng uy lực nặng (Khổng lồ / Sức mạnh)
+				var heavy := sin(phase * 0.55)
+				position = Vector2(0.0, maxf(0.0, heavy) * 3.5)
+				rotation = sin(phase * 0.28) * 0.03
+				scale = Vector2(1.06 + heavy * 0.05, 0.96 - heavy * 0.05)
+			8: # Tụ linh lực lơ lửng (Phép thuật)
+				var mag := sin(phase * 1.1)
+				var pulse := 0.5 + 0.5 * sin(phase * 2.4)
+				position = Vector2(0.0, -9.0 + mag * 4.5)
+				rotation = sin(phase * 0.5) * 0.04
+				scale = Vector2(1.0 + pulse * 0.05, 1.0 + pulse * 0.05)
+			9: # Rung tốc độ cao (Tốc độ nhanh)
+				var dart := sin(phase * 3.2)
+				position = Vector2(dart * 5.5, -absf(sin(phase * 2.6)) * 5.0)
+				rotation = dart * 0.09
+				scale = Vector2(1.0 + absf(dart) * 0.06, 1.0 - absf(dart) * 0.05)
 			_: # 1: Hít thở nhẹ (mặc định)
 				var bob := sin(phase)
 				position = Vector2(0.0, bob * 2.5)

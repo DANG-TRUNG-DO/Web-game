@@ -19,37 +19,90 @@ extends Resource
 const MIN_MODEL_SCALE_FACTOR := 0.5
 const MAX_MODEL_SCALE_FACTOR := 1.0
 const MODEL_SCALE_STEPS := 10
-const ANIM_VARIANT_COUNT := 4
+const ANIM_VARIANT_COUNT := 9
+const SKILL_ANIM_VARIANT_COUNT := 3
+const SUMMON_ANIM_VARIANT_COUNT := 6
+const BUFF_ANIM_VARIANT_COUNT := 6
 
 const ANIM_IDLE_STYLES := [
 	{"id": 1, "label": "1. Hít thở nhẹ (Mặc định)"},
 	{"id": 2, "label": "2. Lơ lửng bay bổng"},
 	{"id": 3, "label": "3. Nhảy nhót năng động"},
 	{"id": 4, "label": "4. Lắc lư đe dọa"},
+	{"id": 5, "label": "5. Đập cánh bay lượn (Bay)"},
+	{"id": 6, "label": "6. Bơi lượn dưới nước (Bơi)"},
+	{"id": 7, "label": "7. Gồng uy lực nặng (Khổng lồ)"},
+	{"id": 8, "label": "8. Tụ linh lực lơ lửng (Phép)"},
+	{"id": 9, "label": "9. Rung tốc độ cao (Nhanh)"},
 ]
 const ANIM_ATTACK_STYLES := [
 	{"id": 1, "label": "1. Lao tới húc (Mặc định)"},
 	{"id": 2, "label": "2. Nhảy bổ đập xuống"},
 	{"id": 3, "label": "3. Xoay lốc 360°"},
-	{"id": 4, "label": "4. Liên hoàn 2 nhịp"},
+	{"id": 4, "label": "4. Liên hoàn 2 nhịp (Cận chiến)"},
+	{"id": 5, "label": "5. Bổ nhào từ trên cao (Bay)"},
+	{"id": 6, "label": "6. Sóng cuộn lao tới (Bơi)"},
+	{"id": 7, "label": "7. Giáng búa rung chấn (Khổng lồ)"},
+	{"id": 8, "label": "8. Bắn chưởng tầm xa (Đánh xa/Phép)"},
+	{"id": 9, "label": "9. Chớp nhoáng tốc biến (Nhanh)"},
 ]
 const ANIM_HIT_STYLES := [
 	{"id": 1, "label": "1. Giật lùi lắc ngang (Mặc định)"},
 	{"id": 2, "label": "2. Hất tung lên cao"},
 	{"id": 3, "label": "3. Choáng váng lảo đảo"},
 	{"id": 4, "label": "4. Ép bẹp chịu lực"},
+	{"id": 5, "label": "5. Chệch cánh chao đảo (Bay)"},
+	{"id": 6, "label": "6. Dạt sóng lắc mềm (Bơi)"},
+	{"id": 7, "label": "7. Đứng vững rung nhẹ (Khổng lồ)"},
+	{"id": 8, "label": "8. Lệch pha chớp nhòe (Phép/Nhanh)"},
+	{"id": 9, "label": "9. Lộn ngược bật dậy (Cận chiến)"},
 ]
 const ANIM_DEATH_STYLES := [
 	{"id": 1, "label": "1. Ngã nghiêng tan biến (Mặc định)"},
 	{"id": 2, "label": "2. Xoáy lốc hút mất"},
 	{"id": 3, "label": "3. Nổ tung phồng vỡ"},
 	{"id": 4, "label": "4. Đổ sập tan cát"},
+	{"id": 5, "label": "5. Rơi xoắn từ trên cao (Bay)"},
+	{"id": 6, "label": "6. Chìm sâu tan bọt (Bơi)"},
+	{"id": 7, "label": "7. Đổ rầm rung chuyển (Khổng lồ)"},
+	{"id": 8, "label": "8. Tan thành linh quang (Phép)"},
+	{"id": 9, "label": "9. Biến mất tia chớp (Nhanh)"},
+]
+const ANIM_SKILL_READY_STYLES := [
+	{"id": 1, "label": "1. Bừng sáng tụ năng (Mặc định)"},
+	{"id": 2, "label": "2. Xoay năng lượng bùng nổ"},
+	{"id": 3, "label": "3. Gầm gừ gồng khí thế"},
+]
+const ANIM_SKILL_CAST_STYLES := [
+	{"id": 1, "label": "1. Bùng nổ hào quang (Mặc định)"},
+	{"id": 2, "label": "2. Triệu hồi pháp trận xoay"},
+	{"id": 3, "label": "3. Nộ khí xung thiên"},
+]
+const ANIM_SUMMON_STYLES := [
+	{"id": 1, "label": "1. Rơi đáp nảy nhẹ (Mặc định)"},
+	{"id": 2, "label": "2. Sà cánh đáp xuống (Bay)"},
+	{"id": 3, "label": "3. Trồi lên từ mặt nước (Bơi)"},
+	{"id": 4, "label": "4. Giáng xuống rung đất (Khổng lồ)"},
+	{"id": 5, "label": "5. Dịch chuyển pháp trận (Phép)"},
+	{"id": 6, "label": "6. Lao tới tia chớp (Nhanh)"},
+]
+const ANIM_BUFF_STYLES := [
+	{"id": 1, "label": "1. Tỏa sáng tăng lực (Mặc định)"},
+	{"id": 2, "label": "2. Vỗ cánh vút cao (Bay)"},
+	{"id": 3, "label": "3. Sóng nước bao bọc (Bơi)"},
+	{"id": 4, "label": "4. Gồng cơ bắp rung đất (Khổng lồ)"},
+	{"id": 5, "label": "5. Hấp thụ linh quang (Phép)"},
+	{"id": 6, "label": "6. Chớp điện tăng tốc (Nhanh)"},
 ]
 
-@export_range(1, 4) var anim_idle: int = 1
-@export_range(1, 4) var anim_attack: int = 1
-@export_range(1, 4) var anim_hit: int = 1
-@export_range(1, 4) var anim_death: int = 1
+@export_range(1, 9) var anim_idle: int = 1
+@export_range(1, 9) var anim_attack: int = 1
+@export_range(1, 9) var anim_hit: int = 1
+@export_range(1, 9) var anim_death: int = 1
+@export_range(1, 3) var anim_skill_ready: int = 1
+@export_range(1, 3) var anim_skill_cast: int = 1
+@export_range(1, 6) var anim_summon: int = 1
+@export_range(1, 6) var anim_buff: int = 1
 
 ## Nội tại (kĩ năng thụ động)
 @export var passive_code: String = ""
@@ -79,6 +132,10 @@ static func from_dict(d: Dictionary) -> CreatureDef:
 	res.anim_attack = clampi(int(d.get("animAttack", d.get("anim_attack", 1))), 1, ANIM_VARIANT_COUNT)
 	res.anim_hit = clampi(int(d.get("animHit", d.get("anim_hit", 1))), 1, ANIM_VARIANT_COUNT)
 	res.anim_death = clampi(int(d.get("animDeath", d.get("anim_death", 1))), 1, ANIM_VARIANT_COUNT)
+	res.anim_skill_ready = clampi(int(d.get("animSkillReady", d.get("anim_skill_ready", 1))), 1, SKILL_ANIM_VARIANT_COUNT)
+	res.anim_skill_cast = clampi(int(d.get("animSkillCast", d.get("anim_skill_cast", 1))), 1, SKILL_ANIM_VARIANT_COUNT)
+	res.anim_summon = clampi(int(d.get("animSummon", d.get("anim_summon", 1))), 1, SUMMON_ANIM_VARIANT_COUNT)
+	res.anim_buff = clampi(int(d.get("animBuff", d.get("anim_buff", 1))), 1, BUFF_ANIM_VARIANT_COUNT)
 	res.passive_code = str(d.get("passiveCode", d.get("passive_code", "")))
 	res.passive_name = str(d.get("passiveName", d.get("passive_name", "")))
 	res.passive_description = str(d.get("passiveDescription", d.get("passive_description", "")))
@@ -105,6 +162,10 @@ func to_dict() -> Dictionary:
 		"animAttack": clampi(anim_attack, 1, ANIM_VARIANT_COUNT),
 		"animHit": clampi(anim_hit, 1, ANIM_VARIANT_COUNT),
 		"animDeath": clampi(anim_death, 1, ANIM_VARIANT_COUNT),
+		"animSkillReady": clampi(anim_skill_ready, 1, SKILL_ANIM_VARIANT_COUNT),
+		"animSkillCast": clampi(anim_skill_cast, 1, SKILL_ANIM_VARIANT_COUNT),
+		"animSummon": clampi(anim_summon, 1, SUMMON_ANIM_VARIANT_COUNT),
+		"animBuff": clampi(anim_buff, 1, BUFF_ANIM_VARIANT_COUNT),
 		"passiveCode": passive_code,
 		"passiveName": passive_name,
 		"passiveDescription": passive_description,
