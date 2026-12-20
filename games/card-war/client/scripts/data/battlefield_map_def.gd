@@ -14,14 +14,14 @@ const ART_ICONS := "res://assets/art/icons"
 const GRID_COLS := 64
 const GRID_ROWS := 36
 
-## Tỷ lệ khung chiến trường chuẩn khớp 100% với BattleScene (1280 x 544) để Editor và In-Game khớp nhau tuyệt đối
-const ARENA_REF_ASPECT := 1280.0 / 544.0
+## Tỷ lệ khung bản đồ 16:9 chuẩn khớp 100% với màn hình BattleScene (1280 x 720) để không bị cắt ảnh nền 16:9
+const ARENA_REF_ASPECT := 16.0 / 9.0
 
 ## Kích thước ô đặt thẻ giữ tỷ lệ cố định (W / H = 0.94), chia 10 mức (1 = 50% cạnh = 1/4 diện tích .. 10 = 100% max)
 const SLOT_SIZE_STEPS := 10
 const MIN_SLOT_SCALE := 0.5
 const MAX_SLOT_SCALE := 1.0
-const BASE_SLOT_H_RATIO := 0.42
+const BASE_SLOT_H_RATIO := 0.31
 const SLOT_ASPECT_W_OVER_H := 0.94
 
 const SLOT_STYLES := [
@@ -108,8 +108,11 @@ const DECOR_ASSETS := [
 @export_range(1, 10) var slot_size_level: int = 10
 ## Độ nghiêng phối cảnh 3D (Camera Calibration Homography): 0.0 = phẳng chữ nhật, 0.01..0.40 = hình thang cân 3/4
 @export_range(0.0, 0.40, 0.01) var perspective_tilt: float = 0.0
+## Chiều cao hình thang phối cảnh (neo đáy, 0.30..1.0): < 1.0 sẽ hạ cạnh đỉnh xuống khỏi mép trên màn hình background
+@export_range(0.30, 1.0, 0.01) var perspective_height: float = 1.0
 
 const MAX_PERSPECTIVE_TILT := 0.40
+const MIN_PERSPECTIVE_HEIGHT := 0.30
 
 ## 5 vị trí tâm chuẩn hóa (0..1) cho 5 ô Địch (nửa trên: y in 0.08..0.46)
 var enemy_slots: Array[Dictionary] = []
@@ -175,30 +178,34 @@ static func perspective_scale(v: float, tilt: float) -> float:
 	return 1.0 / (1.0 + k * (1.0 - clampf(v, 0.0, 1.0)))
 
 
-static func project_normalized(u: float, v: float, tilt: float) -> Vector2:
+static func project_normalized(u: float, v: float, tilt: float, height: float = 1.0) -> Vector2:
 	var t := clampf(tilt, 0.0, MAX_PERSPECTIVE_TILT)
+	var h := clampf(height, MIN_PERSPECTIVE_HEIGHT, 1.0)
+	var y_top := 1.0 - h
 	if t <= 0.0001:
-		return Vector2(u, v)
+		return Vector2(u, y_top + clampf(v, 0.0, 1.0) * h)
 	var s := perspective_scale(v, t)
 	var sx := 0.5 + (u - 0.5) * s
-	var sy := v * s
+	var sy := y_top + (v * s) * h
 	return Vector2(sx, sy)
 
 
-static func unproject_normalized(sx: float, sy: float, tilt: float) -> Vector2:
+static func unproject_normalized(sx: float, sy: float, tilt: float, height: float = 1.0) -> Vector2:
 	var t := clampf(tilt, 0.0, MAX_PERSPECTIVE_TILT)
+	var h := clampf(height, MIN_PERSPECTIVE_HEIGHT, 1.0)
+	var y_top := 1.0 - h
+	var cy := clampf((sy - y_top) / maxf(0.01, h), 0.0, 1.0)
 	if t <= 0.0001:
-		return Vector2(sx, sy)
+		return Vector2(sx, cy)
 	var k := t / (1.0 - t)
-	var cy := clampf(sy, 0.0, 1.0)
 	var v := (cy * (1.0 + k)) / (1.0 + k * cy)
 	var s := perspective_scale(v, t)
 	var u := 0.5 + (sx - 0.5) / maxf(0.15, s)
 	return Vector2(u, v)
 
 
-static func project_to_px(u: float, v: float, tilt: float, arena_size: Vector2) -> Vector2:
-	var p := project_normalized(u, v, tilt)
+static func project_to_px(u: float, v: float, tilt: float, arena_size: Vector2, height: float = 1.0) -> Vector2:
+	var p := project_normalized(u, v, tilt, height)
 	return Vector2(p.x * arena_size.x, p.y * arena_size.y)
 
 
@@ -226,6 +233,7 @@ func to_layout_dict() -> Dictionary:
 		"slotStyle": slot_style,
 		"slotSizeLevel": slot_size_level,
 		"perspectiveTilt": perspective_tilt,
+		"perspectiveHeight": perspective_height,
 		"enemySlots": enemy_slots.duplicate(true),
 		"playerSlots": player_slots.duplicate(true),
 		"decorations": decorations.duplicate(true),
@@ -264,6 +272,7 @@ static func from_dict(d: Dictionary) -> BattlefieldMapDef:
 	m.slot_style = str(layout.get("slotStyle", layout.get("slot_style", "cozy_slot")))
 	m.slot_size_level = clampi(int(layout.get("slotSizeLevel", layout.get("slot_size_level", SLOT_SIZE_STEPS))), 1, SLOT_SIZE_STEPS)
 	m.perspective_tilt = clampf(float(layout.get("perspectiveTilt", layout.get("perspective_tilt", 0.0))), 0.0, MAX_PERSPECTIVE_TILT)
+	m.perspective_height = clampf(float(layout.get("perspectiveHeight", layout.get("perspective_height", 1.0))), MIN_PERSPECTIVE_HEIGHT, 1.0)
 
 	var raw_e = layout.get("enemySlots", layout.get("enemy_slots", []))
 	var raw_p = layout.get("playerSlots", layout.get("player_slots", []))

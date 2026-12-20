@@ -34,6 +34,24 @@ static func parse_hex_color(hex_str: String, fallback: Color) -> Color:
 	return fallback
 
 
+static func _draw_texture_cover(canvas: Control, tex: Texture2D, dest_rect: Rect2) -> void:
+	if tex == null or dest_rect.size.x <= 1.0 or dest_rect.size.y <= 1.0:
+		return
+	var tex_size := tex.get_size()
+	if tex_size.x <= 1.0 or tex_size.y <= 1.0:
+		return
+	var tex_aspect := tex_size.x / tex_size.y
+	var dst_aspect := dest_rect.size.x / dest_rect.size.y
+	var src_rect := Rect2(Vector2.ZERO, tex_size)
+	if tex_aspect > dst_aspect:
+		var new_w := tex_size.y * dst_aspect
+		src_rect = Rect2((tex_size.x - new_w) * 0.5, 0.0, new_w, tex_size.y)
+	elif tex_aspect < dst_aspect:
+		var new_h := tex_size.x / dst_aspect
+		src_rect = Rect2(0.0, (tex_size.y - new_h) * 0.5, tex_size.x, new_h)
+	canvas.draw_texture_rect_region(tex, dest_rect, src_rect)
+
+
 static func draw_map_backdrop(
 	canvas: Control,
 	map_def: BattlefieldMapDef,
@@ -48,14 +66,28 @@ static func draw_map_backdrop(
 	var div_col := parse_hex_color(map_def.divider_color, Color(0.98, 0.90, 0.58)) if map_def != null else Color(0.98, 0.90, 0.58)
 	var div_thick := map_def.divider_thickness if map_def != null else 4.0
 	var tilt := map_def.perspective_tilt if map_def != null else 0.0
+	var p_height := map_def.perspective_height if map_def != null else 1.0
+
+	# Nếu bản đồ có ảnh nền tùy chỉnh (Import Background): vẽ phủ toàn bộ khung 16:9, KHÔNG che 2 dải xanh lam / xanh lục
+	if map_def != null and not map_def.background_image_path.is_empty():
+		var bg_tex := load_custom_image_texture(map_def.background_image_path)
+		if bg_tex != null:
+			_draw_texture_cover(canvas, bg_tex, Rect2(Vector2.ZERO, Vector2(w, h)))
+			return
 
 	var r := arena_rect if arena_rect.size.x > 4.0 and arena_rect.size.y > 4.0 else Rect2(Vector2.ZERO, canvas.size)
 	var mid_y := split_y
-	if tilt > 0.001:
-		mid_y = r.position.y + BattlefieldMapDef.project_normalized(0.5, 0.5, tilt).y * r.size.y
+	if tilt > 0.001 or p_height < 0.999:
+		mid_y = r.position.y + BattlefieldMapDef.project_normalized(0.5, 0.5, tilt, p_height).y * r.size.y
 
-	# Trong trận đấu thực tế: KHÔNG cắt hình thang và KHÔNG phủ lớp tối bên ngoài làm ảnh hưởng background
-	if not show_trapezoid_guide or tilt <= 0.001:
+	# Trong trận đấu thực tế (show_trapezoid_guide = false): KHÔNG vẽ thanh chia đôi 2 phe và KHÔNG cắt hình thang
+	if not show_trapezoid_guide:
+		canvas.draw_rect(Rect2(0.0, 0.0, w, mid_y), enemy_col)
+		canvas.draw_rect(Rect2(0.0, mid_y, w, maxf(0.0, h - mid_y)), player_col)
+		return
+
+	# Trong Trình Tạo Bản Đồ (show_trapezoid_guide = true) với nền 2 màu phẳng đầy khung:
+	if tilt <= 0.001 and p_height >= 0.999:
 		canvas.draw_rect(Rect2(0.0, 0.0, w, mid_y), enemy_col)
 		canvas.draw_rect(Rect2(0.0, mid_y, w, maxf(0.0, h - mid_y)), player_col)
 		if div_thick > 0.1:
@@ -73,18 +105,18 @@ static func draw_map_backdrop(
 			)
 		return
 
-	# Chỉ trong Trình Tạo Bản Đồ (show_trapezoid_guide = true): vẽ hình thang cân + lớp phủ tối ngoài để quan sát góc nghiêng
+	# Chỉ trong Trình Tạo Bản Đồ: vẽ hình thang cân (theo cả độ nghiêng & chiều cao) + vùng tối ngoài để căn chỉnh
 	var outer_top := enemy_col.darkened(0.45)
 	var outer_bot := player_col.darkened(0.42)
 	canvas.draw_rect(Rect2(0.0, 0.0, w, mid_y), outer_top)
 	canvas.draw_rect(Rect2(0.0, mid_y, w, maxf(0.0, h - mid_y)), outer_bot)
 
-	var tl := r.position + BattlefieldMapDef.project_to_px(0.0, 0.0, tilt, r.size)
-	var tr := r.position + BattlefieldMapDef.project_to_px(1.0, 0.0, tilt, r.size)
-	var ml := r.position + BattlefieldMapDef.project_to_px(0.0, 0.5, tilt, r.size)
-	var mr := r.position + BattlefieldMapDef.project_to_px(1.0, 0.5, tilt, r.size)
-	var bl := r.position + BattlefieldMapDef.project_to_px(0.0, 1.0, tilt, r.size)
-	var br := r.position + BattlefieldMapDef.project_to_px(1.0, 1.0, tilt, r.size)
+	var tl := r.position + BattlefieldMapDef.project_to_px(0.0, 0.0, tilt, r.size, p_height)
+	var tr := r.position + BattlefieldMapDef.project_to_px(1.0, 0.0, tilt, r.size, p_height)
+	var ml := r.position + BattlefieldMapDef.project_to_px(0.0, 0.5, tilt, r.size, p_height)
+	var mr := r.position + BattlefieldMapDef.project_to_px(1.0, 0.5, tilt, r.size, p_height)
+	var bl := r.position + BattlefieldMapDef.project_to_px(0.0, 1.0, tilt, r.size, p_height)
+	var br := r.position + BattlefieldMapDef.project_to_px(1.0, 1.0, tilt, r.size, p_height)
 
 	canvas.draw_colored_polygon(PackedVector2Array([tl, tr, mr, ml]), enemy_col)
 	canvas.draw_colored_polygon(PackedVector2Array([ml, mr, br, bl]), player_col)
@@ -154,31 +186,7 @@ static func rebuild_overlay_and_decorations(
 	if map_def == null or arena_size.x <= 1.0 or arena_size.y <= 1.0:
 		return
 
-	# 0. Ảnh nền tùy chỉnh (Import Background) nếu admin đã gắn
-	if back_layer != null and not map_def.background_image_path.is_empty():
-		var bg_tex := load_custom_image_texture(map_def.background_image_path)
-		if bg_tex != null:
-			var bg_tr := TextureRect.new()
-			bg_tr.set_anchors_preset(Control.PRESET_FULL_RECT)
-			bg_tr.texture = bg_tex
-			bg_tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-			bg_tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-			bg_tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			back_layer.add_child(bg_tr)
-
-			# Vạch chia đôi 2 nửa vẫn hiển thị mảnh phía trên ảnh nền theo đúng hình thang phối cảnh
-			if map_def.divider_thickness > 0.1:
-				var div_col := parse_hex_color(map_def.divider_color, Color(0.98, 0.90, 0.58))
-				var ml := BattlefieldMapDef.project_to_px(0.0, 0.5, map_def.perspective_tilt, arena_size)
-				var mr := BattlefieldMapDef.project_to_px(1.0, 0.5, map_def.perspective_tilt, arena_size)
-				var div_line := ColorRect.new()
-				div_line.position = Vector2(ml.x + 12.0, ml.y - map_def.divider_thickness * 0.5)
-				div_line.size = Vector2(maxf(0.0, (mr.x - ml.x) - 24.0), map_def.divider_thickness)
-				div_line.color = Color(div_col.r, div_col.g, div_col.b, 0.78)
-				div_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-				back_layer.add_child(div_line)
-
-	# 1. Phủ hoa văn nền (Overlay)
+	# 1. Phủ hoa văn nền (Overlay) — Ảnh nền tùy chỉnh đã được vẽ full 16:9 trực tiếp trong draw_map_backdrop()
 	if back_layer != null and map_def.bg_overlay_asset != "none" and map_def.bg_overlay_alpha > 0.01:
 		match map_def.bg_overlay_asset:
 			"grid":
@@ -230,9 +238,9 @@ static func rebuild_overlay_and_decorations(
 		var u := clampf(float(dec.get("x", 0.5)), 0.0, 1.0)
 		var v := clampf(float(dec.get("y", 0.5)), 0.0, 1.0)
 		var p_scale := BattlefieldMapDef.perspective_scale(v, map_def.perspective_tilt)
-		var center := BattlefieldMapDef.project_to_px(u, v, map_def.perspective_tilt, arena_size)
+		var center := BattlefieldMapDef.project_to_px(u, v, map_def.perspective_tilt, arena_size, map_def.perspective_height)
 		var dw := maxf(12.0, float(dec.get("w", 0.10)) * arena_size.x * p_scale)
-		var dh := maxf(12.0, float(dec.get("h", 0.12)) * arena_size.y * p_scale)
+		var dh := maxf(12.0, float(dec.get("h", 0.12)) * arena_size.y * map_def.perspective_height * p_scale)
 
 		var tr := TextureRect.new()
 		tr.texture = tex
@@ -252,13 +260,14 @@ static func rebuild_overlay_and_decorations(
 static func compute_slot_rect(slot_pos: Dictionary, map_def: BattlefieldMapDef, arena_size: Vector2) -> Rect2:
 	var factor := map_def.get_slot_scale_factor() if map_def != null else 1.0
 	var tilt := map_def.perspective_tilt if map_def != null else 0.0
+	var p_height := map_def.perspective_height if map_def != null else 1.0
 	var u := clampf(float(slot_pos.get("x", 0.5)), 0.04, 0.96)
 	var v := clampf(float(slot_pos.get("y", 0.5)), 0.04, 0.96)
 	var p_scale := BattlefieldMapDef.perspective_scale(v, tilt)
-	var center := BattlefieldMapDef.project_to_px(u, v, tilt, arena_size)
+	var center := BattlefieldMapDef.project_to_px(u, v, tilt, arena_size, p_height)
 
 	var max_h := minf(
-		BattlefieldMapDef.BASE_SLOT_H_RATIO * arena_size.y,
+		BattlefieldMapDef.BASE_SLOT_H_RATIO * arena_size.y * p_height,
 		(0.185 * arena_size.x) / BattlefieldMapDef.SLOT_ASPECT_W_OVER_H
 	)
 	var sh := maxf(40.0, max_h * factor * p_scale)

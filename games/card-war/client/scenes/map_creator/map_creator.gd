@@ -28,6 +28,8 @@ var _slot_size_slider: HSlider
 var _slot_size_lbl: Label
 var _tilt_slider: HSlider
 var _tilt_lbl: Label
+var _trap_height_slider: HSlider
+var _trap_height_lbl: Label
 var _enemy_color_btn: ColorPickerButton
 var _player_color_btn: ColorPickerButton
 var _divider_color_btn: ColorPickerButton
@@ -318,6 +320,28 @@ func _build_ui() -> void:
 			_canvas.refresh_canvas()
 	)
 	left_v.add_child(_tilt_slider)
+
+	# Chiều cao hình thang phối cảnh (cho phép hạ đỉnh hình thang xuống khỏi mép trên background)
+	_trap_height_lbl = Label.new()
+	_trap_height_lbl.text = "Chiều cao hình thang: 100%"
+	_trap_height_lbl.add_theme_font_size_override("font_size", 12)
+	_trap_height_lbl.add_theme_color_override("font_color", CartoonUITheme.ACCENT_BLUE)
+	left_v.add_child(_trap_height_lbl)
+
+	_trap_height_slider = HSlider.new()
+	_trap_height_slider.min_value = BattlefieldMapDef.MIN_PERSPECTIVE_HEIGHT
+	_trap_height_slider.max_value = 1.0
+	_trap_height_slider.step = 0.01
+	_trap_height_slider.value = 1.0
+	_trap_height_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_trap_height_slider.tooltip_text = "Thu gọn chiều cao hình thang (neo đáy) để cạnh trên không chạm mép trên ảnh nền."
+	_trap_height_slider.value_changed.connect(func(v):
+		if not _suppress_ui_events:
+			_draft.perspective_height = clampf(float(v), BattlefieldMapDef.MIN_PERSPECTIVE_HEIGHT, 1.0)
+			_update_trap_height_label()
+			_canvas.refresh_canvas()
+	)
+	left_v.add_child(_trap_height_slider)
 
 	_add_section_header(left_v, "3. MÀU NỀN & HOA VĂN")
 
@@ -703,6 +727,9 @@ func _sync_controls_from_draft() -> void:
 	if _tilt_slider != null:
 		_tilt_slider.value = _draft.perspective_tilt
 		_update_tilt_label()
+	if _trap_height_slider != null:
+		_trap_height_slider.value = _draft.perspective_height
+		_update_trap_height_label()
 	_enemy_color_btn.color = BattlefieldMapRenderer.parse_hex_color(_draft.enemy_bg_color, Color(0.32, 0.56, 0.72))
 	_player_color_btn.color = BattlefieldMapRenderer.parse_hex_color(_draft.player_bg_color, Color(0.35, 0.62, 0.36))
 	_divider_color_btn.color = BattlefieldMapRenderer.parse_hex_color(_draft.divider_color, Color(0.98, 0.90, 0.58))
@@ -742,6 +769,17 @@ func _update_tilt_label() -> void:
 		_tilt_lbl.text = "Độ nghiêng 3D: 0% (Phẳng)"
 	else:
 		_tilt_lbl.text = "Độ nghiêng 3D: %d%% (Đỉnh %d%%)" % [pct, 100 - pct]
+
+
+func _update_trap_height_label() -> void:
+	if _trap_height_lbl == null or _draft == null:
+		return
+	var h_pct := int(round(_draft.perspective_height * 100.0))
+	var top_pct := 100 - h_pct
+	if top_pct <= 0:
+		_trap_height_lbl.text = "Chiều cao hình thang: 100% (Chạm đỉnh)"
+	else:
+		_trap_height_lbl.text = "Chiều cao hình thang: %d%% (Cách đỉnh %d%%)" % [h_pct, top_pct]
 
 
 func _on_canvas_selection_changed(sel_type: String, sel_index: int) -> void:
@@ -1245,17 +1283,32 @@ class _MapEditorCanvas extends Control:
 	func _draw_selection_overlay() -> void:
 		if draft == null or _selection_overlay == null:
 			return
-		# Khi có ảnh nền import + độ nghiêng > 0: vẽ thêm vùng phủ tối ngoài hình thang và viền hình thang chỉ để quan sát trong Map Creator
 		var tilt := draft.perspective_tilt
-		if tilt > 0.001 and not draft.background_image_path.is_empty() and size.x > 16.0 and size.y > 16.0:
-			var tl := BattlefieldMapDef.project_to_px(0.0, 0.0, tilt, size)
-			var tr := BattlefieldMapDef.project_to_px(1.0, 0.0, tilt, size)
-			var bl := BattlefieldMapDef.project_to_px(0.0, 1.0, tilt, size)
-			var br := BattlefieldMapDef.project_to_px(1.0, 1.0, tilt, size)
-			var mask_col := Color(0.04, 0.05, 0.08, 0.45)
-			_selection_overlay.draw_colored_polygon(PackedVector2Array([Vector2.ZERO, tl, bl]), mask_col)
-			_selection_overlay.draw_colored_polygon(PackedVector2Array([Vector2(size.x, 0.0), br, tr]), mask_col)
-			_selection_overlay.draw_polyline(PackedVector2Array([bl, tl, tr, br]), Color(1.0, 0.90, 0.42, 0.78), 2.5, true)
+		var p_height := draft.perspective_height
+		var has_bg := not draft.background_image_path.is_empty()
+		if size.x > 16.0 and size.y > 16.0:
+			var tl := BattlefieldMapDef.project_to_px(0.0, 0.0, tilt, size, p_height)
+			var tr := BattlefieldMapDef.project_to_px(1.0, 0.0, tilt, size, p_height)
+			var ml := BattlefieldMapDef.project_to_px(0.0, 0.5, tilt, size, p_height)
+			var mr := BattlefieldMapDef.project_to_px(1.0, 0.5, tilt, size, p_height)
+			var bl := BattlefieldMapDef.project_to_px(0.0, 1.0, tilt, size, p_height)
+			var br := BattlefieldMapDef.project_to_px(1.0, 1.0, tilt, size, p_height)
+
+			# Khi có ảnh nền import và chỉnh độ nghiêng hoặc chiều cao hình thang: vẽ vùng phủ tối ngoài hình thang + viền hình thang (chỉ hiện trong Map Creator)
+			if has_bg and (tilt > 0.001 or p_height < 0.999):
+				var mask_col := Color(0.04, 0.05, 0.08, 0.45)
+				if tl.y > 0.5:
+					_selection_overlay.draw_rect(Rect2(0.0, 0.0, size.x, tl.y), mask_col)
+				if tilt > 0.001:
+					_selection_overlay.draw_colored_polygon(PackedVector2Array([Vector2(0.0, tl.y), tl, bl]), mask_col)
+					_selection_overlay.draw_colored_polygon(PackedVector2Array([Vector2(size.x, tl.y), br, tr]), mask_col)
+				_selection_overlay.draw_polyline(PackedVector2Array([bl, tl, tr, br]), Color(1.0, 0.90, 0.42, 0.82), 2.5, true)
+
+			# Thanh chia đôi 2 phe Địch / Ta CHỈ hiển thị trong Trình Tạo Bản Đồ (khi có ảnh nền vẽ trực tiếp ở đây)
+			if has_bg and draft.divider_thickness > 0.1:
+				var div_col := BattlefieldMapRenderer.parse_hex_color(draft.divider_color, Color(0.98, 0.90, 0.58))
+				_selection_overlay.draw_line(ml, mr, Color(div_col.r, div_col.g, div_col.b, 0.85), draft.divider_thickness)
+
 		# Vẽ lưới 64x36 chiếu phối cảnh hình thang cân (Camera Homography) nổi trên cả ảnh nền
 		var show_grid: bool = bool(snap_checker.call()) if snap_checker.is_valid() else true
 		if show_grid and size.x > 16.0 and size.y > 16.0:
@@ -1263,15 +1316,15 @@ class _MapEditorCanvas extends Control:
 			var major_col := Color(1.0, 1.0, 1.0, 0.22)
 			for c in range(1, BattlefieldMapDef.GRID_COLS):
 				var u := float(c) / float(BattlefieldMapDef.GRID_COLS)
-				var p_top := BattlefieldMapDef.project_to_px(u, 0.0, tilt, size)
-				var p_bot := BattlefieldMapDef.project_to_px(u, 1.0, tilt, size)
+				var p_top := BattlefieldMapDef.project_to_px(u, 0.0, tilt, size, p_height)
+				var p_bot := BattlefieldMapDef.project_to_px(u, 1.0, tilt, size, p_height)
 				_selection_overlay.draw_line(p_top, p_bot, major_col if c % 4 == 0 else minor_col, 1.0)
 			for r in range(1, BattlefieldMapDef.GRID_ROWS):
 				if r == int(BattlefieldMapDef.GRID_ROWS / 2):
 					continue
 				var v := float(r) / float(BattlefieldMapDef.GRID_ROWS)
-				var p_l := BattlefieldMapDef.project_to_px(0.0, v, tilt, size)
-				var p_r := BattlefieldMapDef.project_to_px(1.0, v, tilt, size)
+				var p_l := BattlefieldMapDef.project_to_px(0.0, v, tilt, size, p_height)
+				var p_r := BattlefieldMapDef.project_to_px(1.0, v, tilt, size, p_height)
 				_selection_overlay.draw_line(p_l, p_r, major_col if r % 4 == 0 else minor_col, 1.0)
 
 		var sel_rect := _get_selected_rect()
@@ -1300,10 +1353,11 @@ class _MapEditorCanvas extends Control:
 		var u := clampf(float(dec.get("x", 0.5)), 0.0, 1.0)
 		var v := clampf(float(dec.get("y", 0.5)), 0.0, 1.0)
 		var tilt := draft.perspective_tilt if draft != null else 0.0
+		var p_height := draft.perspective_height if draft != null else 1.0
 		var p_scale := BattlefieldMapDef.perspective_scale(v, tilt)
-		var center := BattlefieldMapDef.project_to_px(u, v, tilt, size)
+		var center := BattlefieldMapDef.project_to_px(u, v, tilt, size, p_height)
 		var dw := maxf(12.0, float(dec.get("w", 0.10)) * size.x * p_scale)
-		var dh := maxf(12.0, float(dec.get("h", 0.12)) * size.y * p_scale)
+		var dh := maxf(12.0, float(dec.get("h", 0.12)) * size.y * p_height * p_scale)
 		return Rect2(Vector2(center.x - dw * 0.5, center.y - dh * 0.5), Vector2(dw, dh))
 
 	func _gui_input(event: InputEvent) -> void:
@@ -1367,7 +1421,7 @@ class _MapEditorCanvas extends Control:
 		var sx := clampf(center_px.x / size.x, 0.01, 0.99)
 		var sy := clampf(center_px.y / size.y, 0.01, 0.99)
 		# Nghịch đảo phép chiếu Homography: đổi tọa độ chuột trên màn hình về tọa độ mặt phẳng bản đồ (u, v)
-		var board_uv := BattlefieldMapDef.unproject_normalized(sx, sy, draft.perspective_tilt)
+		var board_uv := BattlefieldMapDef.unproject_normalized(sx, sy, draft.perspective_tilt, draft.perspective_height)
 		var nx := clampf(board_uv.x, 0.02, 0.98)
 		var ny := clampf(board_uv.y, 0.02, 0.98)
 		var do_snap: bool = bool(snap_checker.call()) if snap_checker.is_valid() else true

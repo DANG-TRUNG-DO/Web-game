@@ -83,12 +83,60 @@ func _build_layout() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	theme = CartoonUITheme.get_theme()
 
+	_active_map = _catalog.get_active_map() if _catalog != null else BattlefieldMapDef.new()
+
 	_backdrop = _BattlefieldBackdrop.new()
 	_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_backdrop.map_def = _active_map
 	add_child(_backdrop)
 
-	# Khung dọc responsive toàn màn hình: HUD trên -> Sân đấu (co giãn 2 nửa 50/50) -> Khay bài luôn ở đáy
+	# Lớp nền phủ hoa văn & vật trang trí phía sau (BACK — phủ toàn màn hình 16:9 khớp 100% với Map Creator)
+	_map_back_layer = Control.new()
+	_map_back_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_map_back_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_map_back_layer)
+
+	# Vùng thả Phép toàn sân (responsive full rect)
+	var arena_drop := _ArenaDropZone.new()
+	arena_drop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	arena_drop.card_dropped_on_arena.connect(_on_card_dropped_on_arena)
+	add_child(arena_drop)
+
+	# Lớp chứa 10 Ô Land (5 Địch, 5 Ta) định vị responsive theo Bản Đồ hiện hành trên toàn màn hình 16:9
+	_slots_layer = Control.new()
+	_slots_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_slots_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_slots_layer)
+
+	_enemy_land_slots.clear()
+	_player_land_slots.clear()
+	for i in range(GameState.LAND_COUNT):
+		var e_slot := LandSlot.new()
+		e_slot.setup(GameState.TEAM_ENEMY, i)
+		e_slot.set_map_slot_style(_active_map.slot_style)
+		e_slot.land_clicked.connect(_on_land_clicked)
+		_slots_layer.add_child(e_slot)
+		_enemy_land_slots.append(e_slot)
+
+		var p_slot := LandSlot.new()
+		p_slot.setup(GameState.TEAM_PLAYER, i)
+		p_slot.set_map_slot_style(_active_map.slot_style)
+		p_slot.creature_card_dropped.connect(_on_creature_card_dropped_on_land)
+		p_slot.land_clicked.connect(_on_land_clicked)
+		p_slot.recall_pressed.connect(_on_recall_pressed)
+		p_slot.skill_pressed.connect(_on_skill_pressed)
+		p_slot.attack_pressed.connect(_on_attack_pressed)
+		_slots_layer.add_child(p_slot)
+		_player_land_slots.append(p_slot)
+
+	# Lớp vật trang trí phía trước (FRONT — không cản thao tác chuột)
+	_map_front_layer = Control.new()
+	_map_front_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_map_front_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_map_front_layer)
+
+	# Khung dọc responsive toàn màn hình: HUD trên -> Khoảng trống chiến trường -> Khay bài ở đáy
 	var main_vbox := VBoxContainer.new()
 	main_vbox.set_anchors_preset(Control.PRESET_FULL_RECT)
 	main_vbox.add_theme_constant_override("separation", 0)
@@ -166,64 +214,15 @@ func _build_layout() -> void:
 	_end_turn_btn.pressed.connect(_on_end_turn_pressed)
 	hud_row.add_child(_end_turn_btn)
 
-	# 2. Khu vực chiến trường co giãn toàn bộ phần giữa màn hình (2 nửa Địch / Ta luôn chia đôi 50-50)
-	_active_map = _catalog.get_active_map() if _catalog != null else BattlefieldMapDef.new()
-
+	# 2. Vùng đệm giữa HUD và Khay bài (chứa nhãn thông báo & hướng dẫn, xuyên chuột xuống sân đấu phía dưới)
 	_arena_wrapper = Control.new()
 	_arena_wrapper.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_arena_wrapper.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_arena_wrapper.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	main_vbox.add_child(_arena_wrapper)
 
-	_backdrop.arena_ref = _arena_wrapper
-	_backdrop.map_def = _active_map
-	_arena_wrapper.resized.connect(_layout_battlefield_map)
-
-	# Lớp nền phủ hoa văn & vật trang trí phía sau (BACK)
-	_map_back_layer = Control.new()
-	_map_back_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_map_back_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_arena_wrapper.add_child(_map_back_layer)
-
-	# Vùng thả Phép toàn sân (responsive full rect của chiến trường)
-	var arena_drop := _ArenaDropZone.new()
-	arena_drop.set_anchors_preset(Control.PRESET_FULL_RECT)
-	arena_drop.card_dropped_on_arena.connect(_on_card_dropped_on_arena)
-	_arena_wrapper.add_child(arena_drop)
-
-	# Lớp chứa 10 Ô Land (5 Địch nửa trên, 5 Ta nửa dưới) định vị responsive theo Bản Đồ hiện hành
-	_slots_layer = Control.new()
-	_slots_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_slots_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_arena_wrapper.add_child(_slots_layer)
-
-	_enemy_land_slots.clear()
-	_player_land_slots.clear()
-	for i in range(GameState.LAND_COUNT):
-		var e_slot := LandSlot.new()
-		e_slot.setup(GameState.TEAM_ENEMY, i)
-		e_slot.set_map_slot_style(_active_map.slot_style)
-		e_slot.land_clicked.connect(_on_land_clicked)
-		_slots_layer.add_child(e_slot)
-		_enemy_land_slots.append(e_slot)
-
-		var p_slot := LandSlot.new()
-		p_slot.setup(GameState.TEAM_PLAYER, i)
-		p_slot.set_map_slot_style(_active_map.slot_style)
-		p_slot.creature_card_dropped.connect(_on_creature_card_dropped_on_land)
-		p_slot.land_clicked.connect(_on_land_clicked)
-		p_slot.recall_pressed.connect(_on_recall_pressed)
-		p_slot.skill_pressed.connect(_on_skill_pressed)
-		p_slot.attack_pressed.connect(_on_attack_pressed)
-		_slots_layer.add_child(p_slot)
-		_player_land_slots.append(p_slot)
-
-	# Lớp vật trang trí phía trước (FRONT — không cản thao tác chuột)
-	_map_front_layer = Control.new()
-	_map_front_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_map_front_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_arena_wrapper.add_child(_map_front_layer)
-
+	if not resized.is_connected(_layout_battlefield_map):
+		resized.connect(_layout_battlefield_map)
 	call_deferred("_layout_battlefield_map")
 
 	# 3. Thông báo hành động neo trên đỉnh chiến trường
@@ -298,9 +297,9 @@ func _build_layout() -> void:
 
 
 func _layout_battlefield_map() -> void:
-	if _arena_wrapper == null or _active_map == null:
+	if _active_map == null:
 		return
-	var a_size := _arena_wrapper.size
+	var a_size := size
 	if a_size.x <= 4.0 or a_size.y <= 4.0:
 		return
 	_active_map.ensure_valid_slots()
@@ -1562,16 +1561,10 @@ static func _make_hud_label(text: String, color: Color, font_size: int) -> Label
 
 
 class _BattlefieldBackdrop extends Control:
-	var arena_ref: Control = null
 	var map_def: BattlefieldMapDef = null
 
 	func _draw() -> void:
-		var split_y := size.y * 0.5
-		var a_rect := Rect2(Vector2.ZERO, size)
-		if arena_ref != null and is_instance_valid(arena_ref) and arena_ref.size.y > 0.0:
-			split_y = arena_ref.position.y + arena_ref.size.y * 0.5
-			a_rect = Rect2(arena_ref.position, arena_ref.size)
-		BattlefieldMapRenderer.draw_map_backdrop(self, map_def, split_y, a_rect)
+		BattlefieldMapRenderer.draw_map_backdrop(self, map_def, size.y * 0.5, Rect2(Vector2.ZERO, size), false)
 
 
 class _ArenaDropZone extends Control:
