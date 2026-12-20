@@ -142,14 +142,17 @@ func _center_action_bar() -> void:
 	_action_bar.position = Vector2((size.x - bar_w) * 0.5, maxf(0.0, size.y - ACTION_H + (ACTION_H - bar_h) * 0.5))
 
 
-func bind_creature(inst: CreatureInstance) -> CreatureNode:
-	if inst == null or not inst.is_alive():
+func bind_creature(inst: CreatureInstance, display_snapshot: Dictionary = {}) -> CreatureNode:
+	if inst == null or (display_snapshot.is_empty() and not inst.is_alive()):
 		clear_creature()
 		return null
 	if is_instance_valid(creature_node) and creature_node.creature != null and creature_node.creature.id == inst.id:
 		creature_node.creature = inst
 		_empty_label.visible = false
-		creature_node.refresh_from_instance()
+		if display_snapshot.is_empty():
+			creature_node.refresh_from_instance()
+		else:
+			creature_node.apply_display_snapshot(display_snapshot)
 		if team == GameState.TEAM_PLAYER and _action_bar != null:
 			_action_bar.visible = true
 			_center_action_bar()
@@ -160,7 +163,7 @@ func bind_creature(inst: CreatureInstance) -> CreatureNode:
 	creature_node = CreatureNode.new()
 	creature_node.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_creature_holder.add_child(creature_node)
-	creature_node.setup(inst)
+	creature_node.setup(inst, display_snapshot)
 	if team == GameState.TEAM_PLAYER and _action_bar != null:
 		_action_bar.visible = true
 		_center_action_bar()

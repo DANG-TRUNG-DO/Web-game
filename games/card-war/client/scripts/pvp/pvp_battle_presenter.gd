@@ -408,12 +408,15 @@ func enqueue_events(events: Array) -> void:
 					dmg_ev["shield_after"] = int(ev["shieldAfter"])
 				anim_enqueued.emit(dmg_ev)
 			"HERO_DAMAGED":
-				anim_enqueued.emit({
+				var hero_ev := {
 					"type": "hero_hit",
 					"team": team_to_local(str(ev.get("team", ""))),
 					"damage": int(ev.get("damage", 0)),
 					"land_index": _last_attack_land_index,
-				})
+				}
+				if ev.has("remainingHp"):
+					hero_ev["remaining_hp"] = int(ev["remainingHp"])
+				anim_enqueued.emit(hero_ev)
 			"CREATURE_HEALED":
 				anim_enqueued.emit({"type": "heal", "creature_id": str(ev.get("creatureId", "")), "amount": int(ev.get("amount", 0))})
 			"CREATURE_SHIELDED":
@@ -430,6 +433,7 @@ func enqueue_events(events: Array) -> void:
 					"type": "status",
 					"creature_id": str(ev.get("creatureId", "")),
 					"status_type": str(ev.get("statusType", "")),
+					"turns": int(ev.get("turns", 1)),
 				})
 			"CREATURE_IMMUNE":
 				anim_enqueued.emit({"type": "immune", "creature_id": str(ev.get("creatureId", ""))})

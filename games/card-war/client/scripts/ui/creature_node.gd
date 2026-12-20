@@ -29,6 +29,16 @@ var _is_built: bool = false
 var _is_dying: bool = false
 var _active_tween: Tween = null
 
+# Trạng thái hiển thị tách biệt với CreatureInstance live để chỉ cập nhật UI sau khi animation chạy xong
+var _has_display_state: bool = false
+var _disp_hp: int = 0
+var _disp_max_hp: int = 1
+var _disp_atk: int = 0
+var _disp_defense: int = 0
+var _disp_shield: int = 0
+var _disp_statuses: Array[Dictionary] = []
+var _disp_has_attacked: bool = false
+
 
 func _ready() -> void:
 	custom_minimum_size = Vector2(80, 80)
@@ -41,7 +51,7 @@ func _ready() -> void:
 		refresh_from_instance()
 
 
-func setup(p_creature: CreatureInstance) -> void:
+func setup(p_creature: CreatureInstance, display_snapshot: Dictionary = {}) -> void:
 	creature = p_creature
 	_is_dying = false
 	is_skill_ready = false
@@ -59,8 +69,11 @@ func setup(p_creature: CreatureInstance) -> void:
 		1.0 if creature.team == GameState.TEAM_PLAYER else -1.0,
 		creature.def.artwork_path
 	)
+	if display_snapshot.is_empty():
+		refresh_from_instance()
+	else:
+		apply_display_snapshot(display_snapshot)
 	_update_responsive_layout()
-	refresh_from_instance()
 
 
 func _build_ui() -> void:
@@ -172,8 +185,8 @@ func _update_responsive_layout() -> void:
 	_hp_bar_bg.position = Vector2((w - bar_w) * 0.5, maxf(18.0, h - 46.0))
 	_hp_bar_bg.custom_minimum_size = Vector2(bar_w, 3.0)
 	_hp_bar_bg.size = Vector2(bar_w, 3.0)
-	if creature != null:
-		var ratio := clampf(creature.hp_ratio(), 0.0, 1.0)
+	if _has_display_state or creature != null:
+		var ratio := clampf(_get_display_hp_ratio(), 0.0, 1.0)
 		_hp_bar_fill.size = Vector2(bar_w * ratio, 3.0)
 	else:
 		_hp_bar_fill.size = Vector2(bar_w, 3.0)
@@ -206,12 +219,115 @@ func _update_responsive_layout() -> void:
 		_sprite_anchor.scale = BASE_ANCHOR_SCALE
 
 
+static func capture_snapshot(inst: CreatureInstance) -> Dictionary:
+	if inst == null:
+		return {}
+	var cloned_statuses: Array[Dictionary] = []
+	for s in inst.statuses:
+		cloned_statuses.append(s.duplicate(true))
+	return {
+		"hp": inst.hp,
+		"max_hp": inst.max_hp,
+		"atk": inst.get_effective_atk(),
+		"defense": inst.defense,
+		"shield": inst.shield,
+		"statuses": cloned_statuses,
+		"has_attacked": inst.has_attacked_this_turn,
+	}
+
+
+func _get_display_hp_ratio() -> float:
+	if _has_display_state:
+		if _disp_max_hp <= 0:
+			return 0.0
+		return float(_disp_hp) / float(_disp_max_hp)
+	return creature.hp_ratio() if creature != null else 1.0
+
+
 func refresh_from_instance() -> void:
+	if creature == null or not _is_built:
+		return
+	apply_display_snapshot(capture_snapshot(creature))
+
+
+func apply_display_snapshot(snap: Dictionary) -> void:
+	if creature == null or not _is_built:
+		return
+	if not _has_display_state:
+		_disp_hp = creature.hp
+		_disp_max_hp = creature.max_hp
+		_disp_atk = creature.get_effective_atk()
+		_disp_defense = creature.defense
+		_disp_shield = creature.shield
+		_disp_statuses = []
+		for s in creature.statuses:
+			_disp_statuses.append(s.duplicate(true))
+		_disp_has_attacked = creature.has_attacked_this_turn
+		_has_display_state = true
+
+	if snap.has("max_hp"):
+		_disp_max_hp = int(snap["max_hp"])
+	if snap.has("hp"):
+		_disp_hp = maxi(0, int(snap["hp"]))
+	if snap.has("atk"):
+		_disp_atk = int(snap["atk"])
+	if snap.has("defense"):
+		_disp_defense = int(snap["defense"])
+	if snap.has("shield"):
+		_disp_shield = maxi(0, int(snap["shield"]))
+	if snap.has("statuses"):
+		var raw_statuses: Array = snap["statuses"]
+		_disp_statuses = []
+		for s in raw_statuses:
+			if s is Dictionary:
+				_disp_statuses.append(s.duplicate(true))
+	if snap.has("has_attacked"):
+		_disp_has_attacked = bool(snap["has_attacked"])
+
+	_apply_display_ui()
+
+
+func apply_display_delta(delta: Dictionary) -> void:
+	if creature == null or not _is_built:
+		return
+	if not _has_display_state:
+		apply_display_snapshot(capture_snapshot(creature))
+	if delta.has("hp_dmg"):
+		_disp_hp = maxi(0, _disp_hp - int(delta["hp_dmg"]))
+	if delta.has("shield_abs"):
+		_disp_shield = maxi(0, _disp_shield - int(delta["shield_abs"]))
+	if delta.has("heal"):
+		_disp_hp = mini(_disp_max_hp, _disp_hp + int(delta["heal"]))
+	if delta.has("shield"):
+		_disp_shield = maxi(0, _disp_shield + int(delta["shield"]))
+	if delta.has("stat_name"):
+		var st_name := str(delta["stat_name"]).to_upper()
+		var amt := int(delta.get("amount", 0))
+		if st_name == "ATK":
+			_disp_atk = maxi(1, _disp_atk + amt)
+		elif st_name == "DEF":
+			_disp_defense = maxi(0, _disp_defense + amt)
+	if delta.has("add_status"):
+		var st_info: Dictionary = delta["add_status"]
+		var st_type := str(st_info.get("type", ""))
+		var st_turns := int(st_info.get("turns", 1))
+		var updated := false
+		for i in range(_disp_statuses.size()):
+			if str(_disp_statuses[i].get("type", "")) == st_type:
+				_disp_statuses[i]["turns"] = maxi(int(_disp_statuses[i].get("turns", 0)), st_turns)
+				updated = true
+				break
+		if not updated and not st_type.is_empty():
+			_disp_statuses.append({"type": st_type, "turns": st_turns})
+	_apply_display_ui()
+
+
+func _apply_display_ui() -> void:
 	if creature == null or not _is_built:
 		return
 
 	_name_label.text = creature.def.display_name
-	var ratio := clampf(creature.hp_ratio(), 0.0, 1.0)
+	var ratio := clampf(_get_display_hp_ratio(), 0.0, 1.0)
 	_hp_bar_fill.size = Vector2(_hp_bar_bg.size.x * ratio, _hp_bar_bg.size.y)
 	if ratio > 0.5:
 		_hp_bar_fill.color = Color(0.24, 0.82, 0.42)
@@ -220,22 +336,22 @@ func refresh_from_instance() -> void:
 	else:
 		_hp_bar_fill.color = Color(0.92, 0.26, 0.26)
 
-	var shield_part := " [+%d GIÁP]" % creature.shield if creature.shield > 0 else ""
-	_hp_label.text = "HP %d/%d%s" % [creature.hp, creature.max_hp, shield_part]
-	_stats_label.text = "ATK %d | DEF %d | %s" % [creature.get_effective_atk(), creature.defense, creature.def.faction]
+	var shield_part := " [+%d GIÁP]" % _disp_shield if _disp_shield > 0 else ""
+	_hp_label.text = "HP %d/%d%s" % [_disp_hp, _disp_max_hp, shield_part]
+	_stats_label.text = "ATK %d | DEF %d | %s" % [_disp_atk, _disp_defense, creature.def.faction]
 
-	if creature.statuses.is_empty():
-		_status_label.text = "Đã đánh" if creature.has_attacked_this_turn else ""
+	if _disp_statuses.is_empty():
+		_status_label.text = "Đã đánh" if _disp_has_attacked else ""
 	else:
 		var chips := PackedStringArray()
-		for s in creature.statuses:
+		for s in _disp_statuses:
 			var label := "THIÊU ĐỐT" if str(s["type"]) == "BURN" else "ĐỘC"
 			chips.append("%s(%dL)" % [label, int(s["turns"])])
 		_status_label.text = " ".join(chips)
 
 	tooltip_text = "%s [%s]\nHP: %d/%d  |  ATK: %d  |  DEF: %d\n• Nội tại (%s): %s\n• Kĩ năng (%s): %s" % [
 		creature.def.display_name, creature.def.faction,
-		creature.hp, creature.max_hp, creature.get_effective_atk(), creature.defense,
+		_disp_hp, _disp_max_hp, _disp_atk, _disp_defense,
 		creature.def.passive_name, creature.def.passive_description,
 		creature.def.skill_name, creature.def.skill_description
 	]
@@ -299,7 +415,6 @@ func play_skill_cast_anim(skill_name: String, fx_layer: Node) -> void:
 	tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE, 0.14).set_ease(Tween.EASE_IN_OUT)
 	tw.parallel().tween_property(_sprite_anchor, "modulate", Color.WHITE, 0.14)
 	await tw.finished
-	refresh_from_instance()
 
 
 func get_fx_center() -> Vector2:
@@ -344,7 +459,7 @@ func play_attack_anim(target_global_pos: Vector2) -> void:
 	strike_tw.parallel().tween_property(_sprite_anchor, "rotation", 0.16 * tilt_sign, 0.11)
 	await strike_tw.finished
 
-	# 3) Hồi về vị trí cũ song song với lúc mục tiêu bật hiệu ứng trúng đòn
+	# 3) Hồi về vị trí cũ và chờ toàn bộ animation tấn công kết thúc hoàn toàn trước khi mục tiêu nhận sát thương
 	if is_instance_valid(self) and is_inside_tree():
 		var recover_tw := create_tween()
 		_active_tween = recover_tw
@@ -352,10 +467,11 @@ func play_attack_anim(target_global_pos: Vector2) -> void:
 		recover_tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS, 0.17).set_ease(Tween.EASE_IN_OUT)
 		recover_tw.tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE, 0.17).set_ease(Tween.EASE_IN_OUT)
 		recover_tw.tween_property(_sprite_anchor, "rotation", 0.0, 0.17).set_ease(Tween.EASE_IN_OUT)
-		recover_tw.finished.connect(func():
-			if is_instance_valid(self) and creature != null and creature.is_alive() and not _is_dying:
-				_sprite.set_anim_state("Idle")
-		)
+		await recover_tw.finished
+		if is_instance_valid(self) and is_inside_tree() and _sprite != null:
+			await _sprite.wait_current_anim_finished()
+		if is_instance_valid(self) and creature != null and creature.is_alive() and not _is_dying:
+			_sprite.set_anim_state("Idle")
 
 
 func play_hit_anim(hp_dmg: int, shield_abs: int, source_type: String, fx_layer: Node) -> void:
@@ -381,8 +497,6 @@ func play_hit_anim(hp_dmg: int, shield_abs: int, source_type: String, fx_layer: 
 			prefix = "ĐỘC "
 			col = Color(0.68, 0.38, 1.0)
 		FloatingText.spawn(fx_layer, fx_pos + Vector2(0, -28), "%s-%d" % [prefix, hp_dmg], col)
-
-	refresh_from_instance()
 
 	var knock_y := -15.0 if (creature != null and creature.team == GameState.TEAM_ENEMY) else 15.0
 	var knock_vec := Vector2(0.0, knock_y)
@@ -410,6 +524,10 @@ func play_hit_anim(hp_dmg: int, shield_abs: int, source_type: String, fx_layer: 
 
 	if not is_instance_valid(self):
 		return
+	if is_inside_tree() and _sprite != null:
+		await _sprite.wait_current_anim_finished()
+	if not is_instance_valid(self):
+		return
 	if creature != null and creature.is_alive() and not _is_dying:
 		_sprite.set_anim_state("Idle")
 
@@ -418,7 +536,6 @@ func play_heal_anim(amount: int, fx_layer: Node) -> void:
 	if not is_inside_tree():
 		return
 	FloatingText.spawn(fx_layer, get_fx_center() + Vector2(0, -24), "+%d HP" % amount, Color(0.32, 0.96, 0.48))
-	refresh_from_instance()
 	await get_tree().create_timer(0.16).timeout
 
 
@@ -426,7 +543,6 @@ func play_shield_anim(amount: int, fx_layer: Node) -> void:
 	if not is_inside_tree():
 		return
 	FloatingText.spawn(fx_layer, get_fx_center() + Vector2(0, -24), "+%d GIÁP" % amount, Color(0.42, 0.80, 1.0))
-	refresh_from_instance()
 	await get_tree().create_timer(0.16).timeout
 
 
@@ -434,7 +550,6 @@ func play_buff_anim(stat_name: String, amount: int, fx_layer: Node) -> void:
 	if not is_inside_tree():
 		return
 	FloatingText.spawn(fx_layer, get_fx_center() + Vector2(0, -24), "+%d %s" % [amount, stat_name], Color(1.0, 0.86, 0.24))
-	refresh_from_instance()
 	await get_tree().create_timer(0.16).timeout
 
 

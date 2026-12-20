@@ -132,12 +132,31 @@ func set_anim_state(state_name: String) -> void:
 	if _anim_player != null:
 		var matched := _match_animation_name(_anim_player.get_animation_list(), state_name)
 		if not matched.is_empty():
-			_anim_player.play(matched)
+			if state_name != "Idle" or _anim_player.current_animation != matched or not _anim_player.is_playing():
+				_anim_player.stop()
+				_anim_player.play(matched)
 
 	if _anim_sprite != null and _anim_sprite.sprite_frames != null:
 		var matched_sp := _match_animation_name(_anim_sprite.sprite_frames.get_animation_names(), state_name)
 		if not matched_sp.is_empty():
-			_anim_sprite.play(matched_sp)
+			if state_name != "Idle" or _anim_sprite.animation != matched_sp or not _anim_sprite.is_playing():
+				_anim_sprite.stop()
+				_anim_sprite.play(matched_sp)
+
+
+func wait_current_anim_finished() -> void:
+	if not is_inside_tree():
+		return
+	if _anim_player != null and is_instance_valid(_anim_player) and _anim_player.is_playing():
+		var anim_name := _anim_player.current_animation
+		if not anim_name.is_empty() and _anim_player.has_animation(anim_name):
+			var anim := _anim_player.get_animation(anim_name)
+			if anim != null and anim.loop_mode == Animation.LOOP_NONE:
+				await _anim_player.animation_finished
+	if _anim_sprite != null and is_instance_valid(_anim_sprite) and _anim_sprite.is_playing() and _anim_sprite.sprite_frames != null:
+		var sp_name := _anim_sprite.animation
+		if _anim_sprite.sprite_frames.has_animation(sp_name) and not _anim_sprite.sprite_frames.get_animation_loop(sp_name):
+			await _anim_sprite.animation_finished
 
 
 func trigger_hit_flash() -> void:

@@ -23,6 +23,8 @@ var _last_attack_land_index: int = 2
 var _anim_queue: Array[Dictionary] = []
 var _is_animating: bool = false
 var _ai_running: bool = false
+var _disp_player_hero_hp: int = 100
+var _disp_enemy_hero_hp: int = 100
 
 # Smooth Drag Physics state
 var _drag_active: bool = false
@@ -435,9 +437,17 @@ func _start_stage(stage_index: int) -> void:
 
 func _on_board_updated() -> void:
 	if _is_animating or _ai_running:
-		_enqueue_anim({"type": "sync_board"})
-	else:
-		_sync_board_slots()
+		return
+	_sync_board_slots()
+
+
+func _capture_creature_post_state(creature_id: String) -> Dictionary:
+	if _engine == null or _engine.state == null:
+		return {}
+	var c := _engine.state.get_creature_by_id(creature_id)
+	if c == null:
+		return {}
+	return CreatureNode.capture_snapshot(c)
 
 
 func _sync_board_slots() -> void:
@@ -498,10 +508,18 @@ func _on_hand_updated(team: String) -> void:
 
 func _on_creature_summoned(team: String, land_idx: int, inst: CreatureInstance) -> void:
 	var who := "Bạn" if team == GameState.TEAM_PLAYER else "Đối thủ"
-	_banner_label.text = "%s đặt %s lên Ô Đất %d (Nội tại: %s)" % [who, inst.def.display_name, land_idx + 1, inst.def.passive_name]
+	var banner_txt := "%s đặt %s lên Ô Đất %d (Nội tại: %s)" % [who, inst.def.display_name, land_idx + 1, inst.def.passive_name]
 	if team == GameState.TEAM_ENEMY:
-		_enqueue_anim({"type": "sync_board"})
+		_enqueue_anim({
+			"type": "summon_enemy",
+			"land_index": land_idx,
+			"creature": inst,
+			"snapshot": CreatureNode.capture_snapshot(inst),
+			"banner": banner_txt,
+		})
 		_enqueue_anim({"type": "pause", "sec": 0.16})
+	else:
+		_banner_label.text = banner_txt
 
 
 func _on_creature_recalled(_team: String, land_idx: int, card: CardDef) -> void:
@@ -536,11 +554,24 @@ func _on_attack_executed(attacker_id: String, target_id: String, target_land: in
 
 
 func _on_creature_damaged(creature_id: String, hp_dmg: int, shield_abs: int, source_type: String) -> void:
-	_enqueue_anim({"type": "hit", "creature_id": creature_id, "hp_dmg": hp_dmg, "shield_abs": shield_abs, "source_type": source_type})
+	_enqueue_anim({
+		"type": "hit",
+		"creature_id": creature_id,
+		"hp_dmg": hp_dmg,
+		"shield_abs": shield_abs,
+		"source_type": source_type,
+		"post_state": _capture_creature_post_state(creature_id),
+	})
 
 
-func _on_hero_damaged(team: String, damage: int, _remaining: int) -> void:
-	_enqueue_anim({"type": "hero_hit", "team": team, "damage": damage, "land_index": _last_attack_land_index})
+func _on_hero_damaged(team: String, damage: int, remaining: int) -> void:
+	_enqueue_anim({
+		"type": "hero_hit",
+		"team": team,
+		"damage": damage,
+		"remaining_hp": remaining,
+		"land_index": _last_attack_land_index,
+	})
 
 
 func _on_creature_healed(creature_id: String, amount: int) -> void:
@@ -550,7 +581,12 @@ func _on_creature_healed(creature_id: String, amount: int) -> void:
 			FloatingText.spawn(_fx_layer, node.get_fx_center() + Vector2(0, -24), "+%d HP" % amount, Color(0.32, 0.96, 0.48))
 			node.refresh_from_instance()
 		return
-	_enqueue_anim({"type": "heal", "creature_id": creature_id, "amount": amount})
+	_enqueue_anim({
+		"type": "heal",
+		"creature_id": creature_id,
+		"amount": amount,
+		"post_state": _capture_creature_post_state(creature_id),
+	})
 
 
 func _on_creature_shielded(creature_id: String, amount: int) -> void:
@@ -560,7 +596,12 @@ func _on_creature_shielded(creature_id: String, amount: int) -> void:
 			FloatingText.spawn(_fx_layer, node.get_fx_center() + Vector2(0, -24), "+%d GIÁP" % amount, Color(0.42, 0.80, 1.0))
 			node.refresh_from_instance()
 		return
-	_enqueue_anim({"type": "shield", "creature_id": creature_id, "amount": amount})
+	_enqueue_anim({
+		"type": "shield",
+		"creature_id": creature_id,
+		"amount": amount,
+		"post_state": _capture_creature_post_state(creature_id),
+	})
 
 
 func _on_creature_buffed(creature_id: String, stat_name: String, amount: int) -> void:
@@ -570,11 +611,23 @@ func _on_creature_buffed(creature_id: String, stat_name: String, amount: int) ->
 			FloatingText.spawn(_fx_layer, node.get_fx_center() + Vector2(0, -24), "+%d %s" % [amount, stat_name], Color(1.0, 0.86, 0.24))
 			node.refresh_from_instance()
 		return
-	_enqueue_anim({"type": "buff", "creature_id": creature_id, "stat_name": stat_name, "amount": amount})
+	_enqueue_anim({
+		"type": "buff",
+		"creature_id": creature_id,
+		"stat_name": stat_name,
+		"amount": amount,
+		"post_state": _capture_creature_post_state(creature_id),
+	})
 
 
-func _on_creature_status_applied(creature_id: String, status_type: String, _turns: int, _value: int) -> void:
-	_enqueue_anim({"type": "status", "creature_id": creature_id, "status_type": status_type})
+func _on_creature_status_applied(creature_id: String, status_type: String, turns: int, _value: int) -> void:
+	_enqueue_anim({
+		"type": "status",
+		"creature_id": creature_id,
+		"status_type": status_type,
+		"turns": turns,
+		"post_state": _capture_creature_post_state(creature_id),
+	})
 
 
 func _on_creature_immune(creature_id: String, _status_type: String) -> void:
@@ -604,6 +657,24 @@ func _process_anim_queue() -> void:
 		match str(ev.get("type", "")):
 			"sync_board":
 				_sync_board_slots()
+			"summon_enemy":
+				var land_idx := int(ev.get("land_index", 0))
+				var inst: CreatureInstance = ev.get("creature", null)
+				var snap: Dictionary = ev.get("snapshot", {})
+				if inst != null and land_idx >= 0 and land_idx < _enemy_land_slots.size():
+					var e_slot := _enemy_land_slots[land_idx]
+					var e_node := e_slot.bind_creature(inst, snap)
+					if e_node != null:
+						if not e_node.creature_clicked.is_connected(_on_creature_clicked):
+							e_node.creature_clicked.connect(_on_creature_clicked)
+						if not e_node.card_dropped_on_creature.is_connected(_on_card_dropped_on_creature):
+							e_node.card_dropped_on_creature.connect(_on_card_dropped_on_creature)
+						_creature_nodes[inst.id] = e_node
+						e_slot.play_summon_drop_anim()
+						FloatingText.spawn(_fx_layer, e_node.get_fx_center() + Vector2(0, -16), "TRIỆU HỒI!", Color(1.0, 0.90, 0.30))
+				var banner_txt := str(ev.get("banner", ""))
+				if not banner_txt.is_empty():
+					_banner_label.text = banner_txt
 			"pause":
 				await get_tree().create_timer(float(ev.get("sec", 0.14))).timeout
 			"banner":
@@ -631,18 +702,34 @@ func _process_anim_queue() -> void:
 							if is_instance_valid(t_node) and t_node.is_inside_tree():
 								target_pos = t_node.get_fx_center()
 						await atk_node.play_attack_anim(target_pos)
+						if is_instance_valid(atk_node):
+							atk_node.apply_display_snapshot({"has_attacked": true})
 			"hit":
 				var cid := str(ev["creature_id"])
 				if _creature_nodes.has(cid):
 					var h_node: CreatureNode = _creature_nodes[cid]
 					if is_instance_valid(h_node) and h_node.is_inside_tree():
-						if _is_pvp() and h_node.creature != null and ev.has("hp_after"):
-							h_node.creature.hp = int(ev["hp_after"])
-							h_node.creature.shield = int(ev.get("shield_after", h_node.creature.shield))
-							h_node.refresh_from_instance()
 						await h_node.play_hit_anim(
 							int(ev["hp_dmg"]), int(ev["shield_abs"]), str(ev["source_type"]), _fx_layer
 						)
+						if is_instance_valid(h_node):
+							var post_state: Dictionary = ev.get("post_state", {})
+							if not post_state.is_empty():
+								h_node.apply_display_snapshot(post_state)
+							elif ev.has("hp_after"):
+								var pvp_snap := {"hp": int(ev["hp_after"])}
+								if ev.has("shield_after"):
+									pvp_snap["shield"] = int(ev["shield_after"])
+								if _is_pvp() and h_node.creature != null:
+									h_node.creature.hp = int(ev["hp_after"])
+									if ev.has("shield_after"):
+										h_node.creature.shield = int(ev["shield_after"])
+								h_node.apply_display_snapshot(pvp_snap)
+							else:
+								h_node.apply_display_delta({
+									"hp_dmg": int(ev["hp_dmg"]),
+									"shield_abs": int(ev["shield_abs"]),
+								})
 			"hero_hit":
 				var target_team := str(ev["team"])
 				var land_idx := clampi(int(ev.get("land_index", 2)), 0, GameState.LAND_COUNT - 1)
@@ -653,27 +740,67 @@ func _process_anim_queue() -> void:
 					pos = slot_list[land_idx].get_global_rect().get_center()
 				CombatVfx.spawn_hit_impact(_fx_layer, pos, "ATTACK", false)
 				FloatingText.spawn(_fx_layer, pos + Vector2(0, -22), "TRỰC DIỆN -%d HP!" % int(ev["damage"]), Color(1.0, 0.25, 0.25))
-				_refresh_hud()
 				await get_tree().create_timer(0.24).timeout
+				if ev.has("remaining_hp") and int(ev["remaining_hp"]) >= 0:
+					if target_team == GameState.TEAM_ENEMY:
+						_disp_enemy_hero_hp = int(ev["remaining_hp"])
+					else:
+						_disp_player_hero_hp = int(ev["remaining_hp"])
+				else:
+					var dmg_val := int(ev.get("damage", 0))
+					if target_team == GameState.TEAM_ENEMY:
+						_disp_enemy_hero_hp = maxi(0, _disp_enemy_hero_hp - dmg_val)
+					else:
+						_disp_player_hero_hp = maxi(0, _disp_player_hero_hp - dmg_val)
+				_update_hero_hp_labels()
 			"heal":
 				var cid := str(ev["creature_id"])
 				if _creature_nodes.has(cid) and is_instance_valid(_creature_nodes[cid]):
-					await (_creature_nodes[cid] as CreatureNode).play_heal_anim(int(ev["amount"]), _fx_layer)
+					var node: CreatureNode = _creature_nodes[cid]
+					await node.play_heal_anim(int(ev["amount"]), _fx_layer)
+					if is_instance_valid(node):
+						var post_state: Dictionary = ev.get("post_state", {})
+						if not post_state.is_empty():
+							node.apply_display_snapshot(post_state)
+						else:
+							node.apply_display_delta({"heal": int(ev["amount"])})
 			"shield":
 				var cid := str(ev["creature_id"])
 				if _creature_nodes.has(cid) and is_instance_valid(_creature_nodes[cid]):
-					await (_creature_nodes[cid] as CreatureNode).play_shield_anim(int(ev["amount"]), _fx_layer)
+					var node: CreatureNode = _creature_nodes[cid]
+					await node.play_shield_anim(int(ev["amount"]), _fx_layer)
+					if is_instance_valid(node):
+						var post_state: Dictionary = ev.get("post_state", {})
+						if not post_state.is_empty():
+							node.apply_display_snapshot(post_state)
+						else:
+							node.apply_display_delta({"shield": int(ev["amount"])})
 			"buff":
 				var cid := str(ev["creature_id"])
 				if _creature_nodes.has(cid) and is_instance_valid(_creature_nodes[cid]):
-					await (_creature_nodes[cid] as CreatureNode).play_buff_anim(str(ev["stat_name"]), int(ev["amount"]), _fx_layer)
+					var node: CreatureNode = _creature_nodes[cid]
+					await node.play_buff_anim(str(ev["stat_name"]), int(ev["amount"]), _fx_layer)
+					if is_instance_valid(node):
+						var post_state: Dictionary = ev.get("post_state", {})
+						if not post_state.is_empty():
+							node.apply_display_snapshot(post_state)
+						else:
+							node.apply_display_delta({"stat_name": str(ev["stat_name"]), "amount": int(ev["amount"])})
 			"status":
 				var cid := str(ev["creature_id"])
 				if _creature_nodes.has(cid) and is_instance_valid(_creature_nodes[cid]):
 					var node: CreatureNode = _creature_nodes[cid]
 					var txt := "THIÊU ĐỐT!" if str(ev["status_type"]) == "BURN" else "TRÚNG ĐỘC!"
 					FloatingText.spawn(_fx_layer, node.get_fx_center() + Vector2(0, -34), txt, Color(1.0, 0.56, 0.18))
-					await get_tree().create_timer(0.12).timeout
+					await get_tree().create_timer(0.16).timeout
+					if is_instance_valid(node):
+						var post_state: Dictionary = ev.get("post_state", {})
+						if not post_state.is_empty():
+							node.apply_display_snapshot(post_state)
+						else:
+							node.apply_display_delta({
+								"add_status": {"type": str(ev["status_type"]), "turns": int(ev.get("turns", 1))}
+							})
 			"immune":
 				var cid := str(ev["creature_id"])
 				if _creature_nodes.has(cid) and is_instance_valid(_creature_nodes[cid]):
@@ -693,10 +820,16 @@ func _process_anim_queue() -> void:
 				var inst := _pvp_presenter.hydrate_creature(raw_creature, team, land_idx) if _pvp_presenter != null else null
 				if inst != null and _engine != null and _engine.state != null:
 					_engine.state.set_creature_at(team, land_idx, inst)
-					_sync_board_slots()
 					var slot_list := _player_land_slots if team == GameState.TEAM_PLAYER else _enemy_land_slots
 					if land_idx >= 0 and land_idx < slot_list.size():
 						var slot := slot_list[land_idx]
+						var s_node := slot.bind_creature(inst)
+						if s_node != null:
+							if not s_node.creature_clicked.is_connected(_on_creature_clicked):
+								s_node.creature_clicked.connect(_on_creature_clicked)
+							if not s_node.card_dropped_on_creature.is_connected(_on_card_dropped_on_creature):
+								s_node.card_dropped_on_creature.connect(_on_card_dropped_on_creature)
+							_creature_nodes[inst.id] = s_node
 						slot.play_summon_drop_anim()
 						if is_instance_valid(slot.creature_node):
 							FloatingText.spawn(_fx_layer, slot.creature_node.get_fx_center() + Vector2(0, -16), "TRIỆU HỒI!", Color(1.0, 0.90, 0.30))
@@ -1245,12 +1378,22 @@ func _is_hand_card_playable(card: CardDef, active: bool) -> bool:
 	return false
 
 
+func _update_hero_hp_labels() -> void:
+	if _engine == null or _engine.state == null:
+		return
+	var s := _engine.state
+	_player_hero_label.text = "Ta: %d/%d" % [_disp_player_hero_hp, s.player_hero_max_hp]
+	_enemy_hero_label.text = "Địch: %d/%d" % [_disp_enemy_hero_hp, s.enemy_hero_max_hp]
+
+
 func _refresh_hud() -> void:
 	if _engine == null or _engine.state == null:
 		return
 	var s := _engine.state
-	_player_hero_label.text = "Ta: %d/%d" % [s.player_hero_hp, s.player_hero_max_hp]
-	_enemy_hero_label.text = "Địch: %d/%d" % [s.enemy_hero_hp, s.enemy_hero_max_hp]
+	if not _is_animating and not _ai_running:
+		_disp_player_hero_hp = s.player_hero_hp
+		_disp_enemy_hero_hp = s.enemy_hero_hp
+	_update_hero_hp_labels()
 	if _is_pvp() and _pvp_presenter != null and _pvp_presenter.get_remaining_seconds() >= 0:
 		_turn_label.text = "LƯỢT %d • %ds" % [s.turn_number, _pvp_presenter.get_remaining_seconds()]
 	else:
