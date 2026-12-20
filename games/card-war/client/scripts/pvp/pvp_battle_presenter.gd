@@ -433,10 +433,15 @@ func enqueue_events(events: Array) -> void:
 					"type": "status",
 					"creature_id": str(ev.get("creatureId", "")),
 					"status_type": str(ev.get("statusType", "")),
-					"turns": int(ev.get("turns", 1)),
+					"turns": int(ev.get("turns", 0)),
+					"value": int(ev.get("value", 0)),
 				})
 			"CREATURE_IMMUNE":
-				anim_enqueued.emit({"type": "immune", "creature_id": str(ev.get("creatureId", ""))})
+				anim_enqueued.emit({
+					"type": "immune",
+					"creature_id": str(ev.get("creatureId", "")),
+					"status_type": str(ev.get("statusType", "")),
+				})
 			"CREATURE_DIED":
 				anim_enqueued.emit({"type": "death", "creature_id": str(ev.get("creatureId", ""))})
 			"TURN_CHANGED":

@@ -22,6 +22,7 @@ var skill_used_this_turn: bool = false
 var skill_cooldown_left: int = 0
 var skill_used_in_match: bool = false
 var temp_atk_bonus_this_turn: int = 0
+var pending_summon_passive: bool = false
 ## Lưu các buff nội tại đã cấp cho đồng minh khi vừa đặt xuống (để hoàn tác nếu thu hồi)
 var granted_ally_atk_buffs: Array[Dictionary] = []
 

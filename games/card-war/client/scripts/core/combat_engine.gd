@@ -251,7 +251,7 @@ func cast_spell(team: String, hand_index: int, target_id: String = "") -> bool:
 # BƯỚC 4: KĨ NĂNG ĐẶC BIỆT CỦA QUÁI VẬT (KHÓA ĐẶT QUÁI & DÙNG PHÉP)
 # ==============================================================================
 
-func can_activate_skill(team: String, creature_id: String) -> Dictionary:
+func can_activate_skill(team: String, creature_id: String, target_id: String = "") -> Dictionary:
 	if state == null or turn_manager.is_game_over():
 		return {"ok": false, "reason": "Trận đấu đã kết thúc"}
 	if state.active_team != team:
@@ -262,22 +262,36 @@ func can_activate_skill(team: String, creature_id: String) -> Dictionary:
 	var c := state.get_creature_by_id(creature_id)
 	if c == null or not c.is_alive() or c.team != team:
 		return {"ok": false, "reason": "Quái vật không hợp lệ"}
-	if c.def.skill_code.is_empty():
+	var has_custom := c.def.has_custom_skill_spec()
+	if (c.def.skill_code.is_empty() or c.def.skill_code == "NONE") and not has_custom:
 		return {"ok": false, "reason": "Quái vật không có kĩ năng đặc biệt"}
+	if c.has_status("SKILL_LOCK"):
+		return {"ok": false, "reason": "Kĩ năng đang bị khóa!"}
 	if c.skill_used_this_turn:
 		return {"ok": false, "reason": "Đã dùng kĩ năng trong lượt này"}
 	if c.has_attacked_this_turn:
 		return {"ok": false, "reason": "Chỉ được dùng kĩ năng trước khi tấn công"}
-	if c.skill_cooldown_left > 0:
+	var usage_mode := str(c.def.skill_spec.get("usageMode", "COOLDOWN")) if has_custom else "COOLDOWN"
+	if usage_mode == "ONCE_PER_MATCH":
+		if c.skill_used_in_match:
+			return {"ok": false, "reason": "Kĩ năng chỉ dùng 1 lần mỗi trận"}
+	elif c.skill_cooldown_left > 0:
 		return {"ok": false, "reason": "Đang hồi chiêu (%d lượt)" % c.skill_cooldown_left}
 
-	match c.def.skill_condition:
-		"HAS_SHIELD":
-			if c.shield <= 0:
-				return {"ok": false, "reason": "Cần có ít nhất 1 Giáp"}
+	var cond_code := str(c.def.skill_spec.get("condition", "NONE")) if has_custom else c.def.skill_condition
+	var cond_val := int(c.def.skill_spec.get("conditionValue", 0)) if has_custom else 0
+	match cond_code:
+		"HP_BELOW_PCT":
+			var pct := clampi(cond_val if cond_val > 0 else 70, 1, 100)
+			if c.hp_ratio() * 100.0 >= float(pct):
+				return {"ok": false, "reason": "Chỉ kích hoạt khi HP dưới %d%%" % pct}
 		"LOW_HP_70":
 			if c.hp_ratio() >= 0.70:
 				return {"ok": false, "reason": "Chỉ kích hoạt khi HP dưới 70%"}
+		"MIN_ALLIES":
+			var need := maxi(1, cond_val)
+			if state.get_alive_creatures(team).size() - 1 < need:
+				return {"ok": false, "reason": "Cần có ít nhất %d đồng minh khác trên sân" % need}
 		"NEED_ALLY":
 			if state.get_alive_creatures(team).size() < 2:
 				return {"ok": false, "reason": "Cần có ít nhất 1 đồng minh khác trên sân"}
@@ -285,15 +299,42 @@ func can_activate_skill(team: String, creature_id: String) -> Dictionary:
 			var opp := state.get_creature_at(state.get_enemy_team(team), c.land_index)
 			if opp == null or not opp.is_alive():
 				return {"ok": false, "reason": "Cần có quái địch ở Land đối diện"}
+		"FROM_TURN":
+			var req_turn := maxi(1, cond_val)
+			if state.turn_number < req_turn:
+				return {"ok": false, "reason": "Chỉ kích hoạt từ Lượt %d trở đi" % req_turn}
 		"ONCE_PER_MATCH":
 			if c.skill_used_in_match:
 				return {"ok": false, "reason": "Kĩ năng chỉ dùng 1 lần mỗi trận"}
 
+	if has_custom:
+		var tm := c.def.get_skill_target_mode()
+		var enemy_team := state.get_enemy_team(team)
+		if tm == "MANUAL_ENEMY":
+			if state.get_alive_creatures(enemy_team).is_empty():
+				return {"ok": false, "reason": "Không có quái địch để chọn"}
+			if not target_id.is_empty():
+				var t := state.get_creature_by_id(target_id)
+				if t == null or not t.is_alive() or t.team == team:
+					return {"ok": false, "reason": "Cần chọn 1 quái địch đang sống"}
+		elif tm == "MANUAL_ALLY":
+			if state.get_alive_creatures(team).is_empty():
+				return {"ok": false, "reason": "Không có quái phe ta để chọn"}
+			if not target_id.is_empty():
+				var t2 := state.get_creature_by_id(target_id)
+				if t2 == null or not t2.is_alive() or t2.team != team:
+					return {"ok": false, "reason": "Cần chọn 1 quái phe ta đang sống"}
+		elif tm == "MANUAL_ANY":
+			if not target_id.is_empty():
+				var t3 := state.get_creature_by_id(target_id)
+				if t3 == null or not t3.is_alive():
+					return {"ok": false, "reason": "Mục tiêu không hợp lệ"}
+
 	return {"ok": true, "reason": ""}
 
 
-func activate_skill(team: String, creature_id: String) -> bool:
-	var check := can_activate_skill(team, creature_id)
+func activate_skill(team: String, creature_id: String, target_id: String = "") -> bool:
+	var check := can_activate_skill(team, creature_id, target_id)
 	if not check["ok"]:
 		return false
 
@@ -305,37 +346,54 @@ func activate_skill(team: String, creature_id: String) -> bool:
 	c.skill_used_this_turn = true
 	c.skill_used_in_match = true
 
-	skill_activated.emit(team, c.id, c.def.skill_name)
+	var s_name := c.def.skill_name if not c.def.skill_name.is_empty() else "Kĩ năng"
+	skill_activated.emit(team, c.id, s_name)
 
-	var enemy_team := state.get_enemy_team(team)
-	match c.def.skill_code:
-		"SHIELD_BASH":
-			c.shield = 0
-			c.temp_atk_bonus_this_turn += 4
-			creature_buffed.emit(c.id, "ATK", 4)
-		"EMBER_SPARK":
-			c.skill_cooldown_left = 2
-			var opp := state.get_creature_at(enemy_team, c.land_index)
-			if opp != null and opp.is_alive():
-				_apply_status_with_event(opp, "BURN", 2, 4)
-		"TOXIC_SPIT":
-			c.skill_cooldown_left = 1
-			var opp2 := state.get_creature_at(enemy_team, c.land_index)
-			if opp2 != null and opp2.is_alive():
-				_apply_damage_with_event(opp2, 6, true, "SKILL")
-				if opp2.is_alive():
-					_apply_status_with_event(opp2, "POISON", 2, 3)
-		"HOWL_HEAL":
-			c.skill_cooldown_left = 2
-			for ally in state.get_alive_creatures(team):
-				var healed := EffectResolver.apply_heal(ally, 6)
-				if healed > 0:
-					creature_healed.emit(ally.id, healed)
-		"DRAGON_ROAR":
-			EffectResolver.apply_atk_buff(c, 5)
-			creature_buffed.emit(c.id, "ATK", 5)
-			for enemy in state.get_alive_creatures(enemy_team):
-				_apply_damage_with_event(enemy, 6, false, "SKILL")
+	if c.def.has_custom_skill_spec():
+		var usage_mode := str(c.def.skill_spec.get("usageMode", "COOLDOWN"))
+		if usage_mode != "ONCE_PER_MATCH":
+			var cd := int(c.def.skill_spec.get("cooldown", 0))
+			if cd > 0:
+				c.skill_cooldown_left = cd
+		_execute_skill_spec(c, c.def.skill_spec, target_id, true)
+	else:
+		var enemy_team := state.get_enemy_team(team)
+		match c.def.skill_code:
+			"SHIELD_BASH":
+				c.temp_atk_bonus_this_turn += 4
+				creature_buffed.emit(c.id, "ATK", 4)
+			"EMBER_SPARK":
+				c.skill_cooldown_left = 2
+				var opp := state.get_creature_at(enemy_team, c.land_index)
+				if opp != null and opp.is_alive():
+					if EffectResolver.consume_spell_immune(opp):
+						creature_immune.emit(opp.id, "SPELL_IMMUNE")
+					else:
+						_apply_status_with_event(opp, "BURN", 2, 4)
+			"TOXIC_SPIT":
+				c.skill_cooldown_left = 1
+				var opp2 := state.get_creature_at(enemy_team, c.land_index)
+				if opp2 != null and opp2.is_alive():
+					if EffectResolver.consume_spell_immune(opp2):
+						creature_immune.emit(opp2.id, "SPELL_IMMUNE")
+					else:
+						_apply_damage_with_event(opp2, 6, true, "SKILL")
+						if opp2.is_alive():
+							_apply_status_with_event(opp2, "POISON", 2, 3)
+			"HOWL_HEAL":
+				c.skill_cooldown_left = 2
+				for ally in state.get_alive_creatures(team):
+					var healed := EffectResolver.apply_heal(ally, 6)
+					if healed > 0:
+						creature_healed.emit(ally.id, healed)
+			"DRAGON_ROAR":
+				EffectResolver.apply_atk_buff(c, 5)
+				creature_buffed.emit(c.id, "ATK", 5)
+				for enemy in state.get_alive_creatures(enemy_team):
+					if EffectResolver.consume_spell_immune(enemy):
+						creature_immune.emit(enemy.id, "SPELL_IMMUNE")
+					else:
+						_apply_damage_with_event(enemy, 6, false, "SKILL")
 
 	board_updated.emit()
 	_check_win_condition()
@@ -387,13 +445,17 @@ func attack_opposite_land(team: String, creature_id: String) -> bool:
 
 	if target != null and target.is_alive():
 		attack_executed.emit(attacker.id, target.id, attacker.land_index, false)
+		_trigger_passive_event(attacker, "ON_ATTACK", target.id)
 		_apply_damage_with_event(target, dmg, false, "ATTACK")
-		# Nội tại phản độc VENOM_SKIN
+		# Nội tại phản độc VENOM_SKIN hoặc passive_spec ON_HIT
+		if target.is_alive():
+			_trigger_passive_event(target, "ON_HIT", attacker.id)
 		if target.def.passive_code == "VENOM_SKIN" and attacker.is_alive():
 			_apply_status_with_event(attacker, "POISON", 2, 3)
 	else:
 		# Land đối diện trống -> đánh trực tiếp vào Máu Chủ Tướng đối phương!
 		attack_executed.emit(attacker.id, "", attacker.land_index, true)
+		_trigger_passive_event(attacker, "ON_ATTACK", "")
 		var dealt := state.damage_hero(enemy_team, dmg)
 		hero_damaged.emit(enemy_team, dealt, state.get_hero_hp(enemy_team))
 
@@ -466,6 +528,8 @@ func _begin_turn(team: String) -> void:
 			creature_damaged.emit(c.id, int(ev["hp_damage"]), int(ev["shield_absorbed"]), str(ev["status_type"]))
 			if bool(ev["died"]):
 				_handle_creature_death(c)
+		if c.is_alive():
+			_trigger_passive_event(c, "ON_TURN_START", "")
 
 	board_updated.emit()
 	if _check_win_condition():
@@ -474,21 +538,34 @@ func _begin_turn(team: String) -> void:
 
 
 func _end_turn_cleanup(team: String) -> void:
+	_lock_summoned_creatures(team)
 	for c in state.get_alive_creatures(team):
 		c.summoned_this_turn = false
 		c.temp_atk_bonus_this_turn = 0
+		EffectResolver.tick_end_of_turn_statuses(c)
 
 
 func _lock_summoned_creatures(team: String) -> void:
 	for c in state.get_alive_creatures(team):
 		c.summoned_this_turn = false
+		if c.pending_summon_passive:
+			c.pending_summon_passive = false
+			if c.def.has_custom_passive_spec() and str(c.def.passive_spec.get("trigger", "ON_SUMMON")) == "ON_SUMMON":
+				_execute_skill_spec(c, c.def.passive_spec, "", false)
 
 
 func _apply_passive_on_summon(c: CreatureInstance) -> void:
+	if c.def.has_custom_passive_spec():
+		var trig := str(c.def.passive_spec.get("trigger", "ON_SUMMON"))
+		if trig == "ON_SUMMON":
+			# Trì hoãn kích hoạt tới khi khóa bước Đặt Quái để chặn exploit đặt-thu hồi spam
+			c.pending_summon_passive = true
+		return
 	match c.def.passive_code:
 		"TOUGH_HUSK":
-			EffectResolver.apply_shield(c, 8)
-			creature_shielded.emit(c.id, 8)
+			var gained := EffectResolver.apply_max_hp_buff(c, 8)
+			if gained > 0:
+				creature_buffed.emit(c.id, "MAX_HP", gained)
 		"BLAZING_AURA":
 			EffectResolver.apply_atk_buff(c, 2)
 			creature_buffed.emit(c.id, "ATK", 2)
@@ -508,6 +585,200 @@ func _apply_passive_on_summon(c: CreatureInstance) -> void:
 			creature_buffed.emit(c.id, "ATK", 3)
 
 
+func _trigger_passive_event(c: CreatureInstance, trigger_name: String, context_target_id: String = "") -> void:
+	if c == null or not c.def.has_custom_passive_spec():
+		return
+	if str(c.def.passive_spec.get("trigger", "ON_SUMMON")) != trigger_name:
+		return
+	_execute_skill_spec(c, c.def.passive_spec, context_target_id, false)
+
+
+func _resolve_spec_targets(caster: CreatureInstance, target_mode: String, manual_target_id: String = "") -> Array[CreatureInstance]:
+	var out: Array[CreatureInstance] = []
+	var team := caster.team
+	var enemy_team := state.get_enemy_team(team)
+	match target_mode:
+		"SELF":
+			if caster.is_alive():
+				out.append(caster)
+		"TARGET_OF_EVENT":
+			var ev_t := state.get_creature_by_id(manual_target_id)
+			if ev_t != null and ev_t.is_alive():
+				out.append(ev_t)
+		"OPPOSITE_ENEMY":
+			var opp := state.get_creature_at(enemy_team, caster.land_index)
+			if opp != null and opp.is_alive():
+				out.append(opp)
+		"LEFT_ALLY":
+			var left := state.get_creature_at(team, caster.land_index - 1)
+			if left != null and left.is_alive():
+				out.append(left)
+		"RIGHT_ALLY":
+			var right := state.get_creature_at(team, caster.land_index + 1)
+			if right != null and right.is_alive():
+				out.append(right)
+		"ADJACENT_ALLIES":
+			for idx in [caster.land_index - 1, caster.land_index + 1]:
+				var adj := state.get_creature_at(team, idx)
+				if adj != null and adj.is_alive():
+					out.append(adj)
+		"ALL_ENEMIES":
+			out = state.get_alive_creatures(enemy_team)
+		"ALL_ALLIES":
+			out = state.get_alive_creatures(team)
+		"LOWEST_HP_ALLY":
+			var picked := _pick_by_stat(state.get_alive_creatures(team), "HP", true)
+			if picked != null:
+				out.append(picked)
+		"LOWEST_ATK_ALLY":
+			var picked2 := _pick_by_stat(state.get_alive_creatures(team), "ATK", true)
+			if picked2 != null:
+				out.append(picked2)
+		"LOWEST_DEF_ALLY":
+			var picked3 := _pick_by_stat(state.get_alive_creatures(team), "DEF", true)
+			if picked3 != null:
+				out.append(picked3)
+		"LOWEST_HP_ENEMY":
+			var picked4 := _pick_by_stat(state.get_alive_creatures(enemy_team), "HP", true)
+			if picked4 != null:
+				out.append(picked4)
+		"HIGHEST_ATK_ENEMY":
+			var picked5 := _pick_by_stat(state.get_alive_creatures(enemy_team), "ATK", false)
+			if picked5 != null:
+				out.append(picked5)
+		"LOWEST_DEF_ENEMY":
+			var picked6 := _pick_by_stat(state.get_alive_creatures(enemy_team), "DEF", true)
+			if picked6 != null:
+				out.append(picked6)
+		"MANUAL_ENEMY":
+			var t := state.get_creature_by_id(manual_target_id)
+			if t != null and t.is_alive() and t.team != team:
+				out.append(t)
+			else:
+				var fallback := _pick_by_stat(state.get_alive_creatures(enemy_team), "HP", true)
+				if fallback != null:
+					out.append(fallback)
+		"MANUAL_ALLY":
+			var t2 := state.get_creature_by_id(manual_target_id)
+			if t2 != null and t2.is_alive() and t2.team == team:
+				out.append(t2)
+			else:
+				var fallback2 := _pick_by_stat(state.get_alive_creatures(team), "HP", true)
+				if fallback2 != null:
+					out.append(fallback2)
+		"MANUAL_ANY":
+			var t3 := state.get_creature_by_id(manual_target_id)
+			if t3 != null and t3.is_alive():
+				out.append(t3)
+			elif caster.is_alive():
+				out.append(caster)
+	return out
+
+
+func _pick_by_stat(list: Array[CreatureInstance], stat: String, find_min: bool) -> CreatureInstance:
+	if list.is_empty():
+		return null
+	var best: CreatureInstance = list[0]
+	var best_val := _stat_value(best, stat)
+	for i in range(1, list.size()):
+		var cur := list[i]
+		var val := _stat_value(cur, stat)
+		if (find_min and val < best_val) or (not find_min and val > best_val):
+			best = cur
+			best_val = val
+	return best
+
+
+func _stat_value(c: CreatureInstance, stat: String) -> int:
+	match stat:
+		"HP":
+			return c.hp
+		"ATK":
+			return c.get_effective_atk()
+		"DEF":
+			return c.defense
+		_:
+			return c.hp
+
+
+func _execute_skill_spec(caster: CreatureInstance, spec: Dictionary, manual_target_id: String, is_active_skill: bool) -> void:
+	var eff_type := str(spec.get("effectType", ""))
+	var target_mode := str(spec.get("targetMode", "SELF"))
+	var hp_val := int(spec.get("hpValue", 0))
+	var max_hp_val := int(spec.get("maxHpValue", 0)) + int(spec.get("shieldValue", 0))
+	var atk_val := int(spec.get("atkValue", 0))
+	var def_val := int(spec.get("defValue", 0))
+	var armor_pierce := bool(spec.get("armorPierce", false))
+	var charges := maxi(0, int(spec.get("charges", 1)))
+	var turns := maxi(0, int(spec.get("turns", 1)))
+	var dur_mode := str(spec.get("durationMode", "TURNS"))
+	var status_type := str(spec.get("status", ""))
+	var status_turns := int(spec.get("statusTurns", 2))
+	var status_val := int(spec.get("statusValue", 3))
+
+	if target_mode == "ENEMY_HERO":
+		if eff_type == "DAMAGE_DEBUFF" and hp_val > 0:
+			var enemy_team := state.get_enemy_team(caster.team)
+			var dealt := state.damage_hero(enemy_team, hp_val)
+			hero_damaged.emit(enemy_team, dealt, state.get_hero_hp(enemy_team))
+		return
+
+	var targets := _resolve_spec_targets(caster, target_mode, manual_target_id)
+	for t in targets:
+		if not t.is_alive():
+			continue
+		var is_enemy_target := t.team != caster.team
+		match eff_type:
+			"DAMAGE_DEBUFF":
+				if is_enemy_target and is_active_skill and EffectResolver.consume_spell_immune(t):
+					creature_immune.emit(t.id, "SPELL_IMMUNE")
+					continue
+				if hp_val > 0:
+					_apply_damage_with_event(t, hp_val, armor_pierce, "SKILL")
+				if not t.is_alive():
+					continue
+				if atk_val > 0:
+					var d_atk := EffectResolver.apply_atk_buff(t, -atk_val)
+					if d_atk != 0:
+						creature_buffed.emit(t.id, "ATK", d_atk)
+				if def_val > 0:
+					var d_def := EffectResolver.apply_def_buff(t, -def_val)
+					if d_def != 0:
+						creature_buffed.emit(t.id, "DEF", d_def)
+				if not status_type.is_empty():
+					_apply_status_with_event(t, status_type, maxi(1, status_turns), maxi(1, status_val))
+			"BUFF":
+				if max_hp_val > 0:
+					var g_max := EffectResolver.apply_max_hp_buff(t, max_hp_val)
+					if g_max > 0:
+						creature_buffed.emit(t.id, "MAX_HP", g_max)
+				if hp_val > 0:
+					var healed := EffectResolver.apply_heal(t, hp_val)
+					if healed > 0:
+						creature_healed.emit(t.id, healed)
+				if atk_val > 0:
+					var g_atk := EffectResolver.apply_atk_buff(t, atk_val)
+					if g_atk != 0:
+						creature_buffed.emit(t.id, "ATK", g_atk)
+				if def_val > 0:
+					var g_def := EffectResolver.apply_def_buff(t, def_val)
+					if g_def != 0:
+						creature_buffed.emit(t.id, "DEF", g_def)
+			"DAMAGE_IMMUNE":
+				var c_cnt := maxi(1, charges)
+				_apply_status_with_event(t, "DAMAGE_IMMUNE", 0, 0, c_cnt)
+			"SPELL_IMMUNE":
+				if dur_mode == "HITS":
+					_apply_status_with_event(t, "SPELL_IMMUNE", 0, 0, maxi(1, charges))
+				else:
+					_apply_status_with_event(t, "SPELL_IMMUNE", maxi(1, turns), 0, 0)
+			"SKILL_LOCK":
+				if is_enemy_target and is_active_skill and EffectResolver.consume_spell_immune(t):
+					creature_immune.emit(t.id, "SPELL_IMMUNE")
+					continue
+				_apply_status_with_event(t, "SKILL_LOCK", maxi(1, turns), 0, 0)
+
+
 func _execute_spell_effects(team: String, card: CardDef, targets: Array[CreatureInstance]) -> void:
 	var eff := card.effect
 	var armor_pierce := bool(eff.get("armor_pierce", false))
@@ -515,13 +786,16 @@ func _execute_spell_effects(team: String, card: CardDef, targets: Array[Creature
 	var status_turns := int(eff.get("status_turns", 0))
 	var status_value := int(eff.get("status_value", 0))
 	var heal_amt := int(eff.get("heal", 0))
-	var shield_amt := int(eff.get("shield", 0))
+	var max_hp_buff := int(eff.get("max_hp_buff", 0)) + int(eff.get("shield", 0))
 	var atk_buff := int(eff.get("atk_buff", 0))
 	var draw_amt := int(eff.get("draw", 0))
 
 	if card.power > 0:
 		for t in targets:
 			if not t.is_alive():
+				continue
+			if t.team != team and EffectResolver.consume_spell_immune(t):
+				creature_immune.emit(t.id, "SPELL_IMMUNE")
 				continue
 			_apply_damage_with_event(t, card.power, armor_pierce, "SPELL")
 			if t.is_alive() and not status_type.is_empty():
@@ -530,14 +804,17 @@ func _execute_spell_effects(team: String, card: CardDef, targets: Array[Creature
 		for t in targets:
 			if not t.is_alive():
 				continue
+			if t.team != team and EffectResolver.consume_spell_immune(t):
+				creature_immune.emit(t.id, "SPELL_IMMUNE")
+				continue
+			if max_hp_buff > 0:
+				var gained := EffectResolver.apply_max_hp_buff(t, max_hp_buff)
+				if gained > 0:
+					creature_buffed.emit(t.id, "MAX_HP", gained)
 			if heal_amt > 0:
 				var healed := EffectResolver.apply_heal(t, heal_amt)
 				if healed > 0:
 					creature_healed.emit(t.id, healed)
-			if shield_amt > 0:
-				var added := EffectResolver.apply_shield(t, shield_amt)
-				if added > 0:
-					creature_shielded.emit(t.id, added)
 			if atk_buff != 0:
 				var delta := EffectResolver.apply_atk_buff(t, atk_buff)
 				if delta != 0:
@@ -551,23 +828,27 @@ func _execute_spell_effects(team: String, card: CardDef, targets: Array[Creature
 
 func _apply_damage_with_event(target: CreatureInstance, raw_dmg: int, armor_pierce: bool, source_type: String) -> void:
 	var res := EffectResolver.apply_damage(target, raw_dmg, armor_pierce)
+	if bool(res.get("immune", false)):
+		creature_immune.emit(target.id, str(res.get("immune_type", "DAMAGE_IMMUNE")))
+		return
 	creature_damaged.emit(target.id, int(res["hp_damage"]), int(res["shield_absorbed"]), source_type)
 	if bool(res["died"]):
 		_handle_creature_death(target)
 
 
-func _apply_status_with_event(target: CreatureInstance, status_type: String, turns: int, value: int) -> void:
-	var res := EffectResolver.apply_status(target, status_type, turns, value)
+func _apply_status_with_event(target: CreatureInstance, status_type: String, turns: int, value: int, charges: int = 0) -> void:
+	var res := EffectResolver.apply_status(target, status_type, turns, value, charges)
 	if bool(res["immune"]):
 		creature_immune.emit(target.id, status_type)
 	elif bool(res["applied"]):
-		creature_status_applied.emit(target.id, status_type, turns, value)
+		creature_status_applied.emit(target.id, status_type, turns, value if charges <= 0 else charges)
 
 
 func _handle_creature_death(c: CreatureInstance) -> void:
 	var dead_land := c.land_index
 	var dead_team := c.team
 	state.set_creature_at(dead_team, dead_land, null)
+	_trigger_passive_event(c, "ON_DEATH", "")
 	creature_died.emit(dead_team, dead_land, c.id)
 
 

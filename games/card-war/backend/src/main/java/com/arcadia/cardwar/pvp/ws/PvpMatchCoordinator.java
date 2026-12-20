@@ -626,7 +626,7 @@ public class PvpMatchCoordinator {
                 case "SUMMON_CREATURE" -> match.engine.summonCreature(team, asInt(msg.get("handIndex")), cardInstanceId, asInt(msg.get("landIndex")));
                 case "RECALL_CREATURE" -> match.engine.recallCreature(team, asInt(msg.get("landIndex")));
                 case "CAST_SPELL" -> match.engine.castSpell(team, asInt(msg.get("handIndex")), cardInstanceId, str(msg.get("targetId")));
-                case "ACTIVATE_SKILL" -> match.engine.activateSkill(team, str(msg.get("creatureId")));
+                case "ACTIVATE_SKILL" -> match.engine.activateSkill(team, str(msg.get("creatureId")), str(msg.get("targetId")));
                 case "ATTACK" -> match.engine.attackWithCreature(team, str(msg.get("creatureId")));
                 case "ATTACK_ALL" -> match.engine.attackAll(team);
                 case "END_TURN" -> match.engine.endTurn(team);
@@ -830,7 +830,7 @@ public class PvpMatchCoordinator {
                 case "SUMMON_CREATURE" -> match.engine.summonCreature(team, asInt(msg.get("handIndex")), str(msg.get("cardInstanceId")), asInt(msg.get("landIndex")));
                 case "RECALL_CREATURE" -> match.engine.recallCreature(team, asInt(msg.get("landIndex")));
                 case "CAST_SPELL" -> match.engine.castSpell(team, asInt(msg.get("handIndex")), str(msg.get("cardInstanceId")), str(msg.get("targetId")));
-                case "ACTIVATE_SKILL" -> match.engine.activateSkill(team, str(msg.get("creatureId")));
+                case "ACTIVATE_SKILL" -> match.engine.activateSkill(team, str(msg.get("creatureId")), str(msg.get("targetId")));
                 case "ATTACK" -> match.engine.attackWithCreature(team, str(msg.get("creatureId")));
                 case "ATTACK_ALL" -> match.engine.attackAll(team);
                 case "END_TURN" -> match.engine.endTurn(team);

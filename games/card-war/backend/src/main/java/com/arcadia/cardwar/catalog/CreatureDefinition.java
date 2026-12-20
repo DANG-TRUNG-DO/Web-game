@@ -6,6 +6,11 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 @Entity
 @Table(name = "creature_definitions")
@@ -60,6 +65,14 @@ public class CreatureDefinition {
     @Column(name = "skill_condition", nullable = false)
     private String skillCondition = "ALWAYS";
 
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "skill_spec", nullable = false, columnDefinition = "jsonb")
+    private Map<String, Object> skillSpec = new LinkedHashMap<>();
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "passive_spec", nullable = false, columnDefinition = "jsonb")
+    private Map<String, Object> passiveSpec = new LinkedHashMap<>();
+
     @Column(name = "artwork_path", nullable = false)
     private String artworkPath = "";
 
@@ -109,6 +122,8 @@ public class CreatureDefinition {
     public String getSkillName() { return skillName; }
     public String getSkillDescription() { return skillDescription; }
     public String getSkillCondition() { return skillCondition; }
+    public Map<String, Object> getSkillSpec() { return skillSpec != null ? skillSpec : Map.of(); }
+    public Map<String, Object> getPassiveSpec() { return passiveSpec != null ? passiveSpec : Map.of(); }
     public String getArtworkPath() { return artworkPath; }
     public int getModelScaleLevel() { return modelScaleLevel; }
     public int getAnimIdle() { return animIdle; }
@@ -136,6 +151,8 @@ public class CreatureDefinition {
     public void setSkillName(String skillName) { this.skillName = skillName; }
     public void setSkillDescription(String skillDescription) { this.skillDescription = skillDescription; }
     public void setSkillCondition(String skillCondition) { this.skillCondition = skillCondition; }
+    public void setSkillSpec(Map<String, Object> skillSpec) { this.skillSpec = skillSpec != null ? new LinkedHashMap<>(skillSpec) : new LinkedHashMap<>(); }
+    public void setPassiveSpec(Map<String, Object> passiveSpec) { this.passiveSpec = passiveSpec != null ? new LinkedHashMap<>(passiveSpec) : new LinkedHashMap<>(); }
     public void setArtworkPath(String artworkPath) { this.artworkPath = artworkPath; }
     public void setModelScaleLevel(int modelScaleLevel) { this.modelScaleLevel = Math.max(1, Math.min(10, modelScaleLevel)); }
     public void setAnimIdle(int animIdle) { this.animIdle = Math.max(1, Math.min(9, animIdle)); }

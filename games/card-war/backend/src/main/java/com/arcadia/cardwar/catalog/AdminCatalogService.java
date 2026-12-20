@@ -129,6 +129,8 @@ public class AdminCatalogService {
         creature.setSkillName(safeString(payload.skillName()));
         creature.setSkillDescription(safeString(payload.skillDescription()));
         creature.setSkillCondition(nonBlankOrDefault(payload.skillCondition(), "ALWAYS"));
+        creature.setSkillSpec(payload.skillSpec() != null ? payload.skillSpec() : Map.of());
+        creature.setPassiveSpec(payload.passiveSpec() != null ? payload.passiveSpec() : Map.of());
         creature.setArtworkPath(safeString(payload.artworkPath()));
         creature.setModelScaleLevel(payload.modelScaleLevel() != null ? payload.modelScaleLevel() : 10);
         creature.setAnimIdle(payload.animIdle() != null ? payload.animIdle() : 1);
@@ -239,6 +241,8 @@ public class AdminCatalogService {
             @Size(max = 100) String skillName,
             @Size(max = 255) String skillDescription,
             @Size(max = 64) String skillCondition,
+            Map<String, Object> skillSpec,
+            Map<String, Object> passiveSpec,
             @Size(max = 255) String artworkPath,
             Integer modelScaleLevel,
             Integer animIdle,

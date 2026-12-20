@@ -108,12 +108,14 @@ const ANIM_BUFF_STYLES := [
 @export var passive_code: String = ""
 @export var passive_name: String = ""
 @export var passive_description: String = ""
+@export var passive_spec: Dictionary = {}
 
 ## Kĩ năng đặc biệt (kĩ năng chủ động kích hoạt ở bước SKILL trước khi tấn công)
 @export var skill_code: String = ""
 @export var skill_name: String = ""
 @export var skill_description: String = ""
 @export var skill_condition: String = "" # VD: ALWAYS, LOW_HP_50, NEED_ALLY, ONCE_PER_MATCH, COOLDOWN_2
+@export var skill_spec: Dictionary = {}
 
 
 static func from_dict(d: Dictionary) -> CreatureDef:
@@ -139,10 +141,14 @@ static func from_dict(d: Dictionary) -> CreatureDef:
 	res.passive_code = str(d.get("passiveCode", d.get("passive_code", "")))
 	res.passive_name = str(d.get("passiveName", d.get("passive_name", "")))
 	res.passive_description = str(d.get("passiveDescription", d.get("passive_description", "")))
+	var raw_ps = d.get("passiveSpec", d.get("passive_spec", {}))
+	res.passive_spec = raw_ps.duplicate(true) if raw_ps is Dictionary else {}
 	res.skill_code = str(d.get("skillCode", d.get("skill_code", "")))
 	res.skill_name = str(d.get("skillName", d.get("skill_name", "")))
 	res.skill_description = str(d.get("skillDescription", d.get("skill_description", "")))
 	res.skill_condition = str(d.get("skillCondition", d.get("skill_condition", "ALWAYS")))
+	var raw_ss = d.get("skillSpec", d.get("skill_spec", {}))
+	res.skill_spec = raw_ss.duplicate(true) if raw_ss is Dictionary else {}
 	return res
 
 
@@ -169,11 +175,32 @@ func to_dict() -> Dictionary:
 		"passiveCode": passive_code,
 		"passiveName": passive_name,
 		"passiveDescription": passive_description,
+		"passiveSpec": passive_spec.duplicate(true),
 		"skillCode": skill_code,
 		"skillName": skill_name,
 		"skillDescription": skill_description,
 		"skillCondition": skill_condition if not skill_condition.is_empty() else "ALWAYS",
+		"skillSpec": skill_spec.duplicate(true),
 	}
+
+
+func has_custom_skill_spec() -> bool:
+	return not skill_spec.is_empty() and not str(skill_spec.get("effectType", "")).is_empty()
+
+
+func has_custom_passive_spec() -> bool:
+	return not passive_spec.is_empty() and not str(passive_spec.get("effectType", "")).is_empty()
+
+
+func get_skill_target_mode() -> String:
+	if has_custom_skill_spec():
+		return str(skill_spec.get("targetMode", "SELF"))
+	return ""
+
+
+func requires_manual_skill_target() -> bool:
+	var tm := get_skill_target_mode()
+	return tm == "MANUAL_ENEMY" or tm == "MANUAL_ALLY" or tm == "MANUAL_ANY"
 
 
 static func scale_level_to_factor(level: int) -> float:

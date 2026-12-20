@@ -19,6 +19,7 @@ var _enemy_land_slots: Array[LandSlot] = []
 var _creature_nodes: Dictionary = {} # creature_id -> CreatureNode
 
 var _selected_hand_index: int = -1
+var _pending_skill_caster_id: String = ""
 var _last_attack_land_index: int = 2
 var _anim_queue: Array[Dictionary] = []
 var _is_animating: bool = false
@@ -493,6 +494,7 @@ func _sync_board_slots() -> void:
 
 func _on_turn_changed(team: String, turn_num: int) -> void:
 	_selected_hand_index = -1
+	_pending_skill_caster_id = ""
 	_banner_label.text = "LƯỢT CỦA BẠN (Lượt %d) — Tự động rút 1 lá!" % turn_num if team == GameState.TEAM_PLAYER else "LƯỢT ĐỐI THỦ (Lượt %d)" % turn_num
 	_refresh_hud()
 	_rebuild_hand()
@@ -607,7 +609,7 @@ func _on_creature_buffed(creature_id: String, stat_name: String, amount: int) ->
 	if not _ai_running and not _is_animating and _engine.turn_manager.can_summon():
 		if _creature_nodes.has(creature_id) and is_instance_valid(_creature_nodes[creature_id]):
 			var node: CreatureNode = _creature_nodes[creature_id]
-			FloatingText.spawn(_fx_layer, node.get_fx_center() + Vector2(0, -24), "+%d %s" % [amount, stat_name], Color(1.0, 0.86, 0.24))
+			FloatingText.spawn(_fx_layer, node.get_fx_center() + Vector2(0, -24), "+%d %s" % [amount, "HP TỐI ĐA" if stat_name == "MAX_HP" else stat_name], Color(1.0, 0.86, 0.24))
 			node.refresh_from_instance()
 		return
 	_enqueue_anim({
@@ -619,18 +621,19 @@ func _on_creature_buffed(creature_id: String, stat_name: String, amount: int) ->
 	})
 
 
-func _on_creature_status_applied(creature_id: String, status_type: String, turns: int, _value: int) -> void:
+func _on_creature_status_applied(creature_id: String, status_type: String, turns: int, value: int) -> void:
 	_enqueue_anim({
 		"type": "status",
 		"creature_id": creature_id,
 		"status_type": status_type,
 		"turns": turns,
+		"value": value,
 		"post_state": _capture_creature_post_state(creature_id),
 	})
 
 
-func _on_creature_immune(creature_id: String, _status_type: String) -> void:
-	_enqueue_anim({"type": "immune", "creature_id": creature_id})
+func _on_creature_immune(creature_id: String, status_type: String) -> void:
+	_enqueue_anim({"type": "immune", "creature_id": creature_id, "status_type": status_type})
 
 
 func _on_creature_died(_team: String, _land_idx: int, creature_id: String) -> void:
@@ -789,22 +792,49 @@ func _process_anim_queue() -> void:
 				var cid := str(ev["creature_id"])
 				if _creature_nodes.has(cid) and is_instance_valid(_creature_nodes[cid]):
 					var node: CreatureNode = _creature_nodes[cid]
-					var txt := "THIÊU ĐỐT!" if str(ev["status_type"]) == "BURN" else "TRÚNG ĐỘC!"
-					FloatingText.spawn(_fx_layer, node.get_fx_center() + Vector2(0, -34), txt, Color(1.0, 0.56, 0.18))
+					var st_t := str(ev["status_type"])
+					var txt := "THIÊU ĐỐT!"
+					var st_col := Color(1.0, 0.56, 0.18)
+					match st_t:
+						"BURN":
+							txt = "THIÊU ĐỐT!"
+						"POISON":
+							txt = "TRÚNG ĐỘC!"
+							st_col = Color(0.56, 0.94, 0.34)
+						"DAMAGE_IMMUNE":
+							txt = "MIỄN SÁT THƯƠNG!"
+							st_col = Color(0.50, 0.92, 1.0)
+						"SPELL_IMMUNE":
+							txt = "KHÁNG PHÉP!"
+							st_col = Color(0.76, 0.62, 1.0)
+						"SKILL_LOCK":
+							txt = "KHÓA KĨ NĂNG!"
+							st_col = Color(1.0, 0.36, 0.42)
+						_:
+							txt = st_t
+					FloatingText.spawn(_fx_layer, node.get_fx_center() + Vector2(0, -34), txt, st_col)
 					await get_tree().create_timer(0.16).timeout
 					if is_instance_valid(node):
 						var post_state: Dictionary = ev.get("post_state", {})
 						if not post_state.is_empty():
 							node.apply_display_snapshot(post_state)
 						else:
+							var st_turns := int(ev.get("turns", 0))
+							var st_charges := int(ev.get("value", 0)) if st_turns <= 0 else 0
 							node.apply_display_delta({
-								"add_status": {"type": str(ev["status_type"]), "turns": int(ev.get("turns", 1))}
+								"add_status": {"type": st_t, "turns": st_turns, "charges": st_charges}
 							})
 			"immune":
 				var cid := str(ev["creature_id"])
 				if _creature_nodes.has(cid) and is_instance_valid(_creature_nodes[cid]):
 					var node: CreatureNode = _creature_nodes[cid]
-					FloatingText.spawn(_fx_layer, node.get_fx_center() + Vector2(0, -34), "MIỄN NHIỄM!", Color(0.50, 0.90, 1.0))
+					var im_t := str(ev.get("status_type", ""))
+					var im_txt := "MIỄN NHIỄM!"
+					if im_t == "DAMAGE_IMMUNE":
+						im_txt = "MIỄN SÁT THƯƠNG!"
+					elif im_t == "SPELL_IMMUNE":
+						im_txt = "KHÁNG PHÉP!"
+					FloatingText.spawn(_fx_layer, node.get_fx_center() + Vector2(0, -34), im_txt, Color(0.50, 0.90, 1.0))
 					await get_tree().create_timer(0.12).timeout
 			"death":
 				var cid := str(ev["creature_id"])
@@ -1153,6 +1183,19 @@ func _on_land_clicked(land_index: int, team: String) -> void:
 func _on_creature_clicked(creature_id: String) -> void:
 	if not _can_player_act():
 		return
+	if not _pending_skill_caster_id.is_empty():
+		var caster_id := _pending_skill_caster_id
+		var chk := _engine.can_activate_skill(GameState.TEAM_PLAYER, caster_id, creature_id)
+		if not chk["ok"]:
+			_banner_label.text = str(chk.get("reason", "Mục tiêu không hợp lệ"))
+			return
+		_pending_skill_caster_id = ""
+		_refresh_highlights()
+		if _is_pvp():
+			_send_pvp_command(func(): _pvp_presenter.client.send_activate_skill(caster_id, creature_id))
+			return
+		_engine.activate_skill(GameState.TEAM_PLAYER, caster_id, creature_id)
+		return
 	if _selected_hand_index < 0 or _selected_hand_index >= _engine.state.player_deck.hand.size():
 		return
 	var card: CardDef = _engine.state.player_deck.hand[_selected_hand_index]
@@ -1224,6 +1267,24 @@ func _on_recall_pressed(land_index: int) -> void:
 func _on_skill_pressed(creature_id: String) -> void:
 	if not _can_player_act():
 		return
+	var caster := _engine.state.get_creature_by_id(creature_id)
+	if caster != null and caster.def != null and caster.def.requires_manual_skill_target():
+		if _pending_skill_caster_id == creature_id:
+			_pending_skill_caster_id = ""
+			_banner_label.text = "Đã hủy chọn mục tiêu kĩ năng."
+			_refresh_highlights()
+			return
+		var chk := _engine.can_activate_skill(GameState.TEAM_PLAYER, creature_id)
+		if not chk["ok"]:
+			_banner_label.text = str(chk.get("reason", "Không thể dùng kĩ năng"))
+			return
+		_selected_hand_index = -1
+		_pending_skill_caster_id = creature_id
+		var s_name := caster.def.skill_name if not caster.def.skill_name.is_empty() else "Kĩ năng"
+		_banner_label.text = "Chọn mục tiêu sáng màu cho kĩ năng [%s]! (Bấm lại nút Kĩ năng để hủy)" % s_name
+		_refresh_highlights()
+		return
+	_pending_skill_caster_id = ""
 	if _is_pvp():
 		_send_pvp_command(func(): _pvp_presenter.client.send_activate_skill(creature_id))
 		return
@@ -1419,10 +1480,27 @@ func _refresh_highlights() -> void:
 			if chk["ok"]:
 				p_slot.set_land_highlight(true, Color(0.32, 0.94, 0.50))
 
+	var skill_caster: CreatureInstance = null
+	var skill_target_mode := ""
+	if not _pending_skill_caster_id.is_empty():
+		skill_caster = _engine.state.get_creature_by_id(_pending_skill_caster_id)
+		if skill_caster == null or not skill_caster.is_alive():
+			_pending_skill_caster_id = ""
+			skill_caster = null
+		else:
+			skill_target_mode = skill_caster.def.get_skill_target_mode()
+
 	for cid in _creature_nodes.keys():
 		var node: CreatureNode = _creature_nodes[cid]
 		node.set_highlight(false)
-		if selected_card != null and selected_card.is_spell_card() and node.creature != null and node.creature.is_alive():
+		if skill_caster != null and node.creature != null and node.creature.is_alive():
+			if skill_target_mode == "MANUAL_ENEMY" and node.creature.team == GameState.TEAM_ENEMY:
+				node.set_highlight(true, Color(1.0, 0.34, 0.28))
+			elif skill_target_mode == "MANUAL_ALLY" and node.creature.team == GameState.TEAM_PLAYER:
+				node.set_highlight(true, Color(0.28, 0.92, 0.48))
+			elif skill_target_mode == "MANUAL_ANY":
+				node.set_highlight(true, Color(0.36, 0.88, 1.0))
+		elif selected_card != null and selected_card.is_spell_card() and node.creature != null and node.creature.is_alive():
 			var mode := selected_card.get_target_mode()
 			if mode == "SINGLE_ENEMY" and node.creature.team == GameState.TEAM_ENEMY:
 				node.set_highlight(true, Color(1.0, 0.34, 0.28))
@@ -1433,7 +1511,10 @@ func _refresh_highlights() -> void:
 			elif mode == "ALL_ALLIES" and node.creature.team == GameState.TEAM_PLAYER:
 				node.set_highlight(true, Color(0.28, 0.92, 0.48))
 
-	if selected_card == null:
+	if skill_caster != null:
+		var sn := skill_caster.def.skill_name if not skill_caster.def.skill_name.is_empty() else "Kĩ năng"
+		_hint_label.text = "Đang chọn mục tiêu cho kĩ năng [%s] — Bấm vào quái vật đang phát sáng!" % sn
+	elif selected_card == null:
 		match _engine.turn_manager.current_step:
 			TurnManager.Step.SUMMON:
 				_hint_label.text = "Bước Đặt Quái: Kéo Quái Vật lên Ô Đất trống (hoặc Thu hồi / thay thế nếu đặt nhầm). Sang Phép sẽ khóa bước này!"

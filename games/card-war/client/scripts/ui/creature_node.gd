@@ -319,18 +319,23 @@ func apply_display_delta(delta: Dictionary) -> void:
 			_disp_atk = maxi(1, _disp_atk + amt)
 		elif st_name == "DEF":
 			_disp_defense = maxi(0, _disp_defense + amt)
+		elif st_name == "MAX_HP":
+			_disp_max_hp = maxi(1, _disp_max_hp + amt)
+			_disp_hp = mini(_disp_max_hp, _disp_hp + amt)
 	if delta.has("add_status"):
 		var st_info: Dictionary = delta["add_status"]
 		var st_type := str(st_info.get("type", ""))
-		var st_turns := int(st_info.get("turns", 1))
+		var st_turns := int(st_info.get("turns", 0))
+		var st_charges := int(st_info.get("charges", 0))
 		var updated := false
 		for i in range(_disp_statuses.size()):
 			if str(_disp_statuses[i].get("type", "")) == st_type:
 				_disp_statuses[i]["turns"] = maxi(int(_disp_statuses[i].get("turns", 0)), st_turns)
+				_disp_statuses[i]["charges"] = maxi(int(_disp_statuses[i].get("charges", 0)), st_charges)
 				updated = true
 				break
 		if not updated and not st_type.is_empty():
-			_disp_statuses.append({"type": st_type, "turns": st_turns})
+			_disp_statuses.append({"type": st_type, "turns": st_turns, "charges": st_charges})
 	_apply_display_ui()
 
 
@@ -357,8 +362,25 @@ func _apply_display_ui() -> void:
 	else:
 		var chips := PackedStringArray()
 		for s in _disp_statuses:
-			var label := "THIÊU ĐỐT" if str(s["type"]) == "BURN" else "ĐỘC"
-			chips.append("%s(%dL)" % [label, int(s["turns"])])
+			var st_type := str(s.get("type", ""))
+			var st_turns := int(s.get("turns", 0))
+			var st_charges := int(s.get("charges", 0))
+			var suffix := "(%dL)" % st_turns if st_turns > 0 else ("(%d lần)" % st_charges if st_charges > 0 else "")
+			var label := "TRẠNG THÁI"
+			match st_type:
+				"BURN":
+					label = "THIÊU ĐỐT"
+				"POISON":
+					label = "ĐỘC"
+				"DAMAGE_IMMUNE":
+					label = "MIỄN ST"
+				"SPELL_IMMUNE":
+					label = "KHÁNG PHÉP"
+				"SKILL_LOCK":
+					label = "KHÓA KN"
+				_:
+					label = st_type
+			chips.append("%s%s" % [label, suffix])
 		_status_label.text = " ".join(chips)
 
 	tooltip_text = "%s [%s]\nHP: %d/%d  |  ATK: %d  |  DEF: %d\n• Nội tại (%s): %s\n• Kĩ năng (%s): %s" % [

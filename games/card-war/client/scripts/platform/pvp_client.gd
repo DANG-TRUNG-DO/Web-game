@@ -249,8 +249,11 @@ func send_cast_spell(hand_index: int, target_id: String = "", card_instance_id: 
 	_send_combat_dict(payload)
 
 
-func send_activate_skill(creature_id: String) -> void:
-	_send_combat_dict({"type": "ACTIVATE_SKILL", "cmdId": _next_cmd_id(), "creatureId": creature_id})
+func send_activate_skill(creature_id: String, target_id: String = "") -> void:
+	var payload := {"type": "ACTIVATE_SKILL", "cmdId": _next_cmd_id(), "creatureId": creature_id}
+	if not target_id.is_empty():
+		payload["targetId"] = target_id
+	_send_combat_dict(payload)
 
 
 func send_attack(creature_id: String) -> void:

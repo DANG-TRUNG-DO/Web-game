@@ -65,17 +65,51 @@ var _anim_buff_opt: OptionButton
 var _passive_opt: OptionButton
 var _passive_name_edit: LineEdit
 var _passive_desc_edit: LineEdit
+var _custom_passive_box: VBoxContainer
+var _ps_trigger_opt: OptionButton
+var _ps_effect_opt: OptionButton
+var _ps_target_opt: OptionButton
+var _ps_hp_wrap: Dictionary = {}
+var _ps_max_hp_wrap: Dictionary = {}
+var _ps_atk_wrap: Dictionary = {}
+var _ps_def_wrap: Dictionary = {}
+var _ps_turns_wrap: Dictionary = {}
+var _ps_charges_wrap: Dictionary = {}
+var _ps_dur_mode_opt: OptionButton
+var _ps_pierce_chk: CheckBox
+var _ps_status_opt: OptionButton
+var _ps_status_turns_wrap: Dictionary = {}
+var _ps_status_val_wrap: Dictionary = {}
+
 var _skill_opt: OptionButton
 var _skill_name_edit: LineEdit
 var _skill_desc_edit: LineEdit
 var _skill_cond_opt: OptionButton
+var _custom_skill_box: VBoxContainer
+var _sk_usage_opt: OptionButton
+var _sk_cooldown_wrap: Dictionary = {}
+var _sk_cond_opt: OptionButton
+var _sk_cond_val_wrap: Dictionary = {}
+var _sk_effect_opt: OptionButton
+var _sk_target_opt: OptionButton
+var _sk_hp_wrap: Dictionary = {}
+var _sk_max_hp_wrap: Dictionary = {}
+var _sk_atk_wrap: Dictionary = {}
+var _sk_def_wrap: Dictionary = {}
+var _sk_pierce_chk: CheckBox
+var _sk_dur_mode_opt: OptionButton
+var _sk_turns_wrap: Dictionary = {}
+var _sk_charges_wrap: Dictionary = {}
+var _sk_status_opt: OptionButton
+var _sk_status_turns_wrap: Dictionary = {}
+var _sk_status_val_wrap: Dictionary = {}
 
 # Nhóm Bài phép
 var _spell_box: VBoxContainer
 var _target_opt: OptionButton
 var _power_spin: SpinBox
 var _heal_spin: SpinBox
-var _shield_spin: SpinBox
+var _max_hp_spin: SpinBox
 var _atk_buff_spin: SpinBox
 var _draw_spin: SpinBox
 var _status_type_opt: OptionButton
@@ -88,6 +122,7 @@ var _preview_holder: Control
 var _preview_card: CardUI
 var _preview_model_host: CreatureModelHost
 var _preview_mode: String = "CARD" # "CARD" | "MODEL"
+var _pv_test_flow: HFlowContainer
 var _btn_pv_card: Button
 var _btn_pv_model: Button
 var _btn_test_atk: Button
@@ -121,22 +156,79 @@ const SPRITE_KEYS := [
 	{"code": "flame_drake", "label": "Hỏa Long"},
 ]
 const PASSIVES := [
-	{"code": "TOUGH_HUSK", "name": "Vỏ Giáp Cứng", "desc": "Khi đặt xuống nhận 8 Giáp và kháng Thiêu Đốt."},
+	{"code": "NONE", "name": "Không có Nội tại", "desc": ""},
+	{"code": "TOUGH_HUSK", "name": "Vỏ Giáp Cứng", "desc": "Khi đặt xuống tăng +8 HP tối đa và miễn nhiễm Thiêu Đốt."},
 	{"code": "BLAZING_AURA", "name": "Hào Quang Lửa", "desc": "Khi đặt xuống tăng +2 ATK và kháng Độc."},
 	{"code": "VENOM_SKIN", "name": "Da Độc", "desc": "Kháng Độc; kẻ đánh trực diện bị Trúng Độc (3 ST, 2 lượt)."},
 	{"code": "PACK_SPIRIT", "name": "Tinh Thần Bầy Đàn", "desc": "Hồi 4 HP và +2 ATK cho đồng minh Land bên cạnh."},
 	{"code": "PYRO_SCALE", "name": "Vảy Rồng Lửa", "desc": "Tăng +3 ATK, +2 DEF và miễn nhiễm mọi hiệu ứng."},
+	{"code": "CUSTOM_PASSIVE", "name": "★ Tùy chỉnh Nội tại...", "desc": "Tự thiết lập điều kiện kích hoạt, hiệu ứng và mục tiêu."},
 ]
 const SKILLS := [
-	{"code": "SHIELD_BASH", "name": "Khiên Húc", "desc": "Chuyển Giáp thành +4 ATK trong lượt.", "cond": "HAS_SHIELD"},
+	{"code": "NONE", "name": "Không có Kĩ năng", "desc": "", "cond": "ALWAYS"},
+	{"code": "SHIELD_BASH", "name": "Húc Giáp", "desc": "Tăng +4 ATK trong lượt này.", "cond": "ALWAYS"},
 	{"code": "EMBER_SPARK", "name": "Tia Lửa Đốt", "desc": "Gây Thiêu Đốt (4/lượt, 2 lượt) lên địch đối diện.", "cond": "NEED_OPPOSITE_ENEMY"},
 	{"code": "TOXIC_SPIT", "name": "Phun Độc", "desc": "Gây 6 ST xuyên giáp & Độc lên địch đối diện.", "cond": "LOW_HP_70"},
 	{"code": "HOWL_HEAL", "name": "Tiếng Hú Hồi Phục", "desc": "Hồi 6 HP cho toàn bộ đồng minh.", "cond": "NEED_ALLY"},
 	{"code": "DRAGON_ROAR", "name": "Long Hống", "desc": "+5 ATK vĩnh viễn và gây 6 ST toàn bộ địch.", "cond": "ONCE_PER_MATCH"},
+	{"code": "CUSTOM_SKILL", "name": "★ Tùy chỉnh Kĩ năng...", "desc": "Tự thiết lập loại kĩ năng, chọn mục tiêu và thông số.", "cond": "ALWAYS"},
+]
+const SKILL_EFFECT_TYPES := [
+	{"code": "DAMAGE_DEBUFF", "label": "Gây sát thương / Giảm chỉ số / Hiệu ứng"},
+	{"code": "BUFF", "label": "Buff chỉ số (Hồi HP / MaxHP / ATK / DEF)"},
+	{"code": "DAMAGE_IMMUNE", "label": "Miễn sát thương N lần tới"},
+	{"code": "SPELL_IMMUNE", "label": "Kháng phép & Kĩ năng địch"},
+	{"code": "SKILL_LOCK", "label": "Khóa kĩ năng đối thủ"},
+]
+const SKILL_USAGE_MODES := [
+	{"code": "COOLDOWN", "label": "Dùng lại sau hồi chiêu"},
+	{"code": "ONCE_PER_MATCH", "label": "Chỉ dùng 1 lần / trận"},
+]
+const CUSTOM_SKILL_CONDS := [
+	{"code": "NONE", "label": "Luôn dùng được"},
+	{"code": "HP_BELOW_PCT", "label": "Khi HP dưới X%"},
+	{"code": "MIN_ALLIES", "label": "Cần ít nhất X đồng minh khác"},
+	{"code": "NEED_OPPOSITE_ENEMY", "label": "Cần có quái địch đối diện"},
+	{"code": "FROM_TURN", "label": "Chỉ dùng từ Lượt X trở đi"},
+]
+const SKILL_STATUS_OPTIONS := [
+	{"code": "", "label": "Không có hiệu ứng"},
+	{"code": "BURN", "label": "Thiêu đốt (BURN)"},
+	{"code": "POISON", "label": "Trúng độc (POISON)"},
+]
+const SKILL_TARGET_MODES := [
+	{"code": "MANUAL_ENEMY", "label": "[Tự chọn] 1 Quái địch", "group": "ENEMY"},
+	{"code": "MANUAL_ALLY", "label": "[Tự chọn] 1 Quái phe ta", "group": "ALLY"},
+	{"code": "MANUAL_ANY", "label": "[Tự chọn] Bất kỳ quái nào", "group": "ANY"},
+	{"code": "SELF", "label": "[Vị trí] Bản thân", "group": "ALLY"},
+	{"code": "TARGET_OF_EVENT", "label": "[Sự kiện] Kẻ vừa đánh / Mục tiêu bị đánh", "group": "EVENT"},
+	{"code": "OPPOSITE_ENEMY", "label": "[Vị trí] Quái địch đối diện", "group": "ENEMY"},
+	{"code": "LEFT_ALLY", "label": "[Vị trí] Lá bên trái", "group": "ALLY"},
+	{"code": "RIGHT_ALLY", "label": "[Vị trí] Lá bên phải", "group": "ALLY"},
+	{"code": "ADJACENT_ALLIES", "label": "[Vị trí] 2 lá trái & phải", "group": "ALLY"},
+	{"code": "ALL_ENEMIES", "label": "[Vị trí] Toàn bộ quái địch", "group": "ENEMY"},
+	{"code": "ALL_ALLIES", "label": "[Vị trí] Toàn bộ phe ta", "group": "ALLY"},
+	{"code": "ENEMY_HERO", "label": "[Vị trí] Chủ tướng địch", "group": "HERO"},
+	{"code": "LOWEST_HP_ALLY", "label": "[Chỉ số] Phe ta HP thấp nhất", "group": "ALLY"},
+	{"code": "LOWEST_ATK_ALLY", "label": "[Chỉ số] Phe ta ATK thấp nhất", "group": "ALLY"},
+	{"code": "LOWEST_DEF_ALLY", "label": "[Chỉ số] Phe ta DEF thấp nhất", "group": "ALLY"},
+	{"code": "LOWEST_HP_ENEMY", "label": "[Chỉ số] Địch HP thấp nhất", "group": "ENEMY"},
+	{"code": "HIGHEST_ATK_ENEMY", "label": "[Chỉ số] Địch ATK cao nhất", "group": "ENEMY"},
+	{"code": "LOWEST_DEF_ENEMY", "label": "[Chỉ số] Địch DEF thấp nhất", "group": "ENEMY"},
+]
+const PASSIVE_TRIGGERS := [
+	{"code": "ON_SUMMON", "label": "Khi vừa triệu hồi (khóa sau đặt)"},
+	{"code": "ON_TURN_START", "label": "Đầu mỗi lượt"},
+	{"code": "ON_ATTACK", "label": "Khi tấn công"},
+	{"code": "ON_HIT", "label": "Khi chịu đòn"},
+	{"code": "ON_DEATH", "label": "Khi bị phá hủy"},
+]
+const IMMUNE_DURATION_MODES := [
+	{"code": "TURNS", "label": "Theo N lượt"},
+	{"code": "HITS", "label": "Theo N lần tác động"},
 ]
 const SKILL_CONDS := [
 	{"code": "ALWAYS", "label": "Luôn kích hoạt được"},
-	{"code": "HAS_SHIELD", "label": "Cần có ít nhất 1 Giáp"},
 	{"code": "LOW_HP_70", "label": "Khi HP dưới 70%"},
 	{"code": "NEED_ALLY", "label": "Cần có đồng minh khác trên sân"},
 	{"code": "NEED_OPPOSITE_ENEMY", "label": "Cần có quái địch đối diện"},
@@ -433,7 +525,7 @@ func _build_ui() -> void:
 	var right_col := VBoxContainer.new()
 	right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_col.size_flags_stretch_ratio = 1.0
-	right_col.add_theme_constant_override("separation", 10)
+	right_col.add_theme_constant_override("separation", 6)
 	body.add_child(right_col)
 
 	var pv_bar := HBoxContainer.new()
@@ -451,14 +543,34 @@ func _build_ui() -> void:
 	_btn_pv_model.pressed.connect(func(): _set_preview_mode("MODEL"))
 	pv_bar.add_child(_btn_pv_model)
 
-	var pv_test_flow := HFlowContainer.new()
-	pv_test_flow.alignment = FlowContainer.ALIGNMENT_CENTER
-	pv_test_flow.add_theme_constant_override("h_separation", 6)
-	pv_test_flow.add_theme_constant_override("v_separation", 4)
-	right_col.add_child(pv_test_flow)
+	var pv_panel := PanelContainer.new()
+	pv_panel.custom_minimum_size = Vector2(0, 206)
+	pv_panel.add_theme_stylebox_override("panel", CartoonUITheme.make_notebook_panel_style(16, 6, 6))
+	right_col.add_child(pv_panel)
+
+	var pv_inner := HBoxContainer.new()
+	pv_inner.alignment = BoxContainer.ALIGNMENT_CENTER
+	pv_inner.add_theme_constant_override("separation", 8)
+	pv_panel.add_child(pv_inner)
+
+	var pv_center := CenterContainer.new()
+	pv_inner.add_child(pv_center)
+	_preview_holder = Control.new()
+	_preview_holder.custom_minimum_size = Vector2(154, 194)
+	pv_center.add_child(_preview_holder)
+
+	_pv_test_flow = HFlowContainer.new()
+	_pv_test_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pv_test_flow.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_pv_test_flow.alignment = FlowContainer.ALIGNMENT_CENTER
+	_pv_test_flow.add_theme_constant_override("h_separation", 4)
+	_pv_test_flow.add_theme_constant_override("v_separation", 4)
+	_pv_test_flow.visible = false
+	pv_inner.add_child(_pv_test_flow)
+	var pv_test_flow := _pv_test_flow
 
 	_btn_test_atk = Button.new()
-	_btn_test_atk.text = "Thử Đánh"
+	_btn_test_atk.text = "Đánh"
 	_btn_test_atk.visible = false
 	_btn_test_atk.pressed.connect(func():
 		if is_instance_valid(_preview_model_host):
@@ -470,7 +582,7 @@ func _build_ui() -> void:
 	pv_test_flow.add_child(_btn_test_atk)
 
 	_btn_test_hit = Button.new()
-	_btn_test_hit.text = "Thử Trúng Đòn"
+	_btn_test_hit.text = "Trúng Đòn"
 	_btn_test_hit.visible = false
 	_btn_test_hit.pressed.connect(func():
 		if is_instance_valid(_preview_model_host):
@@ -483,7 +595,7 @@ func _build_ui() -> void:
 	pv_test_flow.add_child(_btn_test_hit)
 
 	_btn_test_death = Button.new()
-	_btn_test_death.text = "Thử Hủy"
+	_btn_test_death.text = "Hủy"
 	_btn_test_death.visible = false
 	_btn_test_death.pressed.connect(func():
 		if is_instance_valid(_preview_model_host):
@@ -495,7 +607,7 @@ func _build_ui() -> void:
 	pv_test_flow.add_child(_btn_test_death)
 
 	_btn_test_skill_ready = Button.new()
-	_btn_test_skill_ready.text = "Thử Nạp KN"
+	_btn_test_skill_ready.text = "Nạp KN"
 	_btn_test_skill_ready.visible = false
 	_btn_test_skill_ready.pressed.connect(func():
 		if is_instance_valid(_preview_model_host):
@@ -507,7 +619,7 @@ func _build_ui() -> void:
 	pv_test_flow.add_child(_btn_test_skill_ready)
 
 	_btn_test_skill_cast = Button.new()
-	_btn_test_skill_cast.text = "Thử Dùng KN"
+	_btn_test_skill_cast.text = "Dùng KN"
 	_btn_test_skill_cast.visible = false
 	_btn_test_skill_cast.pressed.connect(func():
 		if is_instance_valid(_preview_model_host):
@@ -519,7 +631,7 @@ func _build_ui() -> void:
 	pv_test_flow.add_child(_btn_test_skill_cast)
 
 	_btn_test_summon = Button.new()
-	_btn_test_summon.text = "Thử Triệu Hồi"
+	_btn_test_summon.text = "Triệu Hồi"
 	_btn_test_summon.visible = false
 	_btn_test_summon.pressed.connect(func():
 		if is_instance_valid(_preview_model_host):
@@ -531,7 +643,7 @@ func _build_ui() -> void:
 	pv_test_flow.add_child(_btn_test_summon)
 
 	_btn_test_buff = Button.new()
-	_btn_test_buff.text = "Thử Buff"
+	_btn_test_buff.text = "Buff"
 	_btn_test_buff.visible = false
 	_btn_test_buff.pressed.connect(func():
 		if is_instance_valid(_preview_model_host):
@@ -542,48 +654,37 @@ func _build_ui() -> void:
 	)
 	pv_test_flow.add_child(_btn_test_buff)
 
-	var pv_panel := PanelContainer.new()
-	pv_panel.custom_minimum_size = Vector2(0, 316)
-	pv_panel.add_theme_stylebox_override("panel", CartoonUITheme.make_notebook_panel_style(32, 14, 12))
-	right_col.add_child(pv_panel)
-
-	var pv_center := CenterContainer.new()
-	pv_panel.add_child(pv_center)
-	_preview_holder = Control.new()
-	_preview_holder.custom_minimum_size = Vector2(214, 298)
-	pv_center.add_child(_preview_holder)
-
 	# Hàng nút Lưu / Tạo Mới / Xuất
 	var btn_row := HBoxContainer.new()
-	btn_row.add_theme_constant_override("separation", 8)
+	btn_row.add_theme_constant_override("separation", 6)
 	right_col.add_child(btn_row)
 
 	_save_btn = Button.new()
 	_save_btn.text = "Lưu Thẻ Mới"
 	_save_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_save_btn.custom_minimum_size = Vector2(0, 42)
-	CartoonUITheme.style_button(_save_btn, "green", "save", 18)
+	_save_btn.custom_minimum_size = Vector2(0, 34)
+	CartoonUITheme.style_button(_save_btn, "green", "save", 16)
 	_save_btn.pressed.connect(_on_save_card_pressed)
 	btn_row.add_child(_save_btn)
 
 	_new_mode_btn = Button.new()
 	_new_mode_btn.text = "Tạo Mới"
 	_new_mode_btn.visible = false
-	_new_mode_btn.custom_minimum_size = Vector2(102, 42)
-	CartoonUITheme.style_button(_new_mode_btn, "sun", "plus", 16)
+	_new_mode_btn.custom_minimum_size = Vector2(94, 34)
+	CartoonUITheme.style_button(_new_mode_btn, "sun", "plus", 15)
 	_new_mode_btn.pressed.connect(_reset_to_create_mode)
 	btn_row.add_child(_new_mode_btn)
 
 	var export_png_btn := Button.new()
 	export_png_btn.text = "Xuất PNG"
-	export_png_btn.custom_minimum_size = Vector2(96, 42)
+	export_png_btn.custom_minimum_size = Vector2(88, 34)
 	CartoonUITheme.style_button(export_png_btn, "blue")
 	export_png_btn.pressed.connect(func(): _export_png_dialog.popup_centered_ratio(0.60))
 	btn_row.add_child(export_png_btn)
 
 	var copy_json_btn := Button.new()
 	copy_json_btn.text = "JSON"
-	copy_json_btn.custom_minimum_size = Vector2(68, 42)
+	copy_json_btn.custom_minimum_size = Vector2(60, 34)
 	CartoonUITheme.style_button(copy_json_btn, "paper")
 	copy_json_btn.pressed.connect(_on_copy_json_pressed)
 	btn_row.add_child(copy_json_btn)
@@ -593,8 +694,9 @@ func _build_ui() -> void:
 	right_col.add_child(saved_header)
 
 	var saved_title := Label.new()
-	saved_title.text = "Danh Sách Thẻ (Khởi Tạo & Tự Tạo):"
+	saved_title.text = "Danh Sách Thẻ:"
 	saved_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	saved_title.clip_text = true
 	saved_title.add_theme_font_size_override("font_size", 13)
 	saved_header.add_child(saved_title)
 
@@ -605,7 +707,7 @@ func _build_ui() -> void:
 	]:
 		var f_btn := Button.new()
 		f_btn.text = str(f_info["label"])
-		f_btn.custom_minimum_size = Vector2(64, 26)
+		f_btn.custom_minimum_size = Vector2(56, 26)
 		var m := str(f_info["mode"])
 		f_btn.pressed.connect(func():
 			_list_filter_mode = m
@@ -615,6 +717,8 @@ func _build_ui() -> void:
 
 	var saved_scroll := ScrollContainer.new()
 	saved_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	saved_scroll.custom_minimum_size = Vector2(0, 180)
+	saved_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	right_col.add_child(saved_scroll)
 
 	_saved_list_box = VBoxContainer.new()
@@ -790,6 +894,7 @@ func _build_creature_fields(parent: VBoxContainer) -> void:
 	_anim_idle_opt = OptionButton.new()
 	_anim_idle_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_anim_idle_opt.clip_text = true
+	_anim_idle_opt.fit_to_longest_item = false
 	for a in CreatureDef.ANIM_IDLE_STYLES:
 		_anim_idle_opt.add_item(str(a["label"]))
 	_anim_idle_opt.item_selected.connect(func(_i): _refresh_preview())
@@ -797,6 +902,7 @@ func _build_creature_fields(parent: VBoxContainer) -> void:
 	_anim_attack_opt = OptionButton.new()
 	_anim_attack_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_anim_attack_opt.clip_text = true
+	_anim_attack_opt.fit_to_longest_item = false
 	for a in CreatureDef.ANIM_ATTACK_STYLES:
 		_anim_attack_opt.add_item(str(a["label"]))
 	_anim_attack_opt.item_selected.connect(func(_i): _refresh_preview())
@@ -812,6 +918,7 @@ func _build_creature_fields(parent: VBoxContainer) -> void:
 	_anim_hit_opt = OptionButton.new()
 	_anim_hit_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_anim_hit_opt.clip_text = true
+	_anim_hit_opt.fit_to_longest_item = false
 	for a in CreatureDef.ANIM_HIT_STYLES:
 		_anim_hit_opt.add_item(str(a["label"]))
 	_anim_hit_opt.item_selected.connect(func(_i): _refresh_preview())
@@ -819,6 +926,7 @@ func _build_creature_fields(parent: VBoxContainer) -> void:
 	_anim_death_opt = OptionButton.new()
 	_anim_death_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_anim_death_opt.clip_text = true
+	_anim_death_opt.fit_to_longest_item = false
 	for a in CreatureDef.ANIM_DEATH_STYLES:
 		_anim_death_opt.add_item(str(a["label"]))
 	_anim_death_opt.item_selected.connect(func(_i): _refresh_preview())
@@ -834,6 +942,7 @@ func _build_creature_fields(parent: VBoxContainer) -> void:
 	_anim_skill_ready_opt = OptionButton.new()
 	_anim_skill_ready_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_anim_skill_ready_opt.clip_text = true
+	_anim_skill_ready_opt.fit_to_longest_item = false
 	for a in CreatureDef.ANIM_SKILL_READY_STYLES:
 		_anim_skill_ready_opt.add_item(str(a["label"]))
 	_anim_skill_ready_opt.item_selected.connect(func(_i): _refresh_preview())
@@ -841,6 +950,7 @@ func _build_creature_fields(parent: VBoxContainer) -> void:
 	_anim_skill_cast_opt = OptionButton.new()
 	_anim_skill_cast_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_anim_skill_cast_opt.clip_text = true
+	_anim_skill_cast_opt.fit_to_longest_item = false
 	for a in CreatureDef.ANIM_SKILL_CAST_STYLES:
 		_anim_skill_cast_opt.add_item(str(a["label"]))
 	_anim_skill_cast_opt.item_selected.connect(func(_i): _refresh_preview())
@@ -856,6 +966,7 @@ func _build_creature_fields(parent: VBoxContainer) -> void:
 	_anim_summon_opt = OptionButton.new()
 	_anim_summon_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_anim_summon_opt.clip_text = true
+	_anim_summon_opt.fit_to_longest_item = false
 	for a in CreatureDef.ANIM_SUMMON_STYLES:
 		_anim_summon_opt.add_item(str(a["label"]))
 	_anim_summon_opt.item_selected.connect(func(_i): _refresh_preview())
@@ -863,6 +974,7 @@ func _build_creature_fields(parent: VBoxContainer) -> void:
 	_anim_buff_opt = OptionButton.new()
 	_anim_buff_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_anim_buff_opt.clip_text = true
+	_anim_buff_opt.fit_to_longest_item = false
 	for a in CreatureDef.ANIM_BUFF_STYLES:
 		_anim_buff_opt.add_item(str(a["label"]))
 	_anim_buff_opt.item_selected.connect(func(_i): _refresh_preview())
@@ -886,6 +998,7 @@ func _build_creature_fields(parent: VBoxContainer) -> void:
 
 	_passive_name_edit = _add_line_row(parent, "Tên Nội tại:", PASSIVES[0]["name"])
 	_passive_desc_edit = _add_line_row(parent, "Mô tả Nội tại:", PASSIVES[0]["desc"])
+	_build_custom_passive_box(parent)
 
 	var r4 := HBoxContainer.new()
 	r4.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -898,6 +1011,7 @@ func _build_creature_fields(parent: VBoxContainer) -> void:
 	_skill_opt = OptionButton.new()
 	_skill_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_skill_opt.clip_text = true
+	_skill_opt.fit_to_longest_item = false
 	for sk in SKILLS:
 		_skill_opt.add_item(str(sk["name"]))
 	_skill_opt.item_selected.connect(_on_skill_preset_selected)
@@ -906,6 +1020,7 @@ func _build_creature_fields(parent: VBoxContainer) -> void:
 	_skill_cond_opt = OptionButton.new()
 	_skill_cond_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_skill_cond_opt.clip_text = true
+	_skill_cond_opt.fit_to_longest_item = false
 	for sc in SKILL_CONDS:
 		_skill_cond_opt.add_item(str(sc["label"]))
 	_skill_cond_opt.item_selected.connect(func(_i): _refresh_preview())
@@ -913,6 +1028,359 @@ func _build_creature_fields(parent: VBoxContainer) -> void:
 
 	_skill_name_edit = _add_line_row(parent, "Tên Kĩ năng:", SKILLS[0]["name"])
 	_skill_desc_edit = _add_line_row(parent, "Mô tả Kĩ năng:", SKILLS[0]["desc"])
+	_build_custom_skill_box(parent)
+
+
+func _build_custom_passive_box(parent: VBoxContainer) -> void:
+	_custom_passive_box = VBoxContainer.new()
+	_custom_passive_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_custom_passive_box.add_theme_constant_override("separation", 5)
+	_custom_passive_box.visible = false
+	parent.add_child(_custom_passive_box)
+
+	var r_tr := HBoxContainer.new()
+	r_tr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r_tr.add_theme_constant_override("separation", 8)
+	_custom_passive_box.add_child(r_tr)
+	var lt := Label.new()
+	lt.text = "↳ Kích hoạt NT:"
+	lt.custom_minimum_size = Vector2(138, 0)
+	r_tr.add_child(lt)
+	_ps_trigger_opt = OptionButton.new()
+	_ps_trigger_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ps_trigger_opt.clip_text = true
+	for tr in PASSIVE_TRIGGERS:
+		_ps_trigger_opt.add_item(str(tr["label"]))
+	_ps_trigger_opt.item_selected.connect(func(_i):
+		_sync_custom_passive_ui()
+		_refresh_preview()
+	)
+	r_tr.add_child(_ps_trigger_opt)
+
+	var r_ef := HBoxContainer.new()
+	r_ef.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r_ef.add_theme_constant_override("separation", 8)
+	_custom_passive_box.add_child(r_ef)
+	var le := Label.new()
+	le.text = "↳ Hiệu ứng NT:"
+	le.custom_minimum_size = Vector2(138, 0)
+	r_ef.add_child(le)
+	_ps_effect_opt = OptionButton.new()
+	_ps_effect_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ps_effect_opt.clip_text = true
+	for ef in SKILL_EFFECT_TYPES:
+		_ps_effect_opt.add_item(str(ef["label"]))
+	_ps_effect_opt.item_selected.connect(func(_i):
+		_sync_custom_passive_ui()
+		_refresh_preview()
+	)
+	r_ef.add_child(_ps_effect_opt)
+
+	var r_tg := HBoxContainer.new()
+	r_tg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r_tg.add_theme_constant_override("separation", 8)
+	_custom_passive_box.add_child(r_tg)
+	var ltg := Label.new()
+	ltg.text = "↳ Mục tiêu NT:"
+	ltg.custom_minimum_size = Vector2(138, 0)
+	r_tg.add_child(ltg)
+	_ps_target_opt = OptionButton.new()
+	_ps_target_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ps_target_opt.clip_text = true
+	_ps_target_opt.item_selected.connect(func(_i): _refresh_preview())
+	r_tg.add_child(_ps_target_opt)
+
+	var r_val := HFlowContainer.new()
+	r_val.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r_val.add_theme_constant_override("h_separation", 8)
+	r_val.add_theme_constant_override("v_separation", 4)
+	_custom_passive_box.add_child(r_val)
+	_ps_hp_wrap = _add_compact_spin_wrap(r_val, "Hồi HP:", 0, 99, 0)
+	_ps_max_hp_wrap = _add_compact_spin_wrap(r_val, "+Max HP:", 0, 99, 0)
+	_ps_atk_wrap = _add_compact_spin_wrap(r_val, "+ATK:", 0, 50, 2)
+	_ps_def_wrap = _add_compact_spin_wrap(r_val, "+DEF:", 0, 50, 0)
+	_ps_dur_mode_opt = OptionButton.new()
+	for dm in IMMUNE_DURATION_MODES:
+		_ps_dur_mode_opt.add_item(str(dm["label"]))
+	_ps_dur_mode_opt.item_selected.connect(func(_i):
+		_sync_custom_passive_ui()
+		_refresh_preview()
+	)
+	r_val.add_child(_ps_dur_mode_opt)
+	_ps_turns_wrap = _add_compact_spin_wrap(r_val, "Số lượt:", 1, 10, 1)
+	_ps_charges_wrap = _add_compact_spin_wrap(r_val, "Số lần:", 1, 10, 1)
+	_ps_pierce_chk = CheckBox.new()
+	_ps_pierce_chk.text = "Xuyên giáp"
+	r_val.add_child(_ps_pierce_chk)
+	_ps_status_opt = OptionButton.new()
+	for st in SKILL_STATUS_OPTIONS:
+		_ps_status_opt.add_item(str(st["label"]))
+	_ps_status_opt.item_selected.connect(func(_i):
+		_sync_custom_passive_ui()
+		_refresh_preview()
+	)
+	r_val.add_child(_ps_status_opt)
+	_ps_status_turns_wrap = _add_compact_spin_wrap(r_val, "Lượt hiệu ứng:", 1, 10, 2)
+	_ps_status_val_wrap = _add_compact_spin_wrap(r_val, "ST/lượt:", 1, 30, 3)
+	_sync_custom_passive_ui()
+
+
+func _build_custom_skill_box(parent: VBoxContainer) -> void:
+	_custom_skill_box = VBoxContainer.new()
+	_custom_skill_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_custom_skill_box.add_theme_constant_override("separation", 5)
+	_custom_skill_box.visible = false
+	parent.add_child(_custom_skill_box)
+
+	var r_use := HFlowContainer.new()
+	r_use.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r_use.add_theme_constant_override("h_separation", 8)
+	r_use.add_theme_constant_override("v_separation", 4)
+	_custom_skill_box.add_child(r_use)
+	var lu := Label.new()
+	lu.text = "↳ Cách dùng:"
+	lu.custom_minimum_size = Vector2(138, 0)
+	r_use.add_child(lu)
+	_sk_usage_opt = OptionButton.new()
+	_sk_usage_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_sk_usage_opt.clip_text = true
+	for um in SKILL_USAGE_MODES:
+		_sk_usage_opt.add_item(str(um["label"]))
+	_sk_usage_opt.item_selected.connect(func(_i):
+		_sync_custom_skill_ui()
+		_refresh_preview()
+	)
+	r_use.add_child(_sk_usage_opt)
+	_sk_cooldown_wrap = _add_compact_spin_wrap(r_use, "Hồi chiêu:", 0, 10, 1)
+
+	var r_cond := HFlowContainer.new()
+	r_cond.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r_cond.add_theme_constant_override("h_separation", 8)
+	r_cond.add_theme_constant_override("v_separation", 4)
+	_custom_skill_box.add_child(r_cond)
+	var lc := Label.new()
+	lc.text = "↳ Điều kiện:"
+	lc.custom_minimum_size = Vector2(138, 0)
+	r_cond.add_child(lc)
+	_sk_cond_opt = OptionButton.new()
+	_sk_cond_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_sk_cond_opt.clip_text = true
+	for sc in CUSTOM_SKILL_CONDS:
+		_sk_cond_opt.add_item(str(sc["label"]))
+	_sk_cond_opt.item_selected.connect(func(_i):
+		_sync_custom_skill_ui()
+		_refresh_preview()
+	)
+	r_cond.add_child(_sk_cond_opt)
+	_sk_cond_val_wrap = _add_compact_spin_wrap(r_cond, "Giá trị:", 1, 99, 70)
+
+	var r_ef := HBoxContainer.new()
+	r_ef.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r_ef.add_theme_constant_override("separation", 8)
+	_custom_skill_box.add_child(r_ef)
+	var le := Label.new()
+	le.text = "↳ Loại KN:"
+	le.custom_minimum_size = Vector2(138, 0)
+	r_ef.add_child(le)
+	_sk_effect_opt = OptionButton.new()
+	_sk_effect_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_sk_effect_opt.clip_text = true
+	for ef in SKILL_EFFECT_TYPES:
+		_sk_effect_opt.add_item(str(ef["label"]))
+	_sk_effect_opt.item_selected.connect(func(_i):
+		_sync_custom_skill_ui()
+		_refresh_preview()
+	)
+	r_ef.add_child(_sk_effect_opt)
+
+	var r_tg := HBoxContainer.new()
+	r_tg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r_tg.add_theme_constant_override("separation", 8)
+	_custom_skill_box.add_child(r_tg)
+	var ltg := Label.new()
+	ltg.text = "↳ Mục tiêu KN:"
+	ltg.custom_minimum_size = Vector2(138, 0)
+	r_tg.add_child(ltg)
+	_sk_target_opt = OptionButton.new()
+	_sk_target_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_sk_target_opt.clip_text = true
+	_sk_target_opt.item_selected.connect(func(_i): _refresh_preview())
+	r_tg.add_child(_sk_target_opt)
+
+	var r_val := HFlowContainer.new()
+	r_val.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r_val.add_theme_constant_override("h_separation", 8)
+	r_val.add_theme_constant_override("v_separation", 4)
+	_custom_skill_box.add_child(r_val)
+	_sk_hp_wrap = _add_compact_spin_wrap(r_val, "Sát thương:", 0, 99, 6)
+	_sk_max_hp_wrap = _add_compact_spin_wrap(r_val, "+Max HP:", 0, 99, 0)
+	_sk_atk_wrap = _add_compact_spin_wrap(r_val, "ATK:", 0, 50, 0)
+	_sk_def_wrap = _add_compact_spin_wrap(r_val, "DEF:", 0, 50, 0)
+	_sk_dur_mode_opt = OptionButton.new()
+	for dm in IMMUNE_DURATION_MODES:
+		_sk_dur_mode_opt.add_item(str(dm["label"]))
+	_sk_dur_mode_opt.item_selected.connect(func(_i):
+		_sync_custom_skill_ui()
+		_refresh_preview()
+	)
+	r_val.add_child(_sk_dur_mode_opt)
+	_sk_turns_wrap = _add_compact_spin_wrap(r_val, "Số lượt:", 1, 10, 1)
+	_sk_charges_wrap = _add_compact_spin_wrap(r_val, "Số lần:", 1, 10, 1)
+	_sk_pierce_chk = CheckBox.new()
+	_sk_pierce_chk.text = "Xuyên giáp"
+	r_val.add_child(_sk_pierce_chk)
+	_sk_status_opt = OptionButton.new()
+	for st in SKILL_STATUS_OPTIONS:
+		_sk_status_opt.add_item(str(st["label"]))
+	_sk_status_opt.item_selected.connect(func(_i):
+		_sync_custom_skill_ui()
+		_refresh_preview()
+	)
+	r_val.add_child(_sk_status_opt)
+	_sk_status_turns_wrap = _add_compact_spin_wrap(r_val, "Lượt hiệu ứng:", 1, 10, 2)
+	_sk_status_val_wrap = _add_compact_spin_wrap(r_val, "ST/lượt:", 1, 30, 3)
+	_sync_custom_skill_ui()
+
+
+func _add_compact_spin_wrap(parent: Control, label_txt: String, min_v: int, max_v: int, def_v: int) -> Dictionary:
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 4)
+	parent.add_child(hb)
+	var l := Label.new()
+	l.text = label_txt
+	l.add_theme_font_size_override("font_size", 12)
+	hb.add_child(l)
+	var sp := SpinBox.new()
+	sp.min_value = min_v
+	sp.max_value = max_v
+	sp.value = def_v
+	sp.custom_minimum_size = Vector2(68, 28)
+	sp.value_changed.connect(func(_v): _refresh_preview())
+	hb.add_child(sp)
+	return {"box": hb, "label": l, "spin": sp}
+
+
+func _refill_target_opt(opt: OptionButton, eff_code: String, is_passive: bool, trigger_code: String = "") -> void:
+	var prev_code := ""
+	if opt.item_count > 0 and opt.selected >= 0:
+		prev_code = str(opt.get_item_metadata(opt.selected))
+	opt.clear()
+	for tm in SKILL_TARGET_MODES:
+		var code := str(tm["code"])
+		var grp := str(tm["group"])
+		if is_passive and code.begins_with("MANUAL_"):
+			continue
+		if grp == "EVENT" and (not is_passive or (trigger_code != "ON_HIT" and trigger_code != "ON_ATTACK")):
+			continue
+		var allowed := false
+		match eff_code:
+			"BUFF", "DAMAGE_IMMUNE", "SPELL_IMMUNE":
+				allowed = (grp == "ALLY" or grp == "ANY")
+			"DAMAGE_DEBUFF":
+				allowed = (grp == "ENEMY" or grp == "ANY" or grp == "HERO" or grp == "EVENT")
+			"SKILL_LOCK":
+				allowed = (grp == "ENEMY" or grp == "ANY" or grp == "EVENT")
+			_:
+				allowed = true
+		if allowed:
+			opt.add_item(str(tm["label"]))
+			opt.set_item_metadata(opt.item_count - 1, code)
+	var found := 0
+	for i in range(opt.item_count):
+		if str(opt.get_item_metadata(i)) == prev_code:
+			found = i
+			break
+	if opt.item_count > 0:
+		opt.select(found)
+
+
+func _sync_custom_skill_ui() -> void:
+	if _sk_effect_opt == null:
+		return
+	var usage := str(SKILL_USAGE_MODES[_sk_usage_opt.selected]["code"])
+	(_sk_cooldown_wrap["box"] as Control).visible = (usage == "COOLDOWN")
+
+	var cond := str(CUSTOM_SKILL_CONDS[_sk_cond_opt.selected]["code"])
+	var cv_box := _sk_cond_val_wrap["box"] as Control
+	var cv_lbl := _sk_cond_val_wrap["label"] as Label
+	var cv_sp := _sk_cond_val_wrap["spin"] as SpinBox
+	match cond:
+		"HP_BELOW_PCT":
+			cv_box.visible = true
+			cv_lbl.text = "% HP dưới:"
+			cv_sp.min_value = 5
+			cv_sp.max_value = 99
+			if cv_sp.value < 5 or cv_sp.value > 99:
+				cv_sp.value = 70
+		"MIN_ALLIES":
+			cv_box.visible = true
+			cv_lbl.text = "Đồng minh ≥:"
+			cv_sp.min_value = 1
+			cv_sp.max_value = 4
+			if cv_sp.value > 4:
+				cv_sp.value = 1
+		"FROM_TURN":
+			cv_box.visible = true
+			cv_lbl.text = "Từ lượt ≥:"
+			cv_sp.min_value = 2
+			cv_sp.max_value = 20
+			if cv_sp.value < 2:
+				cv_sp.value = 2
+		_:
+			cv_box.visible = false
+
+	var eff := str(SKILL_EFFECT_TYPES[_sk_effect_opt.selected]["code"])
+	_refill_target_opt(_sk_target_opt, eff, false)
+	var dm := str(IMMUNE_DURATION_MODES[_sk_dur_mode_opt.selected]["code"])
+	var st := str(SKILL_STATUS_OPTIONS[_sk_status_opt.selected]["code"])
+
+	var is_dmg := (eff == "DAMAGE_DEBUFF")
+	var is_buff := (eff == "BUFF")
+	(_sk_hp_wrap["box"] as Control).visible = (is_dmg or is_buff)
+	(_sk_hp_wrap["label"] as Label).text = "Sát thương:" if is_dmg else "Hồi HP:"
+	(_sk_max_hp_wrap["box"] as Control).visible = is_buff
+	(_sk_atk_wrap["box"] as Control).visible = (is_dmg or is_buff)
+	(_sk_atk_wrap["label"] as Label).text = "Trừ ATK:" if is_dmg else "+ATK:"
+	(_sk_def_wrap["box"] as Control).visible = (is_dmg or is_buff)
+	(_sk_def_wrap["label"] as Label).text = "Trừ DEF:" if is_dmg else "+DEF:"
+	_sk_pierce_chk.visible = is_dmg
+	_sk_status_opt.visible = is_dmg
+	(_sk_status_turns_wrap["box"] as Control).visible = (is_dmg and not st.is_empty())
+	(_sk_status_val_wrap["box"] as Control).visible = (is_dmg and not st.is_empty())
+	_sk_dur_mode_opt.visible = (eff == "SPELL_IMMUNE")
+	(_sk_turns_wrap["box"] as Control).visible = (eff == "SKILL_LOCK" or (eff == "SPELL_IMMUNE" and dm == "TURNS"))
+	(_sk_turns_wrap["label"] as Label).text = "Lượt khóa:" if eff == "SKILL_LOCK" else "Số lượt:"
+	(_sk_charges_wrap["box"] as Control).visible = (eff == "DAMAGE_IMMUNE" or (eff == "SPELL_IMMUNE" and dm == "HITS"))
+	(_sk_charges_wrap["label"] as Label).text = "Số lần miễn:" if eff == "DAMAGE_IMMUNE" else "Số lần kháng:"
+
+
+func _sync_custom_passive_ui() -> void:
+	if _ps_effect_opt == null:
+		return
+	var trig := str(PASSIVE_TRIGGERS[_ps_trigger_opt.selected]["code"])
+	var eff := str(SKILL_EFFECT_TYPES[_ps_effect_opt.selected]["code"])
+	_refill_target_opt(_ps_target_opt, eff, true, trig)
+	var dm := str(IMMUNE_DURATION_MODES[_ps_dur_mode_opt.selected]["code"])
+	var st := str(SKILL_STATUS_OPTIONS[_ps_status_opt.selected]["code"])
+
+	var is_dmg := (eff == "DAMAGE_DEBUFF")
+	var is_buff := (eff == "BUFF")
+	(_ps_hp_wrap["box"] as Control).visible = (is_dmg or is_buff)
+	(_ps_hp_wrap["label"] as Label).text = "Sát thương:" if is_dmg else "Hồi HP:"
+	(_ps_max_hp_wrap["box"] as Control).visible = is_buff
+	(_ps_atk_wrap["box"] as Control).visible = (is_dmg or is_buff)
+	(_ps_atk_wrap["label"] as Label).text = "Trừ ATK:" if is_dmg else "+ATK:"
+	(_ps_def_wrap["box"] as Control).visible = (is_dmg or is_buff)
+	(_ps_def_wrap["label"] as Label).text = "Trừ DEF:" if is_dmg else "+DEF:"
+	_ps_pierce_chk.visible = is_dmg
+	_ps_status_opt.visible = is_dmg
+	(_ps_status_turns_wrap["box"] as Control).visible = (is_dmg and not st.is_empty())
+	(_ps_status_val_wrap["box"] as Control).visible = (is_dmg and not st.is_empty())
+	_ps_dur_mode_opt.visible = (eff == "SPELL_IMMUNE")
+	(_ps_turns_wrap["box"] as Control).visible = (eff == "SKILL_LOCK" or (eff == "SPELL_IMMUNE" and dm == "TURNS"))
+	(_ps_turns_wrap["label"] as Label).text = "Lượt khóa:" if eff == "SKILL_LOCK" else "Số lượt:"
+	(_ps_charges_wrap["box"] as Control).visible = (eff == "DAMAGE_IMMUNE" or (eff == "SPELL_IMMUNE" and dm == "HITS"))
+	(_ps_charges_wrap["label"] as Label).text = "Số lần miễn:" if eff == "DAMAGE_IMMUNE" else "Số lần kháng:"
 
 
 func _update_model_scale_label() -> void:
@@ -953,12 +1421,12 @@ func _build_spell_fields(parent: VBoxContainer) -> void:
 	r2.add_theme_constant_override("separation", 8)
 	parent.add_child(r2)
 	var l2 := Label.new()
-	l2.text = "Sát thương / Hồi / Giáp:"
+	l2.text = "Sát thương / Hồi / +MaxHP:"
 	l2.custom_minimum_size = Vector2(138, 0)
 	r2.add_child(l2)
 	_power_spin = _add_spin(r2, 0, 60, 10)
 	_heal_spin = _add_spin(r2, 0, 50, 0)
-	_shield_spin = _add_spin(r2, 0, 50, 0)
+	_max_hp_spin = _add_spin(r2, 0, 50, 0)
 
 	var r3 := HBoxContainer.new()
 	r3.add_theme_constant_override("separation", 8)
@@ -1054,15 +1522,41 @@ func _sync_card_art_controls() -> void:
 
 func _on_passive_preset_selected(idx: int) -> void:
 	var p: Dictionary = PASSIVES[idx]
-	_passive_name_edit.text = str(p["name"])
-	_passive_desc_edit.text = str(p["desc"])
+	var code := str(p["code"])
+	var is_custom := code == "CUSTOM_PASSIVE"
+	var is_none := code == "NONE"
+	if _custom_passive_box != null:
+		_custom_passive_box.visible = is_custom
+	if _passive_name_edit != null:
+		_passive_name_edit.editable = not is_none
+	if _passive_desc_edit != null:
+		_passive_desc_edit.editable = not is_none
+	if not is_custom:
+		_passive_name_edit.text = "" if is_none else str(p["name"])
+		_passive_desc_edit.text = "" if is_none else str(p["desc"])
+	else:
+		_sync_custom_passive_ui()
 	_refresh_preview()
 
 
 func _on_skill_preset_selected(idx: int) -> void:
 	var sk: Dictionary = SKILLS[idx]
-	_skill_name_edit.text = str(sk["name"])
-	_skill_desc_edit.text = str(sk["desc"])
+	var code := str(sk["code"])
+	var is_custom := code == "CUSTOM_SKILL"
+	var is_none := code == "NONE"
+	if _custom_skill_box != null:
+		_custom_skill_box.visible = is_custom
+	if _skill_cond_opt != null:
+		_skill_cond_opt.visible = (not is_custom and not is_none)
+	if _skill_name_edit != null:
+		_skill_name_edit.editable = not is_none
+	if _skill_desc_edit != null:
+		_skill_desc_edit.editable = not is_none
+	if not is_custom:
+		_skill_name_edit.text = "" if is_none else str(sk["name"])
+		_skill_desc_edit.text = "" if is_none else str(sk["desc"])
+	else:
+		_sync_custom_skill_ui()
 	for i in range(SKILL_CONDS.size()):
 		if str(SKILL_CONDS[i]["code"]) == str(sk["cond"]):
 			_skill_cond_opt.select(i)
@@ -1070,20 +1564,259 @@ func _on_skill_preset_selected(idx: int) -> void:
 	_refresh_preview()
 
 
+func _collect_skill_spec() -> Dictionary:
+	if _skill_opt == null or str(SKILLS[_skill_opt.selected]["code"]) != "CUSTOM_SKILL":
+		return {}
+	var usage := str(SKILL_USAGE_MODES[_sk_usage_opt.selected]["code"])
+	var cond := str(CUSTOM_SKILL_CONDS[_sk_cond_opt.selected]["code"])
+	var eff := str(SKILL_EFFECT_TYPES[_sk_effect_opt.selected]["code"])
+	var tm_code := str(_sk_target_opt.get_item_metadata(_sk_target_opt.selected)) if _sk_target_opt.item_count > 0 else "SELF"
+	var dm := str(IMMUNE_DURATION_MODES[_sk_dur_mode_opt.selected]["code"])
+	var st := str(SKILL_STATUS_OPTIONS[_sk_status_opt.selected]["code"])
+	var spec := {
+		"usageMode": usage,
+		"condition": cond,
+		"conditionValue": int((_sk_cond_val_wrap["spin"] as SpinBox).value) if cond in ["HP_BELOW_PCT", "MIN_ALLIES", "FROM_TURN"] else 0,
+		"effectType": eff,
+		"targetMode": tm_code,
+	}
+	if usage == "COOLDOWN":
+		spec["cooldown"] = int((_sk_cooldown_wrap["spin"] as SpinBox).value)
+	if eff == "DAMAGE_DEBUFF":
+		spec["hpValue"] = int((_sk_hp_wrap["spin"] as SpinBox).value)
+		spec["atkValue"] = int((_sk_atk_wrap["spin"] as SpinBox).value)
+		spec["defValue"] = int((_sk_def_wrap["spin"] as SpinBox).value)
+		spec["armorPierce"] = _sk_pierce_chk.button_pressed
+		if not st.is_empty():
+			spec["status"] = st
+			spec["statusTurns"] = int((_sk_status_turns_wrap["spin"] as SpinBox).value)
+			spec["statusValue"] = int((_sk_status_val_wrap["spin"] as SpinBox).value)
+	elif eff == "BUFF":
+		spec["hpValue"] = int((_sk_hp_wrap["spin"] as SpinBox).value)
+		spec["maxHpValue"] = int((_sk_max_hp_wrap["spin"] as SpinBox).value)
+		spec["atkValue"] = int((_sk_atk_wrap["spin"] as SpinBox).value)
+		spec["defValue"] = int((_sk_def_wrap["spin"] as SpinBox).value)
+	elif eff == "DAMAGE_IMMUNE":
+		spec["charges"] = int((_sk_charges_wrap["spin"] as SpinBox).value)
+	elif eff == "SPELL_IMMUNE":
+		spec["durationMode"] = dm
+		if dm == "HITS":
+			spec["charges"] = int((_sk_charges_wrap["spin"] as SpinBox).value)
+		else:
+			spec["turns"] = int((_sk_turns_wrap["spin"] as SpinBox).value)
+	elif eff == "SKILL_LOCK":
+		spec["turns"] = int((_sk_turns_wrap["spin"] as SpinBox).value)
+	return spec
+
+
+func _collect_passive_spec() -> Dictionary:
+	if _passive_opt == null or str(PASSIVES[_passive_opt.selected]["code"]) != "CUSTOM_PASSIVE":
+		return {}
+	var trig := str(PASSIVE_TRIGGERS[_ps_trigger_opt.selected]["code"])
+	var eff := str(SKILL_EFFECT_TYPES[_ps_effect_opt.selected]["code"])
+	var tm_code := str(_ps_target_opt.get_item_metadata(_ps_target_opt.selected)) if _ps_target_opt.item_count > 0 else "SELF"
+	var dm := str(IMMUNE_DURATION_MODES[_ps_dur_mode_opt.selected]["code"])
+	var st := str(SKILL_STATUS_OPTIONS[_ps_status_opt.selected]["code"])
+	var spec := {
+		"trigger": trig,
+		"effectType": eff,
+		"targetMode": tm_code,
+	}
+	if eff == "DAMAGE_DEBUFF":
+		spec["hpValue"] = int((_ps_hp_wrap["spin"] as SpinBox).value)
+		spec["atkValue"] = int((_ps_atk_wrap["spin"] as SpinBox).value)
+		spec["defValue"] = int((_ps_def_wrap["spin"] as SpinBox).value)
+		spec["armorPierce"] = _ps_pierce_chk.button_pressed
+		if not st.is_empty():
+			spec["status"] = st
+			spec["statusTurns"] = int((_ps_status_turns_wrap["spin"] as SpinBox).value)
+			spec["statusValue"] = int((_ps_status_val_wrap["spin"] as SpinBox).value)
+	elif eff == "BUFF":
+		spec["hpValue"] = int((_ps_hp_wrap["spin"] as SpinBox).value)
+		spec["maxHpValue"] = int((_ps_max_hp_wrap["spin"] as SpinBox).value)
+		spec["atkValue"] = int((_ps_atk_wrap["spin"] as SpinBox).value)
+		spec["defValue"] = int((_ps_def_wrap["spin"] as SpinBox).value)
+	elif eff == "DAMAGE_IMMUNE":
+		spec["charges"] = int((_ps_charges_wrap["spin"] as SpinBox).value)
+	elif eff == "SPELL_IMMUNE":
+		spec["durationMode"] = dm
+		if dm == "HITS":
+			spec["charges"] = int((_ps_charges_wrap["spin"] as SpinBox).value)
+		else:
+			spec["turns"] = int((_ps_turns_wrap["spin"] as SpinBox).value)
+	elif eff == "SKILL_LOCK":
+		spec["turns"] = int((_ps_turns_wrap["spin"] as SpinBox).value)
+	return spec
+
+
+func _load_skill_spec_into_ui(spec: Dictionary) -> void:
+	var usage := str(spec.get("usageMode", "COOLDOWN"))
+	for i in range(SKILL_USAGE_MODES.size()):
+		if str(SKILL_USAGE_MODES[i]["code"]) == usage:
+			_sk_usage_opt.select(i)
+			break
+	(_sk_cooldown_wrap["spin"] as SpinBox).value = int(spec.get("cooldown", 1))
+	var cond := str(spec.get("condition", "NONE"))
+	for i in range(CUSTOM_SKILL_CONDS.size()):
+		if str(CUSTOM_SKILL_CONDS[i]["code"]) == cond:
+			_sk_cond_opt.select(i)
+			break
+	var eff := str(spec.get("effectType", "DAMAGE_DEBUFF"))
+	for i in range(SKILL_EFFECT_TYPES.size()):
+		if str(SKILL_EFFECT_TYPES[i]["code"]) == eff:
+			_sk_effect_opt.select(i)
+			break
+	var dm := str(spec.get("durationMode", "TURNS"))
+	for i in range(IMMUNE_DURATION_MODES.size()):
+		if str(IMMUNE_DURATION_MODES[i]["code"]) == dm:
+			_sk_dur_mode_opt.select(i)
+			break
+	var st := str(spec.get("status", ""))
+	for i in range(SKILL_STATUS_OPTIONS.size()):
+		if str(SKILL_STATUS_OPTIONS[i]["code"]) == st:
+			_sk_status_opt.select(i)
+			break
+	_sync_custom_skill_ui()
+	if int(spec.get("conditionValue", 0)) > 0:
+		(_sk_cond_val_wrap["spin"] as SpinBox).value = int(spec.get("conditionValue", 70))
+	var tm := str(spec.get("targetMode", "MANUAL_ENEMY"))
+	for i in range(_sk_target_opt.item_count):
+		if str(_sk_target_opt.get_item_metadata(i)) == tm:
+			_sk_target_opt.select(i)
+			break
+	(_sk_hp_wrap["spin"] as SpinBox).value = int(spec.get("hpValue", 0))
+	(_sk_max_hp_wrap["spin"] as SpinBox).value = int(spec.get("maxHpValue", 0)) + int(spec.get("shieldValue", 0))
+	(_sk_atk_wrap["spin"] as SpinBox).value = int(spec.get("atkValue", 0))
+	(_sk_def_wrap["spin"] as SpinBox).value = int(spec.get("defValue", 0))
+	_sk_pierce_chk.button_pressed = bool(spec.get("armorPierce", false))
+	(_sk_turns_wrap["spin"] as SpinBox).value = maxi(1, int(spec.get("turns", 1)))
+	(_sk_charges_wrap["spin"] as SpinBox).value = maxi(1, int(spec.get("charges", 1)))
+	(_sk_status_turns_wrap["spin"] as SpinBox).value = maxi(1, int(spec.get("statusTurns", 2)))
+	(_sk_status_val_wrap["spin"] as SpinBox).value = maxi(1, int(spec.get("statusValue", 3)))
+
+
+func _load_passive_spec_into_ui(spec: Dictionary) -> void:
+	var tr := str(spec.get("trigger", "ON_SUMMON"))
+	for i in range(PASSIVE_TRIGGERS.size()):
+		if str(PASSIVE_TRIGGERS[i]["code"]) == tr:
+			_ps_trigger_opt.select(i)
+			break
+	var eff := str(spec.get("effectType", "BUFF"))
+	for i in range(SKILL_EFFECT_TYPES.size()):
+		if str(SKILL_EFFECT_TYPES[i]["code"]) == eff:
+			_ps_effect_opt.select(i)
+			break
+	var dm := str(IMMUNE_DURATION_MODES[0]["code"])
+	dm = str(spec.get("durationMode", "TURNS"))
+	for i in range(IMMUNE_DURATION_MODES.size()):
+		if str(IMMUNE_DURATION_MODES[i]["code"]) == dm:
+			_ps_dur_mode_opt.select(i)
+			break
+	var st := str(spec.get("status", ""))
+	for i in range(SKILL_STATUS_OPTIONS.size()):
+		if str(SKILL_STATUS_OPTIONS[i]["code"]) == st:
+			_ps_status_opt.select(i)
+			break
+	_sync_custom_passive_ui()
+	var tm := str(spec.get("targetMode", "SELF"))
+	for i in range(_ps_target_opt.item_count):
+		if str(_ps_target_opt.get_item_metadata(i)) == tm:
+			_ps_target_opt.select(i)
+			break
+	(_ps_hp_wrap["spin"] as SpinBox).value = int(spec.get("hpValue", 0))
+	(_ps_max_hp_wrap["spin"] as SpinBox).value = int(spec.get("maxHpValue", 0)) + int(spec.get("shieldValue", 0))
+	(_ps_atk_wrap["spin"] as SpinBox).value = int(spec.get("atkValue", 0))
+	(_ps_def_wrap["spin"] as SpinBox).value = int(spec.get("defValue", 0))
+	_ps_pierce_chk.button_pressed = bool(spec.get("armorPierce", false))
+	(_ps_turns_wrap["spin"] as SpinBox).value = maxi(1, int(spec.get("turns", 1)))
+	(_ps_charges_wrap["spin"] as SpinBox).value = maxi(1, int(spec.get("charges", 1)))
+	(_ps_status_turns_wrap["spin"] as SpinBox).value = maxi(1, int(spec.get("statusTurns", 2)))
+	(_ps_status_val_wrap["spin"] as SpinBox).value = maxi(1, int(spec.get("statusValue", 3)))
+
+
+func _format_spec_summary(spec: Dictionary, is_passive: bool) -> String:
+	if spec.is_empty():
+		return ""
+	var parts := PackedStringArray()
+	if is_passive:
+		var trig := str(spec.get("trigger", "ON_SUMMON"))
+		for t in PASSIVE_TRIGGERS:
+			if str(t["code"]) == trig:
+				parts.append(str(t["label"]))
+				break
+	else:
+		if str(spec.get("usageMode", "COOLDOWN")) == "ONCE_PER_MATCH":
+			parts.append("1 lần/trận")
+		elif int(spec.get("cooldown", 0)) > 0:
+			parts.append("Hồi %d lượt" % int(spec.get("cooldown", 0)))
+		var cond := str(spec.get("condition", "NONE"))
+		var cv := int(spec.get("conditionValue", 0))
+		match cond:
+			"HP_BELOW_PCT": parts.append("HP<%d%%" % cv)
+			"MIN_ALLIES": parts.append("≥%d đồng minh" % cv)
+			"NEED_OPPOSITE_ENEMY": parts.append("có địch đối diện")
+			"FROM_TURN": parts.append("từ lượt %d" % cv)
+	var eff := str(spec.get("effectType", ""))
+	match eff:
+		"DAMAGE_DEBUFF":
+			var d := PackedStringArray()
+			if int(spec.get("hpValue", 0)) > 0:
+				d.append("%d ST%s" % [int(spec["hpValue"]), " xuyên giáp" if bool(spec.get("armorPierce", false)) else ""])
+			if int(spec.get("atkValue", 0)) > 0:
+				d.append("-%d ATK" % int(spec["atkValue"]))
+			if int(spec.get("defValue", 0)) > 0:
+				d.append("-%d DEF" % int(spec["defValue"]))
+			var st := str(spec.get("status", ""))
+			if st == "BURN":
+				d.append("Thiêu đốt %d/%dL" % [int(spec.get("statusValue", 3)), int(spec.get("statusTurns", 2))])
+			elif st == "POISON":
+				d.append("Độc %d/%dL" % [int(spec.get("statusValue", 3)), int(spec.get("statusTurns", 2))])
+			parts.append(", ".join(d))
+		"BUFF":
+			var b := PackedStringArray()
+			if int(spec.get("hpValue", 0)) > 0:
+				b.append("Hồi %d HP" % int(spec["hpValue"]))
+			if int(spec.get("maxHpValue", 0)) > 0:
+				b.append("+%d MaxHP" % int(spec["maxHpValue"]))
+			if int(spec.get("atkValue", 0)) > 0:
+				b.append("+%d ATK" % int(spec["atkValue"]))
+			if int(spec.get("defValue", 0)) > 0:
+				b.append("+%d DEF" % int(spec["defValue"]))
+			parts.append(", ".join(b))
+		"DAMAGE_IMMUNE":
+			parts.append("Miễn ST %d lần" % int(spec.get("charges", 1)))
+		"SPELL_IMMUNE":
+			if str(spec.get("durationMode", "TURNS")) == "HITS":
+				parts.append("Kháng phép %d lần" % int(spec.get("charges", 1)))
+			else:
+				parts.append("Kháng phép %d lượt" % int(spec.get("turns", 1)))
+		"SKILL_LOCK":
+			parts.append("Khóa KN %d lượt" % int(spec.get("turns", 1)))
+	return " • ".join(parts)
+
+
 func _auto_fill_description() -> void:
 	if _type_opt.selected == 0:
-		_desc_edit.text = "NT [%s]: %s | KN [%s]: %s" % [
-			_passive_name_edit.text, _passive_desc_edit.text,
-			_skill_name_edit.text, _skill_desc_edit.text,
-		]
+		var ps_spec := _collect_passive_spec()
+		var sk_spec := _collect_skill_spec()
+		if not ps_spec.is_empty():
+			_passive_desc_edit.text = _format_spec_summary(ps_spec, true)
+		if not sk_spec.is_empty():
+			_skill_desc_edit.text = _format_spec_summary(sk_spec, false)
+		var chunks := PackedStringArray()
+		if not _passive_name_edit.text.strip_edges().is_empty():
+			chunks.append("NT [%s]: %s" % [_passive_name_edit.text, _passive_desc_edit.text])
+		if not _skill_name_edit.text.strip_edges().is_empty():
+			chunks.append("KN [%s]: %s" % [_skill_name_edit.text, _skill_desc_edit.text])
+		_desc_edit.text = " | ".join(chunks)
 	else:
 		var parts: PackedStringArray = PackedStringArray()
 		if int(_power_spin.value) > 0:
 			parts.append("Gây %d ST%s" % [int(_power_spin.value), " xuyên giáp" if _pierce_chk.button_pressed else ""])
 		if int(_heal_spin.value) > 0:
 			parts.append("Hồi %d HP" % int(_heal_spin.value))
-		if int(_shield_spin.value) > 0:
-			parts.append("+%d Giáp" % int(_shield_spin.value))
+		if int(_max_hp_spin.value) > 0:
+			parts.append("+%d HP tối đa" % int(_max_hp_spin.value))
 		if int(_atk_buff_spin.value) > 0:
 			parts.append("+%d ATK" % int(_atk_buff_spin.value))
 		if int(_draw_spin.value) > 0:
@@ -1335,6 +2068,8 @@ func _reprocess_raw_model_image(orig_name: String = "") -> void:
 
 func _set_preview_mode(mode: String) -> void:
 	_preview_mode = mode
+	if _pv_test_flow != null:
+		_pv_test_flow.visible = (mode == "MODEL")
 	if _btn_test_atk != null:
 		_btn_test_atk.visible = (mode == "MODEL")
 	if _btn_test_hit != null:
@@ -1405,10 +2140,12 @@ func _build_entry_dict(for_save: bool = false) -> Dictionary:
 				"passiveCode": passive_code,
 				"passiveName": _passive_name_edit.text.strip_edges(),
 				"passiveDescription": _passive_desc_edit.text.strip_edges(),
+				"passiveSpec": _collect_passive_spec(),
 				"skillCode": skill_code,
 				"skillName": _skill_name_edit.text.strip_edges(),
 				"skillDescription": _skill_desc_edit.text.strip_edges(),
 				"skillCondition": skill_cond,
+				"skillSpec": _collect_skill_spec(),
 			},
 			"card": {
 				"code": code,
@@ -1427,8 +2164,8 @@ func _build_entry_dict(for_save: bool = false) -> Dictionary:
 		var eff: Dictionary = {"target": str(SPELL_TARGETS[_target_opt.selected]["code"])}
 		if int(_heal_spin.value) > 0:
 			eff["heal"] = int(_heal_spin.value)
-		if int(_shield_spin.value) > 0:
-			eff["shield"] = int(_shield_spin.value)
+		if int(_max_hp_spin.value) > 0:
+			eff["max_hp_buff"] = int(_max_hp_spin.value)
 		if int(_atk_buff_spin.value) > 0:
 			eff["atk_buff"] = int(_atk_buff_spin.value)
 		if int(_draw_spin.value) > 0:
@@ -1473,8 +2210,8 @@ func _refresh_preview() -> void:
 	if _preview_mode == "MODEL" and entry.has("creature"):
 		var cr: Dictionary = entry["creature"]
 		var arena_bg := Panel.new()
-		arena_bg.position = Vector2(-6, 36)
-		arena_bg.size = Vector2(226, 200)
+		arena_bg.position = Vector2(0, 12)
+		arena_bg.size = Vector2(154, 170)
 		var st := StyleBoxFlat.new()
 		st.bg_color = Color(0.20, 0.44, 0.28, 1.0)
 		st.border_width_left = 3
@@ -1491,9 +2228,9 @@ func _refresh_preview() -> void:
 
 		_preview_model_host = CreatureModelHost.new()
 		var scale_lv := int(cr.get("modelScaleLevel", CreatureDef.MODEL_SCALE_STEPS))
-		var sf := 1.25 * CreatureDef.scale_level_to_factor(scale_lv)
-		var y_drop := (1.0 - CreatureDef.scale_level_to_factor(scale_lv)) * 32.0
-		_preview_model_host.position = Vector2(113, 100 + y_drop)
+		var sf := 0.96 * CreatureDef.scale_level_to_factor(scale_lv)
+		var y_drop := (1.0 - CreatureDef.scale_level_to_factor(scale_lv)) * 22.0
+		_preview_model_host.position = Vector2(77, 86 + y_drop)
 		_preview_model_host.scale = Vector2(sf, sf)
 		arena_bg.add_child(_preview_model_host)
 		_preview_model_host.setup(
@@ -1518,7 +2255,7 @@ func _refresh_preview() -> void:
 	_preview_card = CardUI.new()
 	_preview_holder.add_child(_preview_card)
 	_preview_card.setup(0, card_def, true, false, temp_cat)
-	_preview_card.set_display_scale(1.48, false)
+	_preview_card.set_display_scale(1.0, false)
 
 
 func _on_save_card_pressed() -> void:
@@ -1709,16 +2446,28 @@ func _load_entry_for_edit(entry: Dictionary) -> void:
 		if _anim_buff_opt != null:
 			_anim_buff_opt.select(clampi(int(cr.get("animBuff", 1)), 1, CreatureDef.BUFF_ANIM_VARIANT_COUNT) - 1)
 
-		var p_code := str(cr.get("passiveCode", ""))
+		var p_spec: Dictionary = cr.get("passiveSpec", {}) if cr.get("passiveSpec", {}) is Dictionary else {}
+		var p_code := "CUSTOM_PASSIVE" if (not p_spec.is_empty() and not str(p_spec.get("effectType", "")).is_empty()) else str(cr.get("passiveCode", ""))
 		for i in range(PASSIVES.size()):
 			if str(PASSIVES[i]["code"]) == p_code:
 				_passive_opt.select(i)
 				break
-		var sk_code := str(cr.get("skillCode", ""))
+		if _custom_passive_box != null:
+			_custom_passive_box.visible = (p_code == "CUSTOM_PASSIVE")
+			if p_code == "CUSTOM_PASSIVE":
+				_load_passive_spec_into_ui(p_spec)
+
+		var sk_spec: Dictionary = cr.get("skillSpec", {}) if cr.get("skillSpec", {}) is Dictionary else {}
+		var sk_code := "CUSTOM_SKILL" if (not sk_spec.is_empty() and not str(sk_spec.get("effectType", "")).is_empty()) else str(cr.get("skillCode", ""))
 		for i in range(SKILLS.size()):
 			if str(SKILLS[i]["code"]) == sk_code:
 				_skill_opt.select(i)
 				break
+		if _custom_skill_box != null:
+			_custom_skill_box.visible = (sk_code == "CUSTOM_SKILL")
+			if sk_code == "CUSTOM_SKILL":
+				_load_skill_spec_into_ui(sk_spec)
+
 		var sc_code := str(cr.get("skillCondition", "ALWAYS"))
 		for i in range(SKILL_CONDS.size()):
 			if str(SKILL_CONDS[i]["code"]) == sc_code:
@@ -1753,7 +2502,7 @@ func _load_entry_for_edit(entry: Dictionary) -> void:
 		var eff: Dictionary = c.get("effect", {})
 		_power_spin.value = int(c.get("power", 0))
 		_heal_spin.value = int(eff.get("heal", 0))
-		_shield_spin.value = int(eff.get("shield", 0))
+		_max_hp_spin.value = int(eff.get("max_hp_buff", 0)) + int(eff.get("shield", 0))
 		_atk_buff_spin.value = int(eff.get("atk_buff", 0))
 		_draw_spin.value = int(eff.get("draw", 0))
 		_pierce_chk.button_pressed = bool(eff.get("armor_pierce", false))
