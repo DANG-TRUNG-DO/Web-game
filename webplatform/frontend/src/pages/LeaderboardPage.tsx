@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '../api/client';
+import { RefreshIcon, TrophyIcon } from '../components/Icons';
 
 export function LeaderboardPage() {
   const [selectedSlug, setSelectedSlug] = useState<string>('card-war');
@@ -30,7 +31,10 @@ export function LeaderboardPage() {
     <div className="page-container narrow">
       <div className="section-header">
         <div>
-          <span className="eyebrow">REDIS SORTED SETS &bull; EVENT-DRIVEN RANKINGS</span>
+          <span className="eyebrow">
+            <TrophyIcon width={14} height={14} />
+            <span>Event-Driven Rankings</span>
+          </span>
           <h1>Global Leaderboard</h1>
         </div>
         <button
@@ -39,7 +43,8 @@ export function LeaderboardPage() {
           onClick={() => void leaderboardQuery.refetch()}
           disabled={leaderboardQuery.isFetching}
         >
-          {leaderboardQuery.isFetching ? 'Refreshing...' : 'Refresh'}
+          <RefreshIcon width={16} height={16} />
+          <span>{leaderboardQuery.isFetching ? 'Refreshing...' : 'Refresh'}</span>
         </button>
       </div>
 
@@ -58,26 +63,28 @@ export function LeaderboardPage() {
         </div>
       )}
 
-      <div className="card">
-        {leaderboardQuery.isLoading && <p className="muted-text">Loading rankings...</p>}
+      {leaderboardQuery.isError && (
+        <div className="card error-box" role="alert">
+          <strong>Could not load leaderboard:</strong>{' '}
+          {leaderboardQuery.error instanceof Error
+            ? leaderboardQuery.error.message
+            : 'Failed to load leaderboard'}
+        </div>
+      )}
 
-        {leaderboardQuery.isError && (
-          <div className="error-box">
-            {leaderboardQuery.error instanceof Error
-              ? leaderboardQuery.error.message
-              : 'Failed to load leaderboard'}
-          </div>
-        )}
+      {!leaderboardQuery.isError && (
+        <div className="card">
+          {leaderboardQuery.isLoading && <p className="muted-text">Loading rankings...</p>}
 
-        {!leaderboardQuery.isLoading && !leaderboardQuery.isError && entries.length === 0 && (
-          <div className="center-box">
-            <h3>No Ranked Matches Yet</h3>
-            <p className="muted-text">
-              Complete a match in <code>{selectedSlug}</code> to claim the #1 spot on the Arcadia
-              leaderboard.
-            </p>
-          </div>
-        )}
+          {!leaderboardQuery.isLoading && entries.length === 0 && (
+            <div className="center-box">
+              <h3>No Ranked Matches Yet</h3>
+              <p className="muted-text">
+                Complete a match in <code>{selectedSlug}</code> to claim the #1 spot on the Arcadia
+                leaderboard.
+              </p>
+            </div>
+          )}
 
         {entries.length > 0 && (
           <div className="table-wrap">
@@ -127,7 +134,8 @@ export function LeaderboardPage() {
             </table>
           </div>
         )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

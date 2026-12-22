@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { apiClient } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { RefreshIcon } from '../components/Icons';
 
 export function ProfilePage() {
   const { isAuthenticated, isLoading, accessToken, profile, login, refreshProfile } = useAuth();
@@ -73,7 +74,7 @@ export function ProfilePage() {
 
   return (
     <div className="page-container narrow">
-      <h1>My Profile</h1>
+      <h1 className="page-title">My Profile</h1>
 
       <div className="card profile-card" style={{ marginBottom: 24 }}>
         <div className="profile-summary">
@@ -169,7 +170,8 @@ export function ProfilePage() {
             onClick={() => void activityQuery.refetch()}
             disabled={activityQuery.isFetching}
           >
-            {activityQuery.isFetching ? 'Syncing...' : 'Refresh'}
+            <RefreshIcon width={15} height={15} />
+            <span>{activityQuery.isFetching ? 'Syncing...' : 'Refresh'}</span>
           </button>
         </div>
 

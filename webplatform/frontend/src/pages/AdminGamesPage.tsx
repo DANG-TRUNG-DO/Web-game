@@ -124,7 +124,7 @@ export function AdminGamesPage() {
 
   return (
     <div className="page-container">
-      <h1>Admin — Game Catalog</h1>
+      <h1 className="page-title">Admin — Game Catalog</h1>
 
       <div className="admin-layout">
         <div className="card">
