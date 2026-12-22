@@ -97,6 +97,10 @@ func get_hero_hp(team: String) -> int:
 	return player_hero_hp if team == TEAM_PLAYER else enemy_hero_hp
 
 
+func get_hero_max_hp(team: String) -> int:
+	return player_hero_max_hp if team == TEAM_PLAYER else enemy_hero_max_hp
+
+
 func damage_hero(team: String, amount: int) -> int:
 	if amount <= 0:
 		return 0
@@ -108,3 +112,16 @@ func damage_hero(team: String, amount: int) -> int:
 		var before := enemy_hero_hp
 		enemy_hero_hp = maxi(0, enemy_hero_hp - amount)
 		return before - enemy_hero_hp
+
+
+func heal_hero(team: String, amount: int) -> int:
+	if amount <= 0:
+		return 0
+	if team == TEAM_PLAYER:
+		var before := player_hero_hp
+		player_hero_hp = mini(player_hero_max_hp, player_hero_hp + amount)
+		return player_hero_hp - before
+	else:
+		var before := enemy_hero_hp
+		enemy_hero_hp = mini(enemy_hero_max_hp, enemy_hero_hp + amount)
+		return enemy_hero_hp - before

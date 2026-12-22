@@ -336,6 +336,17 @@ func apply_display_delta(delta: Dictionary) -> void:
 				break
 		if not updated and not st_type.is_empty():
 			_disp_statuses.append({"type": st_type, "turns": st_turns, "charges": st_charges})
+	if delta.has("remove_statuses"):
+		var raw_rm: Variant = delta["remove_statuses"]
+		if raw_rm is Array:
+			var rm_set: Dictionary = {}
+			for rm in raw_rm as Array:
+				rm_set[str(rm).to_upper()] = true
+			var kept: Array[Dictionary] = []
+			for s in _disp_statuses:
+				if not rm_set.has(str(s.get("type", "")).to_upper()):
+					kept.append(s)
+			_disp_statuses = kept
 	_apply_display_ui()
 
 
@@ -894,8 +905,12 @@ func play_shield_anim(amount: int, fx_layer: Node) -> void:
 func play_buff_anim(stat_name: String, amount: int, fx_layer: Node) -> void:
 	if not is_inside_tree():
 		return
-	FloatingText.spawn(fx_layer, get_fx_center() + Vector2(0, -24), "+%d %s" % [amount, stat_name], Color(1.0, 0.86, 0.24))
-	await _play_buff_effect_anim(Color(2.0, 1.75, 0.72, 1.0))
+	var stat_lbl := "HP TỐI ĐA" if stat_name == "MAX_HP" else stat_name
+	var sign_txt := "+%d %s" % [amount, stat_lbl] if amount >= 0 else "%d %s" % [amount, stat_lbl]
+	var txt_col := Color(1.0, 0.86, 0.24) if amount >= 0 else Color(1.0, 0.40, 0.32)
+	var mod_col := Color(2.0, 1.75, 0.72, 1.0) if amount >= 0 else Color(1.85, 0.72, 0.62, 1.0)
+	FloatingText.spawn(fx_layer, get_fx_center() + Vector2(0, -24), sign_txt, txt_col)
+	await _play_buff_effect_anim(mod_col)
 
 
 func play_death_anim(fx_layer: Node) -> void:

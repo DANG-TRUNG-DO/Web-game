@@ -70,6 +70,35 @@ static func spawn_skill_cast_burst(parent: Node, pos: Vector2) -> void:
 	parent.add_child(fx)
 
 
+static func spawn_spell_vfx(parent: Node, pos: Vector2, vfx_style: String = "ARCANE") -> void:
+	if parent == null or not is_instance_valid(parent):
+		return
+	var style := vfx_style.strip_edges().to_upper()
+	var fx := CombatVfx.new()
+	fx.z_index = 126
+	fx.global_position = pos
+	match style:
+		"FIRE":
+			fx._setup(Mode.HIT_BURN, 0.34)
+		"POISON":
+			fx._setup(Mode.HIT_POISON, 0.34)
+		"LIGHTNING":
+			fx._setup(Mode.SKILL_CAST, 0.30)
+			fx.modulate = Color(1.0, 0.96, 0.45)
+		"HOLY":
+			fx._setup(Mode.SKILL_CAST, 0.36)
+			fx.modulate = Color(0.55, 1.0, 0.72)
+		"SHADOW":
+			fx._setup(Mode.HIT_MAGIC, 0.36)
+			fx.modulate = Color(0.68, 0.40, 0.95)
+		"ICE":
+			fx._setup(Mode.HIT_BLOCKED, 0.34)
+			fx.modulate = Color(0.68, 0.95, 1.0)
+		_:
+			fx._setup(Mode.HIT_MAGIC, 0.34)
+	parent.add_child(fx)
+
+
 func _setup(mode_val: int, dur: float) -> void:
 	_mode = mode_val
 	_duration = maxf(0.1, dur)

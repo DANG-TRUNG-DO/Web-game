@@ -78,6 +78,16 @@ public class PvpDeckManager {
         handInstanceIds.add("C_" + (nextCardUid++));
     }
 
+    public boolean addToHandOrDiscard(CardDefinition card) {
+        if (card == null) return false;
+        if (hand.size() >= HAND_LIMIT) {
+            discardPile.add(card);
+            return true;
+        }
+        addToHand(card);
+        return false;
+    }
+
     public CardDefinition removeFromHand(int handIndex) {
         if (handIndex < 0 || handIndex >= hand.size()) {
             return null;

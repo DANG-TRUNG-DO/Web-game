@@ -393,7 +393,16 @@ func enqueue_events(events: Array) -> void:
 				var who := "Bạn" if local_team == GameState.TEAM_PLAYER else "Đối thủ"
 				var card := _catalog.get_card(str(ev.get("cardCode", "")))
 				var card_name := card.display_name if card != null else str(ev.get("cardCode", "Phép"))
-				anim_enqueued.emit({"type": "banner", "text": "%s dùng phép: %s!" % [who, card_name]})
+				var t_ids: Array = []
+				var raw_t_ids: Variant = ev.get("targetIds", [])
+				if raw_t_ids is Array:
+					t_ids = (raw_t_ids as Array).duplicate()
+				anim_enqueued.emit({
+					"type": "banner",
+					"text": "%s dùng phép: %s!" % [who, card_name],
+					"spell_vfx": SpellSpec.get_vfx_style(card),
+					"target_ids": t_ids,
+				})
 			"SKILL_ACTIVATED":
 				var local_team := team_to_local(str(ev.get("team", "")))
 				var who := "Bạn" if local_team == GameState.TEAM_PLAYER else "Đối thủ"
@@ -438,6 +447,15 @@ func enqueue_events(events: Array) -> void:
 				if ev.has("remainingHp"):
 					hero_ev["remaining_hp"] = int(ev["remainingHp"])
 				anim_enqueued.emit(hero_ev)
+			"HERO_HEALED":
+				var hh_ev := {
+					"type": "hero_heal",
+					"team": team_to_local(str(ev.get("team", ""))),
+					"amount": int(ev.get("amount", 0)),
+				}
+				if ev.has("remainingHp"):
+					hh_ev["remaining_hp"] = int(ev["remainingHp"])
+				anim_enqueued.emit(hh_ev)
 			"CREATURE_HEALED":
 				anim_enqueued.emit({"type": "heal", "creature_id": str(ev.get("creatureId", "")), "amount": int(ev.get("amount", 0))})
 			"CREATURE_SHIELDED":
@@ -456,6 +474,32 @@ func enqueue_events(events: Array) -> void:
 					"status_type": str(ev.get("statusType", "")),
 					"turns": int(ev.get("turns", 0)),
 					"value": int(ev.get("value", 0)),
+				})
+			"CREATURE_STATUS_REMOVED":
+				var rm_list: Array = []
+				var raw_rm: Variant = ev.get("statuses", [])
+				if raw_rm is Array:
+					rm_list = (raw_rm as Array).duplicate()
+				anim_enqueued.emit({
+					"type": "status_removed",
+					"creature_id": str(ev.get("creatureId", "")),
+					"statuses": rm_list,
+					"kind": str(ev.get("kind", "CLEANSE")),
+				})
+			"CREATURE_BOUNCED":
+				anim_enqueued.emit({
+					"type": "bounce",
+					"team": team_to_local(str(ev.get("team", ""))),
+					"land_index": int(ev.get("landIndex", 0)),
+					"creature_id": str(ev.get("creatureId", "")),
+					"to_discard": bool(ev.get("toDiscard", false)),
+				})
+			"CREATURE_COOLDOWN_CHANGED":
+				anim_enqueued.emit({
+					"type": "cooldown_changed",
+					"creature_id": str(ev.get("creatureId", "")),
+					"cooldown_left": int(ev.get("cooldownLeft", 0)),
+					"delta": int(ev.get("delta", 0)),
 				})
 			"CREATURE_IMMUNE":
 				anim_enqueued.emit({

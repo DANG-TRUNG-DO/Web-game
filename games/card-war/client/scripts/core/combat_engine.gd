@@ -19,10 +19,14 @@ signal skill_activated(team: String, creature_id: String, skill_name: String)
 signal attack_executed(attacker_id: String, target_id: String, target_land: int, hit_hero: bool)
 signal creature_damaged(creature_id: String, hp_damage: int, shield_absorbed: int, source_type: String)
 signal hero_damaged(team: String, damage: int, remaining_hp: int)
+signal hero_healed(team: String, amount: int, remaining_hp: int)
 signal creature_healed(creature_id: String, amount: int)
 signal creature_shielded(creature_id: String, amount: int)
 signal creature_buffed(creature_id: String, stat_name: String, amount: int)
 signal creature_status_applied(creature_id: String, status_type: String, turns: int, value: int)
+signal creature_status_removed(creature_id: String, statuses: PackedStringArray, kind: String)
+signal creature_bounced(team: String, land_index: int, creature_id: String, card_code: String, to_discard: bool)
+signal creature_cooldown_changed(creature_id: String, cooldown_left: int, delta: int)
 signal creature_immune(creature_id: String, status_type: String)
 signal creature_died(team: String, land_index: int, creature_id: String)
 signal match_ended(winner: String, summary: Dictionary)
@@ -192,7 +196,7 @@ func recall_creature(team: String, land_index: int) -> bool:
 # BƯỚC 3: SỬ DỤNG LÁ BÀI PHÉP (KHÓA BƯỚC ĐẶT QUÁI VẬT)
 # ==============================================================================
 
-func can_cast_spell(team: String, hand_index: int, target_id: String = "") -> Dictionary:
+func can_start_cast_spell(team: String, hand_index: int) -> Dictionary:
 	if state == null or turn_manager.is_game_over():
 		return {"ok": false, "reason": "Trận đấu đã kết thúc"}
 	if state.active_team != team:
@@ -207,26 +211,163 @@ func can_cast_spell(team: String, hand_index: int, target_id: String = "") -> Di
 	if not card.is_spell_card():
 		return {"ok": false, "reason": "Đây không phải lá bài phép"}
 
-	var mode := card.get_target_mode()
-	if mode == "SINGLE_ENEMY":
-		var t := state.get_creature_by_id(target_id)
-		if t == null or not t.is_alive() or t.team == team:
-			return {"ok": false, "reason": "Cần chọn 1 quái vật phe địch đang sống"}
-	elif mode == "SINGLE_ALLY":
-		var t := state.get_creature_by_id(target_id)
-		if t == null or not t.is_alive() or t.team != team:
-			return {"ok": false, "reason": "Cần chọn 1 quái vật phe ta đang sống"}
-	elif mode == "ALL_ENEMIES" and state.get_alive_creatures(state.get_enemy_team(team)).is_empty():
-		return {"ok": false, "reason": "Không có quái vật địch trên sân"}
-	elif mode == "ALL_ALLIES" and state.get_alive_creatures(team).is_empty():
-		return {"ok": false, "reason": "Không có quái vật đồng minh trên sân"}
+	var spec := card.get_spell_spec()
+	var cond_chk := _check_spell_cast_condition(team, spec)
+	if not bool(cond_chk["ok"]):
+		return cond_chk
+
+	var raw_steps: Variant = spec.get("steps", [])
+	var total_pay_hp := 0
+	var sac_cost_count := 0
+	if raw_steps is Array:
+		for item in raw_steps as Array:
+			if not (item is Dictionary):
+				continue
+			var step: Dictionary = item
+			if str(step.get("role", SpellSpec.ROLE_EFFECT)) != SpellSpec.ROLE_COST:
+				continue
+			var eff_type := str(step.get("effectType", ""))
+			if eff_type == "PAY_HERO_HP":
+				total_pay_hp += maxi(1, int(step.get("amount", 0)))
+			elif eff_type == "SACRIFICE_ALLY":
+				sac_cost_count += 1
+	if total_pay_hp > 0 and state.get_hero_hp(team) <= total_pay_hp:
+		return {"ok": false, "reason": "HP Chủ Tướng không đủ để trả giá (%d HP)" % total_pay_hp}
+	if sac_cost_count > 0 and state.get_alive_creatures(team).size() < sac_cost_count:
+		return {"ok": false, "reason": "Cần có đồng minh để hiến tế!"}
+
+	var slots: Array = spec.get("targetSlots", []) if spec.get("targetSlots", []) is Array else []
+	if not slots.is_empty():
+		var cands_0 := _get_valid_slot_candidates(team, str((slots[0] as Dictionary).get("filter", "ENEMY_CREATURE")))
+		if cands_0.is_empty():
+			return {"ok": false, "reason": _slot_mismatch_message(str((slots[0] as Dictionary).get("filter", "ENEMY_CREATURE")))}
+		if slots.size() >= 2:
+			var s1: Dictionary = slots[1]
+			var flt_1 := str(s1.get("filter", "ENEMY_CREATURE"))
+			var cands_1 := _get_valid_slot_candidates(team, flt_1)
+			if cands_1.is_empty():
+				return {"ok": false, "reason": _slot_mismatch_message(flt_1)}
+			if bool(s1.get("distinct", false)):
+				var found_pair := false
+				for a in cands_0:
+					for b in cands_1:
+						if a.id != b.id:
+							found_pair = true
+							break
+					if found_pair:
+						break
+				if not found_pair:
+					return {"ok": false, "reason": "Cần 2 mục tiêu khác nhau trên sân"}
+	else:
+		return _check_no_slot_dead_cast(team, spec)
 
 	return {"ok": true, "reason": ""}
 
 
-func cast_spell(team: String, hand_index: int, target_id: String = "") -> bool:
-	var check := can_cast_spell(team, hand_index, target_id)
-	if not check["ok"]:
+func can_cast_spell(
+	team: String,
+	hand_index: int,
+	target_id: String = "",
+	target_ids: PackedStringArray = PackedStringArray()
+) -> Dictionary:
+	if state == null or turn_manager.is_game_over():
+		return {"ok": false, "reason": "Trận đấu đã kết thúc"}
+	if state.active_team != team:
+		return {"ok": false, "reason": "Chưa tới lượt của bạn"}
+	if team == GameState.TEAM_PLAYER and not turn_manager.can_cast_spell():
+		return {"ok": false, "reason": "Đã qua bước Dùng Phép trong lượt này!"}
+
+	var deck := state.get_deck(team)
+	if hand_index < 0 or hand_index >= deck.hand.size():
+		return {"ok": false, "reason": "Lá bài không hợp lệ"}
+	var card: CardDef = deck.hand[hand_index]
+	if not card.is_spell_card():
+		return {"ok": false, "reason": "Đây không phải lá bài phép"}
+
+	var spec := card.get_spell_spec()
+	var cond_chk := _check_spell_cast_condition(team, spec)
+	if not bool(cond_chk["ok"]):
+		return cond_chk
+
+	var clean_ids := _normalize_target_ids(target_id, target_ids)
+	var slots: Array = spec.get("targetSlots", []) if spec.get("targetSlots", []) is Array else []
+	var steps: Array = spec.get("steps", []) if spec.get("steps", []) is Array else []
+
+	var bound_slots: Dictionary = {}
+	var slot_teams: Dictionary = {}
+	var slot_land_indices: Dictionary = {}
+	for i in range(slots.size()):
+		var slot: Dictionary = slots[i]
+		var slot_id := str(slot.get("id", "T%d" % i))
+		var flt := str(slot.get("filter", "ENEMY_CREATURE"))
+		var distinct := bool(slot.get("distinct", false))
+		if i >= clean_ids.size():
+			return {"ok": false, "reason": _slot_mismatch_message(flt)}
+		var t := state.get_creature_by_id(clean_ids[i])
+		if t == null or not t.is_alive() or not _matches_slot_filter(team, t, flt):
+			return {"ok": false, "reason": _slot_mismatch_message(flt)}
+		if distinct and bound_slots.values().has(t.id):
+			return {"ok": false, "reason": "Mục tiêu thứ 2 phải khác mục tiêu thứ 1"}
+		bound_slots[slot_id] = t.id
+		slot_teams[slot_id] = t.team
+		slot_land_indices[slot_id] = t.land_index
+
+	# Tiền kiểm tra cộng dồn tất cả bước COST
+	var total_pay_hp := 0
+	var claimed_sac_ids: Dictionary = {}
+	for item in steps:
+		if not (item is Dictionary):
+			continue
+		var step: Dictionary = item
+		if str(step.get("role", SpellSpec.ROLE_EFFECT)) != SpellSpec.ROLE_COST:
+			continue
+		var eff_type := str(step.get("effectType", ""))
+		if eff_type == "PAY_HERO_HP":
+			total_pay_hp += maxi(1, int(step.get("amount", 0)))
+		elif eff_type == "SACRIFICE_ALLY":
+			var sac_tm := str(step.get("targetMode", "")).to_upper()
+			var found_unclaimed_ally := false
+			if sac_tm == "T0" or sac_tm == "T1":
+				var sac_targets := _resolve_spell_step_targets(team, step, bound_slots, slot_teams, slot_land_indices)
+				for st in sac_targets:
+					if st.is_alive() and st.team == team and not claimed_sac_ids.has(st.id):
+						found_unclaimed_ally = true
+						claimed_sac_ids[st.id] = true
+						break
+			elif sac_tm == "ALL_ALLIES":
+				for st in state.get_alive_creatures(team):
+					if not claimed_sac_ids.has(st.id):
+						found_unclaimed_ally = true
+						claimed_sac_ids[st.id] = true
+			else:
+				var norm_fac := SpellSpec.normalize_faction(str(step.get("faction", "")))
+				for st in state.get_alive_creatures(team):
+					if claimed_sac_ids.has(st.id):
+						continue
+					if sac_tm == "FACTION_ALLIES" and SpellSpec.normalize_faction(st.def.faction) != norm_fac:
+						continue
+					found_unclaimed_ally = true
+					claimed_sac_ids[st.id] = true
+					break
+			if not found_unclaimed_ally:
+				return {"ok": false, "reason": "Cần có đồng minh để hiến tế!"}
+	if total_pay_hp > 0 and state.get_hero_hp(team) <= total_pay_hp:
+		return {"ok": false, "reason": "HP Chủ Tướng không đủ để trả giá (%d HP)" % total_pay_hp}
+
+	if slots.is_empty():
+		return _check_no_slot_dead_cast(team, spec)
+
+	return {"ok": true, "reason": ""}
+
+
+func cast_spell(
+	team: String,
+	hand_index: int,
+	target_id: String = "",
+	target_ids: PackedStringArray = PackedStringArray()
+) -> bool:
+	var check := can_cast_spell(team, hand_index, target_id, target_ids)
+	if not bool(check["ok"]):
 		return false
 
 	# Tiến lên bước SPELL -> khóa bước Đặt Quái Vật & Thu hồi
@@ -238,15 +379,65 @@ func cast_spell(team: String, hand_index: int, target_id: String = "") -> bool:
 	var card := deck.discard_from_hand(hand_index)
 	state.cards_played_count += 1
 
-	var targets := _resolve_spell_targets(team, card, target_id)
-	var target_ids := PackedStringArray()
-	for t in targets:
-		target_ids.append(t.id)
+	var spec := card.get_spell_spec()
+	var clean_ids := _normalize_target_ids(target_id, target_ids)
+	var slots: Array = spec.get("targetSlots", []) if spec.get("targetSlots", []) is Array else []
+	var steps: Array = spec.get("steps", []) if spec.get("steps", []) is Array else []
 
-	spell_cast.emit(team, card, target_ids)
-	_execute_spell_effects(team, card, targets)
+	var bound_slots: Dictionary = {}
+	var slot_teams: Dictionary = {}
+	var slot_land_indices: Dictionary = {}
+	for i in range(slots.size()):
+		var slot: Dictionary = slots[i]
+		var slot_id := str(slot.get("id", "T%d" % i))
+		var t := state.get_creature_by_id(clean_ids[i])
+		if t != null:
+			bound_slots[slot_id] = t.id
+			slot_teams[slot_id] = t.team
+			slot_land_indices[slot_id] = t.land_index
+
+	var event_target_ids := PackedStringArray()
+	if not bound_slots.is_empty():
+		for k in bound_slots.keys():
+			event_target_ids.append(str(bound_slots[k]))
+	else:
+		for item in steps:
+			if not (item is Dictionary):
+				continue
+			var step: Dictionary = item
+			if str(step.get("role", SpellSpec.ROLE_EFFECT)) != SpellSpec.ROLE_EFFECT:
+				continue
+			var tm := str(step.get("targetMode", ""))
+			if tm in ["SELF_PLAYER", "SELF_HERO", "ENEMY_HERO"]:
+				continue
+			var first_targets := _resolve_spell_step_targets(team, step, bound_slots, slot_teams, slot_land_indices)
+			for t in first_targets:
+				if not event_target_ids.has(t.id):
+					event_target_ids.append(t.id)
+			if not event_target_ids.is_empty():
+				break
+
+	spell_cast.emit(team, card, event_target_ids)
+
+	var ctx := {
+		"slots": bound_slots,
+		"slot_teams": slot_teams,
+		"slot_land_indices": slot_land_indices,
+		"last_damage_dealt": 0,
+		"total_damage_dealt": 0,
+		"last_killed_count": 0,
+		"any_killed": false,
+		"last_removed_status_count": 0,
+		"blocked_by_immune": {},
+		"bounced_teams": {},
+	}
+	_execute_spell_v2(team, card, spec, ctx)
 
 	hand_updated.emit(team)
+	var bounced_teams: Dictionary = ctx["bounced_teams"]
+	for bt in bounced_teams.keys():
+		if str(bt) != team:
+			hand_updated.emit(str(bt))
 	board_updated.emit()
 	_check_win_condition()
 	return true
@@ -794,61 +985,444 @@ func _execute_skill_spec(caster: CreatureInstance, spec: Dictionary, manual_targ
 				_apply_status_with_event(t, "SKILL_LOCK", maxi(1, turns), 0, 0)
 
 
-func _execute_spell_effects(team: String, card: CardDef, targets: Array[CreatureInstance]) -> void:
-	var eff := card.effect
-	var armor_pierce := bool(eff.get("armor_pierce", false))
-	var status_type := str(eff.get("status", ""))
-	var status_turns := int(eff.get("status_turns", 0))
-	var status_value := int(eff.get("status_value", 0))
-	var heal_amt := int(eff.get("heal", 0))
-	var max_hp_buff := int(eff.get("max_hp_buff", 0)) + int(eff.get("shield", 0))
-	var atk_buff := int(eff.get("atk_buff", 0))
-	var draw_amt := int(eff.get("draw", 0))
+func _check_spell_cast_condition(team: String, spec: Dictionary) -> Dictionary:
+	var raw_cond: Variant = spec.get("castCondition", {})
+	if not (raw_cond is Dictionary):
+		return {"ok": true, "reason": ""}
+	var cond: Dictionary = raw_cond
+	var ct := str(cond.get("type", "NONE")).to_upper()
+	var cv := int(cond.get("value", 0))
+	var cf := SpellSpec.normalize_faction(str(cond.get("faction", "")))
+	match ct:
+		"FROM_TURN":
+			var req_turn := maxi(1, cv)
+			if state.turn_number < req_turn:
+				return {"ok": false, "reason": "Chỉ dùng được từ Lượt %d trở đi" % req_turn}
+		"MIN_ALLIES":
+			var need := maxi(1, cv)
+			if state.get_alive_creatures(team).size() < need:
+				return {"ok": false, "reason": "Cần có ít nhất %d đồng minh trên sân" % need}
+		"HAS_FACTION":
+			var matched := false
+			for ally in state.get_alive_creatures(team):
+				if SpellSpec.normalize_faction(ally.def.faction) == cf:
+					matched = true
+					break
+			if not matched:
+				return {"ok": false, "reason": "Cần có đồng minh hệ %s trên sân" % SpellSpec.faction_label(cf)}
+		"HERO_HP_BELOW_PCT":
+			var pct := clampi(cv if cv > 0 else 50, 1, 100)
+			if state.get_hero_hp(team) * 100 >= state.get_hero_max_hp(team) * pct:
+				return {"ok": false, "reason": "Chỉ dùng được khi HP Chủ Tướng dưới %d%%" % pct}
+	return {"ok": true, "reason": ""}
 
-	if card.power > 0:
-		for t in targets:
-			if not t.is_alive():
-				continue
-			if t.team != team and EffectResolver.consume_spell_immune(t):
-				creature_immune.emit(t.id, "SPELL_IMMUNE")
-				continue
-			_apply_damage_with_event(t, card.power, armor_pierce, "SPELL")
-			if t.is_alive() and not status_type.is_empty():
-				_apply_status_with_event(t, status_type, status_turns, status_value)
-	else:
-		for t in targets:
-			if not t.is_alive():
-				continue
-			if t.team != team and EffectResolver.consume_spell_immune(t):
-				creature_immune.emit(t.id, "SPELL_IMMUNE")
-				continue
-			if max_hp_buff > 0:
-				var gained := EffectResolver.apply_max_hp_buff(t, max_hp_buff)
-				if gained > 0:
-					creature_buffed.emit(t.id, "MAX_HP", gained)
-			if heal_amt > 0:
-				var healed := EffectResolver.apply_heal(t, heal_amt)
+
+func _check_no_slot_dead_cast(team: String, spec: Dictionary) -> Dictionary:
+	var steps: Array = spec.get("steps", []) if spec.get("steps", []) is Array else []
+	var has_global_effect := false
+	var any_creature_target := false
+	var saw_all_enemies := false
+	var saw_all_allies := false
+	var empty_map: Dictionary = {}
+	for item in steps:
+		if not (item is Dictionary):
+			continue
+		var step: Dictionary = item
+		if str(step.get("role", SpellSpec.ROLE_EFFECT)) != SpellSpec.ROLE_EFFECT:
+			continue
+		if str(step.get("runIf", SpellSpec.RUN_ALWAYS)) != SpellSpec.RUN_ALWAYS:
+			continue
+		var tm := str(step.get("targetMode", ""))
+		if tm in ["SELF_PLAYER", "SELF_HERO", "ENEMY_HERO"]:
+			has_global_effect = true
+			break
+		if tm == "ALL_ENEMIES":
+			saw_all_enemies = true
+		if tm == "ALL_ALLIES":
+			saw_all_allies = true
+		if not _resolve_spell_step_targets(team, step, empty_map, empty_map, empty_map).is_empty():
+			any_creature_target = true
+	if not has_global_effect and not any_creature_target:
+		if saw_all_enemies and state.get_alive_creatures(state.get_enemy_team(team)).is_empty():
+			return {"ok": false, "reason": "Không có quái vật địch trên sân"}
+		if saw_all_allies and state.get_alive_creatures(team).is_empty():
+			return {"ok": false, "reason": "Không có quái vật đồng minh trên sân"}
+		return {"ok": false, "reason": "Không có mục tiêu hợp lệ trên sân"}
+	return {"ok": true, "reason": ""}
+
+
+func _normalize_target_ids(target_id: String, target_ids: PackedStringArray) -> PackedStringArray:
+	var out := PackedStringArray()
+	if not target_ids.is_empty():
+		for tid in target_ids:
+			var s := str(tid).strip_edges()
+			if not s.is_empty():
+				out.append(s)
+	elif not target_id.strip_edges().is_empty():
+		out.append(target_id.strip_edges())
+	return out
+
+
+func _matches_slot_filter(team: String, t: CreatureInstance, flt: String) -> bool:
+	if t == null or not t.is_alive():
+		return false
+	match flt.to_upper():
+		"ENEMY_CREATURE":
+			return t.team != team
+		"ALLY_CREATURE":
+			return t.team == team
+		"ANY_CREATURE":
+			return true
+		_:
+			return false
+
+
+func _get_valid_slot_candidates(team: String, flt: String) -> Array[CreatureInstance]:
+	var out: Array[CreatureInstance] = []
+	for c in state.get_alive_creatures(team):
+		if _matches_slot_filter(team, c, flt):
+			out.append(c)
+	for c in state.get_alive_creatures(state.get_enemy_team(team)):
+		if _matches_slot_filter(team, c, flt):
+			out.append(c)
+	return out
+
+
+func _slot_mismatch_message(flt: String) -> String:
+	match flt.to_upper():
+		"ENEMY_CREATURE":
+			return "Cần chọn 1 quái vật phe địch đang sống"
+		"ALLY_CREATURE":
+			return "Cần chọn 1 quái vật phe ta đang sống"
+		"ANY_CREATURE":
+			return "Cần chọn 1 quái vật đang sống"
+		_:
+			return "Mục tiêu không hợp lệ"
+
+
+func _resolve_spell_step_targets(
+	team: String,
+	step: Dictionary,
+	bound_slots: Dictionary,
+	slot_teams: Dictionary,
+	slot_land_indices: Dictionary
+) -> Array[CreatureInstance]:
+	var out: Array[CreatureInstance] = []
+	var enemy_team := state.get_enemy_team(team)
+	var mode := str(step.get("targetMode", "")).to_upper()
+	var norm_faction := SpellSpec.normalize_faction(str(step.get("faction", "")))
+	match mode:
+		"T0":
+			var id0 := str(bound_slots.get("T0", ""))
+			var t0 := state.get_creature_by_id(id0)
+			if t0 != null and t0.is_alive():
+				out.append(t0)
+		"T1":
+			var id1 := str(bound_slots.get("T1", ""))
+			var t1 := state.get_creature_by_id(id1)
+			if t1 != null and t1.is_alive():
+				out.append(t1)
+		"ADJACENT_TO_T0":
+			var t0_team := str(slot_teams.get("T0", ""))
+			var t0_land := int(slot_land_indices.get("T0", -1))
+			if not t0_team.is_empty() and t0_land >= 0:
+				for adj_idx in [t0_land - 1, t0_land + 1]:
+					var adj := state.get_creature_at(t0_team, adj_idx)
+					if adj != null and adj.is_alive():
+						out.append(adj)
+		"ALL_ENEMIES":
+			out = state.get_alive_creatures(enemy_team)
+		"ALL_ALLIES":
+			out = state.get_alive_creatures(team)
+		"ALL_CREATURES":
+			for c in state.get_alive_creatures(team):
+				out.append(c)
+			for c in state.get_alive_creatures(enemy_team):
+				out.append(c)
+		"FACTION_ALLIES":
+			for c in state.get_alive_creatures(team):
+				if SpellSpec.normalize_faction(c.def.faction) == norm_faction:
+					out.append(c)
+		"FACTION_ENEMIES":
+			for c in state.get_alive_creatures(enemy_team):
+				if SpellSpec.normalize_faction(c.def.faction) == norm_faction:
+					out.append(c)
+		"LOWEST_HP_ALLY":
+			var p := _pick_by_stat(state.get_alive_creatures(team), "HP", true)
+			if p != null:
+				out.append(p)
+		"LOWEST_ATK_ALLY":
+			var p := _pick_by_stat(state.get_alive_creatures(team), "ATK", true)
+			if p != null:
+				out.append(p)
+		"LOWEST_DEF_ALLY":
+			var p := _pick_by_stat(state.get_alive_creatures(team), "DEF", true)
+			if p != null:
+				out.append(p)
+		"HIGHEST_ATK_ALLY":
+			var p := _pick_by_stat(state.get_alive_creatures(team), "ATK", false)
+			if p != null:
+				out.append(p)
+		"LOWEST_HP_ENEMY":
+			var p := _pick_by_stat(state.get_alive_creatures(enemy_team), "HP", true)
+			if p != null:
+				out.append(p)
+		"HIGHEST_ATK_ENEMY":
+			var p := _pick_by_stat(state.get_alive_creatures(enemy_team), "ATK", false)
+			if p != null:
+				out.append(p)
+		"LOWEST_DEF_ENEMY":
+			var p := _pick_by_stat(state.get_alive_creatures(enemy_team), "DEF", true)
+			if p != null:
+				out.append(p)
+	return out
+
+
+func _execute_spell_v2(team: String, card: CardDef, spec: Dictionary, ctx: Dictionary) -> void:
+	var enemy_team := state.get_enemy_team(team)
+	var steps: Array = spec.get("steps", []) if spec.get("steps", []) is Array else []
+	var bound_slots: Dictionary = ctx["slots"]
+	var slot_teams: Dictionary = ctx["slot_teams"]
+	var slot_land_indices: Dictionary = ctx["slot_land_indices"]
+	var blocked_by_immune: Dictionary = ctx["blocked_by_immune"]
+	var bounced_teams: Dictionary = ctx["bounced_teams"]
+
+	for item in steps:
+		if not (item is Dictionary):
+			continue
+		var step: Dictionary = item
+		var run_if := str(step.get("runIf", SpellSpec.RUN_ALWAYS)).to_upper()
+		if run_if == SpellSpec.RUN_ON_KILL and not bool(ctx["any_killed"]):
+			continue
+		if run_if == SpellSpec.RUN_ON_HIT and int(ctx["total_damage_dealt"]) <= 0:
+			continue
+
+		ctx["last_damage_dealt"] = 0
+		ctx["last_killed_count"] = 0
+		ctx["last_removed_status_count"] = 0
+
+		var eff_type := str(step.get("effectType", "")).to_upper()
+		var target_mode := str(step.get("targetMode", "")).to_upper()
+		var amount := int(step.get("amount", 0))
+
+		match eff_type:
+			"PAY_HERO_HP":
+				var cost_hp := maxi(1, amount)
+				var dealt := state.damage_hero(team, cost_hp)
+				if dealt > 0:
+					hero_damaged.emit(team, dealt, state.get_hero_hp(team))
+			"SACRIFICE_ALLY":
+				var sac_targets := _resolve_spell_step_targets(team, step, bound_slots, slot_teams, slot_land_indices)
+				for t in sac_targets:
+					if not t.is_alive() or t.team != team:
+						continue
+					var was_silenced := t.is_blocked(StatusRegistry.BLOCK_PASSIVE)
+					var prev_hp := t.hp
+					t.hp = 0
+					t.shield = 0
+					t.statuses.clear()
+					t.stat_modifiers.clear()
+					creature_damaged.emit(t.id, prev_hp, 0, "COST")
+					_handle_creature_death(t, was_silenced)
+			"DRAW":
+				if amount > 0:
+					state.get_deck(team).draw(amount)
+			"DAMAGE_HERO":
+				var dmg_team := team if target_mode == "SELF_HERO" else enemy_team
+				var dealt_h := state.damage_hero(dmg_team, maxi(0, amount))
+				if dealt_h > 0:
+					hero_damaged.emit(dmg_team, dealt_h, state.get_hero_hp(dmg_team))
+					if dmg_team != team:
+						ctx["last_damage_dealt"] = int(ctx["last_damage_dealt"]) + dealt_h
+						ctx["total_damage_dealt"] = int(ctx["total_damage_dealt"]) + dealt_h
+			"HEAL_HERO":
+				var heal_team := enemy_team if target_mode == "ENEMY_HERO" else team
+				var healed_h := state.heal_hero(heal_team, maxi(0, amount))
+				if healed_h > 0:
+					hero_healed.emit(heal_team, healed_h, state.get_hero_hp(heal_team))
+			_:
+				var targets := _resolve_spell_step_targets(team, step, bound_slots, slot_teams, slot_land_indices)
+				var hostile := SpellSpec.is_step_hostile(step)
+				for t in targets:
+					if not t.is_alive():
+						continue
+					if hostile and t.team != team:
+						if blocked_by_immune.has(t.id):
+							continue
+						if EffectResolver.consume_spell_immune(t):
+							blocked_by_immune[t.id] = true
+							creature_immune.emit(t.id, StatusRegistry.SPELL_IMMUNE)
+							continue
+					_apply_spell_step_to_creature(team, card.code, step, t, ctx, bounced_teams)
+
+
+func _apply_spell_step_to_creature(
+	team: String,
+	card_code: String,
+	step: Dictionary,
+	t: CreatureInstance,
+	ctx: Dictionary,
+	bounced_teams: Dictionary
+) -> void:
+	var eff_type := str(step.get("effectType", "")).to_upper()
+	var amount := int(step.get("amount", 0))
+	var turns := int(step.get("turns", 0))
+	var armor_pierce := bool(step.get("armorPierce", false))
+
+	match eff_type:
+		"DAMAGE":
+			var res := _apply_damage_with_event_result(t, amount, armor_pierce, "SPELL")
+			if not bool(res.get("immune", false)):
+				var total_hit := int(res.get("hp_damage", 0)) + int(res.get("shield_absorbed", 0))
+				ctx["last_damage_dealt"] = int(ctx["last_damage_dealt"]) + total_hit
+				ctx["total_damage_dealt"] = int(ctx["total_damage_dealt"]) + total_hit
+				if bool(res.get("died", false)):
+					ctx["last_killed_count"] = int(ctx["last_killed_count"]) + 1
+					ctx["any_killed"] = true
+		"EXECUTE":
+			var pct := clampi(int(step.get("thresholdPct", 30)) if int(step.get("thresholdPct", 0)) > 0 else 30, 1, 100)
+			if t.hp * 100 <= t.max_hp * pct:
+				var was_silenced := t.is_blocked(StatusRegistry.BLOCK_PASSIVE)
+				var prev_hp := t.hp
+				t.hp = 0
+				t.shield = 0
+				t.statuses.clear()
+				t.stat_modifiers.clear()
+				creature_damaged.emit(t.id, prev_hp, 0, "SPELL")
+				_handle_creature_death(t, was_silenced)
+				ctx["last_damage_dealt"] = int(ctx["last_damage_dealt"]) + prev_hp
+				ctx["total_damage_dealt"] = int(ctx["total_damage_dealt"]) + prev_hp
+				ctx["last_killed_count"] = int(ctx["last_killed_count"]) + 1
+				ctx["any_killed"] = true
+			else:
+				var fb := int(step.get("fallbackDamage", 0))
+				if fb > 0:
+					var res_fb := _apply_damage_with_event_result(t, fb, armor_pierce, "SPELL")
+					if not bool(res_fb.get("immune", false)):
+						var total_fb := int(res_fb.get("hp_damage", 0)) + int(res_fb.get("shield_absorbed", 0))
+						ctx["last_damage_dealt"] = int(ctx["last_damage_dealt"]) + total_fb
+						ctx["total_damage_dealt"] = int(ctx["total_damage_dealt"]) + total_fb
+						if bool(res_fb.get("died", false)):
+							ctx["last_killed_count"] = int(ctx["last_killed_count"]) + 1
+							ctx["any_killed"] = true
+		"HEAL":
+			if amount > 0:
+				var healed := EffectResolver.apply_heal(t, amount)
 				if healed > 0:
 					creature_healed.emit(t.id, healed)
-			if atk_buff != 0:
-				var delta := EffectResolver.apply_atk_buff(t, atk_buff)
-				if delta != 0:
-					creature_buffed.emit(t.id, "ATK", delta)
-			if not status_type.is_empty():
-				_apply_status_with_event(t, status_type, status_turns, status_value)
-
-	if draw_amt > 0:
-		state.get_deck(team).draw(draw_amt)
+		"STAT_BUFF":
+			var stat_b := str(step.get("stat", "ATK")).to_upper()
+			if amount > 0:
+				var delta_b := 0
+				if stat_b == "MAX_HP":
+					delta_b = EffectResolver.apply_max_hp_buff(t, amount)
+				elif turns > 0:
+					stat_b = "DEF" if stat_b == "DEF" else "ATK"
+					delta_b = EffectResolver.apply_timed_stat_modifier(t, stat_b, "ADD", amount, turns, "", "SPELL_" + card_code)
+				elif stat_b == "DEF":
+					delta_b = EffectResolver.apply_def_buff(t, amount)
+				else:
+					stat_b = "ATK"
+					delta_b = EffectResolver.apply_atk_buff(t, amount)
+				if delta_b != 0:
+					creature_buffed.emit(t.id, stat_b, delta_b)
+		"STAT_DEBUFF":
+			var stat_d := "DEF" if str(step.get("stat", "ATK")).to_upper() == "DEF" else "ATK"
+			var op_d := "SET" if str(step.get("op", "ADD")).to_upper() == "SET" else "ADD"
+			var delta_d := 0
+			if op_d == "SET":
+				var set_val := maxi(0 if stat_d == "DEF" else 1, amount)
+				if turns > 0:
+					delta_d = EffectResolver.apply_timed_stat_modifier(t, stat_d, "SET", set_val, turns, "", "SPELL_" + card_code)
+				else:
+					var before_s := t.defense if stat_d == "DEF" else t.atk
+					if stat_d == "DEF":
+						t.defense = set_val
+						delta_d = t.defense - before_s
+					else:
+						t.atk = set_val
+						delta_d = t.atk - before_s
+			elif amount > 0:
+				if turns > 0:
+					delta_d = EffectResolver.apply_timed_stat_modifier(t, stat_d, "ADD", -amount, turns, "", "SPELL_" + card_code)
+				elif stat_d == "DEF":
+					delta_d = EffectResolver.apply_def_buff(t, -amount)
+				else:
+					delta_d = EffectResolver.apply_atk_buff(t, -amount)
+			if delta_d != 0:
+				creature_buffed.emit(t.id, stat_d, delta_d)
+		"APPLY_STATUS":
+			var st_code := str(step.get("status", "")).to_upper()
+			if not st_code.is_empty():
+				var st_charges := int(step.get("charges", 0))
+				var st_val := maxi(0, int(step.get("value", 0)))
+				if st_code == StatusRegistry.DAMAGE_IMMUNE or (st_code == StatusRegistry.SPELL_IMMUNE and st_charges > 0):
+					_apply_status_with_event(t, st_code, 0, 0, maxi(1, st_charges))
+				else:
+					_apply_status_with_event(t, st_code, maxi(1, turns), st_val, 0)
+		"CLEANSE":
+			var c_tag := str(step.get("tag", ""))
+			var c_max := int(step.get("maxRemove", 0))
+			var removed_c := EffectResolver.cleanse_debuffs(t, c_tag, c_max)
+			if not removed_c.is_empty():
+				ctx["last_removed_status_count"] = int(ctx["last_removed_status_count"]) + removed_c.size()
+				var packed_c := PackedStringArray()
+				for s in removed_c:
+					packed_c.append(s)
+				creature_status_removed.emit(t.id, packed_c, "CLEANSE")
+		"DISPEL":
+			var d_tag := str(step.get("tag", ""))
+			var d_max := int(step.get("maxRemove", 0))
+			var removed_d := EffectResolver.dispel_buffs(t, d_tag, d_max)
+			if not removed_d.is_empty():
+				if removed_d.has(StatusRegistry.SPELL_IMMUNE):
+					(ctx["blocked_by_immune"] as Dictionary).erase(t.id)
+				ctx["last_removed_status_count"] = int(ctx["last_removed_status_count"]) + removed_d.size()
+				var packed_d := PackedStringArray()
+				for s in removed_d:
+					packed_d.append(s)
+				creature_status_removed.emit(t.id, packed_d, "DISPEL")
+		"MODIFY_COOLDOWN":
+			var m_mode := str(step.get("mode", "DELTA")).to_upper()
+			var before_cd := t.skill_cooldown_left
+			if m_mode == "RESET":
+				t.skill_cooldown_left = 0
+				t.skill_used_this_turn = false
+				if bool(step.get("restoreOncePerMatch", false)):
+					t.skill_used_in_match = false
+				creature_cooldown_changed.emit(t.id, 0, -before_cd)
+			else:
+				var d_cd := int(step.get("delta", 0))
+				t.skill_cooldown_left = maxi(0, before_cd + d_cd)
+				var actual_delta := t.skill_cooldown_left - before_cd
+				if actual_delta != 0:
+					creature_cooldown_changed.emit(t.id, t.skill_cooldown_left, actual_delta)
+		"BOUNCE":
+			var b_team := t.team
+			var b_land := t.land_index
+			var b_code := t.source_card.code if t.source_card != null else ""
+			# Không kích hoạt ON_DEATH khi bị đẩy về tay
+			state.set_creature_at(b_team, b_land, null)
+			var to_discard := false
+			if t.source_card != null:
+				to_discard = state.get_deck(b_team).add_to_hand_or_discard(t.source_card)
+			bounced_teams[b_team] = true
+			creature_bounced.emit(b_team, b_land, t.id, b_code, to_discard)
 
 
 func _apply_damage_with_event(target: CreatureInstance, raw_dmg: int, armor_pierce: bool, source_type: String) -> void:
+	_apply_damage_with_event_result(target, raw_dmg, armor_pierce, source_type)
+
+
+func _apply_damage_with_event_result(target: CreatureInstance, raw_dmg: int, armor_pierce: bool, source_type: String) -> Dictionary:
 	var res := EffectResolver.apply_damage(target, raw_dmg, armor_pierce, EffectResolver.normalize_channel(source_type))
 	if bool(res.get("immune", false)):
 		creature_immune.emit(target.id, str(res.get("immune_type", StatusRegistry.DAMAGE_IMMUNE)))
-		return
+		return res
 	creature_damaged.emit(target.id, int(res["hp_damage"]), int(res["shield_absorbed"]), source_type)
 	if bool(res["died"]):
 		_handle_creature_death(target, bool(res.get("was_silenced", false)))
+	return res
 
 
 func _apply_status_with_event(target: CreatureInstance, status_type: String, turns: int, value: int, charges: int = 0) -> void:
@@ -872,21 +1446,6 @@ func _handle_creature_death(c: CreatureInstance, was_silenced: bool = false) -> 
 	if not was_silenced:
 		_trigger_passive_event(c, "ON_DEATH", "")
 	creature_died.emit(dead_team, dead_land, c.id)
-
-
-func _resolve_spell_targets(team: String, card: CardDef, target_id: String) -> Array[CreatureInstance]:
-	var mode := card.get_target_mode()
-	var out: Array[CreatureInstance] = []
-	match mode:
-		"SINGLE_ENEMY", "SINGLE_ALLY":
-			var t := state.get_creature_by_id(target_id)
-			if t != null and t.is_alive():
-				out.append(t)
-		"ALL_ENEMIES":
-			out = state.get_alive_creatures(state.get_enemy_team(team))
-		"ALL_ALLIES":
-			out = state.get_alive_creatures(team)
-	return out
 
 
 func _check_win_condition() -> bool:

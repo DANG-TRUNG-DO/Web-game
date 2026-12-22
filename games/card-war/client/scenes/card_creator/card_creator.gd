@@ -122,18 +122,20 @@ var _sk_status_opt: OptionButton
 var _sk_status_turns_wrap: Dictionary = {}
 var _sk_status_val_wrap: Dictionary = {}
 
-# Nhóm Bài phép
+# Nhóm Bài phép (Spell Engine v2)
 var _spell_box: VBoxContainer
-var _target_opt: OptionButton
-var _power_spin: SpinBox
-var _heal_spin: SpinBox
-var _max_hp_spin: SpinBox
-var _atk_buff_spin: SpinBox
-var _draw_spin: SpinBox
-var _status_type_opt: OptionButton
-var _status_turns_spin: SpinBox
-var _status_val_spin: SpinBox
-var _pierce_chk: CheckBox
+var _sp_preset_opt: OptionButton
+var _sp_cond_type_opt: OptionButton
+var _sp_cond_val_wrap: Dictionary = {}
+var _sp_cond_faction_opt: OptionButton
+var _sp_vfx_opt: OptionButton
+var _sp_t0_opt: OptionButton
+var _sp_t1_opt: OptionButton
+var _sp_t1_distinct_chk: CheckBox
+var _sp_add_step_btn: Button
+var _spell_steps_container: VBoxContainer
+var _spell_steps_data: Array[Dictionary] = []
+var _suppress_spell_sync: bool = false
 
 # Xem trước & Danh sách thẻ đã tạo
 var _preview_holder: Control
@@ -252,12 +254,99 @@ const SKILL_CONDS := [
 	{"code": "NEED_OPPOSITE_ENEMY", "label": "Cần có quái địch đối diện"},
 	{"code": "ONCE_PER_MATCH", "label": "Chỉ dùng 1 lần mỗi trận"},
 ]
-const SPELL_TARGETS := [
-	{"code": "SINGLE_ENEMY", "label": "1 Quái Địch"},
-	{"code": "ALL_ENEMIES", "label": "Tất Cả Quái Địch"},
-	{"code": "SINGLE_ALLY", "label": "1 Đồng Minh"},
-	{"code": "ALL_ALLIES", "label": "Tất Cả Đồng Minh"},
-	{"code": "NONE", "label": "Tức Thì (Không cần mục tiêu)"},
+const SPELL_VFX_OPTS := [
+	{"code": "ARCANE", "label": "Ma Pháp (Tím)"},
+	{"code": "FIRE", "label": "Hỏa Diễm (Đỏ/Cam)"},
+	{"code": "POISON", "label": "Độc Dược (Xanh Lục)"},
+	{"code": "LIGHTNING", "label": "Lôi Điện (Vàng)"},
+	{"code": "HOLY", "label": "Thánh Quang (Xanh Ngọc)"},
+	{"code": "SHADOW", "label": "Hắc Ám (Tím Đậm)"},
+	{"code": "ICE", "label": "Băng Giá (Xanh Băng)"},
+]
+const SPELL_CONDS := [
+	{"code": "NONE", "label": "Không điều kiện"},
+	{"code": "FROM_TURN", "label": "Từ lượt X trở đi"},
+	{"code": "MIN_ALLIES", "label": "Có ít nhất X đồng minh"},
+	{"code": "HAS_FACTION", "label": "Có đồng minh thuộc Hệ"},
+	{"code": "HERO_HP_BELOW_PCT", "label": "HP Chủ Tướng dưới X%"},
+]
+const SPELL_SLOT_OPTS := [
+	{"code": "NONE", "label": "Không chọn thủ công"},
+	{"code": "ENEMY_CREATURE", "label": "1 Quái Địch"},
+	{"code": "ALLY_CREATURE", "label": "1 Đồng Minh"},
+	{"code": "ANY_CREATURE", "label": "1 Quái Bất Kỳ"},
+]
+const SPELL_FACTION_OPTS := [
+	{"code": "CORN", "label": "NGÔ"},
+	{"code": "FLAME", "label": "LỬA"},
+	{"code": "SWAMP", "label": "ĐẦM LẦY"},
+	{"code": "PLAINS", "label": "ĐỒNG BẰNG"},
+]
+const SPELL_ROLES := [
+	{"code": "EFFECT", "label": "Tác động (EFFECT)"},
+	{"code": "COST", "label": "Trả giá (COST)"},
+]
+const SPELL_RUN_IFS := [
+	{"code": "ALWAYS", "label": "Luôn chạy"},
+	{"code": "ON_HIT", "label": "Nếu đã gây ST"},
+	{"code": "ON_KILL", "label": "Nếu đã hạ gục"},
+]
+const SPELL_EFFECT_LABELS := {
+	"PAY_HERO_HP": "Trừ HP Chủ Tướng",
+	"SACRIFICE_ALLY": "Hiến tế đồng minh",
+	"DAMAGE": "Gây sát thương (quái)",
+	"DAMAGE_HERO": "Gây sát thương (Tướng)",
+	"EXECUTE": "Kết liễu theo %HP",
+	"HEAL": "Hồi HP (quái)",
+	"HEAL_HERO": "Hồi HP (Tướng)",
+	"STAT_BUFF": "Tăng chỉ số (Buff)",
+	"STAT_DEBUFF": "Giảm/Đặt chỉ số (Debuff)",
+	"APPLY_STATUS": "Gây trạng thái (StatusRegistry)",
+	"CLEANSE": "Thanh tẩy hiệu ứng xấu",
+	"DISPEL": "Xóa buff (xuyên kháng phép)",
+	"MODIFY_COOLDOWN": "Đổi hồi chiêu kĩ năng",
+	"BOUNCE": "Đẩy quái về tay",
+	"DRAW": "Rút bài",
+}
+const SPELL_TARGET_LABELS := {
+	"T0": "Mục tiêu T0",
+	"T1": "Mục tiêu T1",
+	"ADJACENT_TO_T0": "2 ô cạnh T0",
+	"ALL_ENEMIES": "Tất cả quái địch",
+	"ALL_ALLIES": "Tất cả đồng minh",
+	"ALL_CREATURES": "Toàn bộ quái trên sân",
+	"FACTION_ALLIES": "Đồng minh theo Hệ",
+	"FACTION_ENEMIES": "Địch theo Hệ",
+	"LOWEST_HP_ALLY": "Đồng minh HP thấp nhất",
+	"LOWEST_ATK_ALLY": "Đồng minh ATK thấp nhất",
+	"LOWEST_DEF_ALLY": "Đồng minh DEF thấp nhất",
+	"HIGHEST_ATK_ALLY": "Đồng minh ATK cao nhất",
+	"LOWEST_HP_ENEMY": "Địch HP thấp nhất",
+	"HIGHEST_ATK_ENEMY": "Địch ATK cao nhất",
+	"LOWEST_DEF_ENEMY": "Địch DEF thấp nhất",
+	"ENEMY_HERO": "Chủ Tướng địch",
+	"SELF_HERO": "Chủ Tướng ta",
+	"SELF_PLAYER": "Bản thân (Rút bài)",
+}
+const SPELL_TAG_OPTS := [
+	{"code": "", "label": "Tất cả"},
+	{"code": "DOT", "label": "DOT (Sát thương theo lượt)"},
+	{"code": "CROWD_CONTROL", "label": "Khống chế (CC)"},
+	{"code": "IMMUNITY", "label": "Miễn nhiễm / Kháng"},
+	{"code": "HEAL_BLOCK", "label": "Cấm hồi máu"},
+	{"code": "DAMAGE_AMP", "label": "Tăng ST nhận vào"},
+	{"code": "DAMAGE_REDUCE", "label": "Giảm ST nhận vào"},
+	{"code": "HOT", "label": "Hồi theo lượt (HOT)"},
+]
+const SPELL_PRESETS := [
+	{"code": "CUSTOM", "label": "★ Tùy chỉnh nhiều bước..."},
+	{"code": "DAMAGE", "label": "Phép Sát Thương (1 địch)"},
+	{"code": "BUFF_HEAL", "label": "Hồi HP & Buff đồng minh"},
+	{"code": "CONTROL", "label": "Khống chế & Trạng thái"},
+	{"code": "DISPEL_NUKE", "label": "Combo: Xóa Buff → Gây ST"},
+	{"code": "CLEANSE_GUARD", "label": "Thanh tẩy & Bảo vệ"},
+	{"code": "COST_DRAW", "label": "Trả HP Tướng → Rút 3 lá"},
+	{"code": "TWO_TARGET", "label": "2 Mục tiêu: Buff T0 + ST T1"},
 ]
 
 
@@ -1484,64 +1573,973 @@ func _update_model_scale_label() -> void:
 
 
 func _build_spell_fields(parent: VBoxContainer) -> void:
-	var r1 := HBoxContainer.new()
-	r1.add_theme_constant_override("separation", 10)
-	parent.add_child(r1)
-	var l1 := Label.new()
-	l1.text = "Mục tiêu phép:"
-	l1.custom_minimum_size = Vector2(138, 0)
-	r1.add_child(l1)
-	_target_opt = OptionButton.new()
-	_target_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_target_opt.clip_text = true
-	for t in SPELL_TARGETS:
-		_target_opt.add_item(str(t["label"]))
-	_target_opt.item_selected.connect(func(_i): _refresh_preview())
-	r1.add_child(_target_opt)
+	# Hàng 1: Preset nhanh
+	var r_preset := HBoxContainer.new()
+	r_preset.add_theme_constant_override("separation", 8)
+	parent.add_child(r_preset)
+	var lp := Label.new()
+	lp.text = "Mẫu phép nhanh:"
+	lp.custom_minimum_size = Vector2(138, 0)
+	r_preset.add_child(lp)
+	_sp_preset_opt = OptionButton.new()
+	_sp_preset_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_sp_preset_opt.clip_text = true
+	for p in SPELL_PRESETS:
+		_sp_preset_opt.add_item(str(p["label"]))
+	_sp_preset_opt.select(1)
+	_sp_preset_opt.item_selected.connect(func(i: int):
+		var code := str(SPELL_PRESETS[i]["code"])
+		if code != "CUSTOM":
+			_apply_spell_preset(code)
+	)
+	r_preset.add_child(_sp_preset_opt)
 
-	_pierce_chk = CheckBox.new()
-	_pierce_chk.text = "Xuyên Giáp"
-	_pierce_chk.toggled.connect(func(_b): _refresh_preview())
-	r1.add_child(_pierce_chk)
+	# Hàng 2: Điều kiện kích hoạt & VFX
+	var r_cond := HFlowContainer.new()
+	r_cond.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r_cond.add_theme_constant_override("h_separation", 8)
+	r_cond.add_theme_constant_override("v_separation", 4)
+	parent.add_child(r_cond)
+	var lc := Label.new()
+	lc.text = "Điều kiện dùng:"
+	lc.custom_minimum_size = Vector2(138, 0)
+	r_cond.add_child(lc)
+	_sp_cond_type_opt = OptionButton.new()
+	_sp_cond_type_opt.custom_minimum_size = Vector2(180, 30)
+	_sp_cond_type_opt.clip_text = true
+	for c_opt in SPELL_CONDS:
+		_sp_cond_type_opt.add_item(str(c_opt["label"]))
+	_sp_cond_type_opt.item_selected.connect(func(_i):
+		_sync_spell_global_ui()
+		if not _suppress_spell_sync:
+			_refresh_preview()
+	)
+	r_cond.add_child(_sp_cond_type_opt)
+	_sp_cond_val_wrap = _add_compact_spin_wrap(r_cond, "Giá trị:", 1, 99, 2)
+	(_sp_cond_val_wrap["spin"] as SpinBox).value_changed.connect(func(_v):
+		if not _suppress_spell_sync:
+			_refresh_preview()
+	)
+	_sp_cond_faction_opt = OptionButton.new()
+	for f_opt in SPELL_FACTION_OPTS:
+		_sp_cond_faction_opt.add_item(str(f_opt["label"]))
+	_sp_cond_faction_opt.item_selected.connect(func(_i):
+		if not _suppress_spell_sync:
+			_refresh_preview()
+	)
+	r_cond.add_child(_sp_cond_faction_opt)
 
-	var r2 := HBoxContainer.new()
-	r2.add_theme_constant_override("separation", 8)
-	parent.add_child(r2)
-	var l2 := Label.new()
-	l2.text = "Sát thương / Hồi / +MaxHP:"
-	l2.custom_minimum_size = Vector2(138, 0)
-	r2.add_child(l2)
-	_power_spin = _add_spin(r2, 0, 60, 10)
-	_heal_spin = _add_spin(r2, 0, 50, 0)
-	_max_hp_spin = _add_spin(r2, 0, 50, 0)
+	var r_vfx := HBoxContainer.new()
+	r_vfx.add_theme_constant_override("separation", 8)
+	parent.add_child(r_vfx)
+	var lv := Label.new()
+	lv.text = "Hiệu ứng hình ảnh:"
+	lv.custom_minimum_size = Vector2(138, 0)
+	r_vfx.add_child(lv)
+	_sp_vfx_opt = OptionButton.new()
+	_sp_vfx_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_sp_vfx_opt.clip_text = true
+	for v_opt in SPELL_VFX_OPTS:
+		_sp_vfx_opt.add_item(str(v_opt["label"]))
+	_sp_vfx_opt.item_selected.connect(func(_i):
+		if not _suppress_spell_sync:
+			_refresh_preview()
+	)
+	r_vfx.add_child(_sp_vfx_opt)
 
-	var r3 := HBoxContainer.new()
-	r3.add_theme_constant_override("separation", 8)
-	parent.add_child(r3)
-	var l3 := Label.new()
-	l3.text = "+ATK / Rút bài:"
-	l3.custom_minimum_size = Vector2(138, 0)
-	r3.add_child(l3)
-	_atk_buff_spin = _add_spin(r3, 0, 20, 0)
-	_draw_spin = _add_spin(r3, 0, 5, 0)
+	# Hàng 3: Mục tiêu chọn thủ công T0 / T1
+	var r_slots := HFlowContainer.new()
+	r_slots.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r_slots.add_theme_constant_override("h_separation", 8)
+	r_slots.add_theme_constant_override("v_separation", 4)
+	parent.add_child(r_slots)
+	var ls := Label.new()
+	ls.text = "Mục tiêu T0 / T1:"
+	ls.custom_minimum_size = Vector2(138, 0)
+	r_slots.add_child(ls)
+	_sp_t0_opt = OptionButton.new()
+	_sp_t0_opt.custom_minimum_size = Vector2(150, 30)
+	for s_opt in SPELL_SLOT_OPTS:
+		_sp_t0_opt.add_item(str(s_opt["label"]))
+	_sp_t0_opt.select(1)
+	_sp_t0_opt.item_selected.connect(func(_i):
+		_sync_spell_global_ui()
+		if not _suppress_spell_sync:
+			_prune_removed_slot_targets()
+			_rebuild_spell_steps_ui()
+			_refresh_preview()
+	)
+	r_slots.add_child(_sp_t0_opt)
 
-	var r4 := HBoxContainer.new()
-	r4.add_theme_constant_override("separation", 8)
-	parent.add_child(r4)
-	var l4 := Label.new()
-	l4.text = "Hiệu ứng (Lượt / ST):"
-	l4.custom_minimum_size = Vector2(138, 0)
-	r4.add_child(l4)
-	_status_type_opt = OptionButton.new()
-	_status_type_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_status_type_opt.clip_text = true
-	_status_type_opt.add_item("Không")
-	_status_type_opt.add_item("THIÊU ĐỐT (BURN)")
-	_status_type_opt.add_item("TRÚNG ĐỘC (POISON)")
-	_status_type_opt.item_selected.connect(func(_i): _refresh_preview())
-	r4.add_child(_status_type_opt)
-	_status_turns_spin = _add_spin(r4, 1, 5, 2)
-	_status_val_spin = _add_spin(r4, 1, 15, 4)
+	_sp_t1_opt = OptionButton.new()
+	_sp_t1_opt.custom_minimum_size = Vector2(150, 30)
+	for s_opt in SPELL_SLOT_OPTS:
+		_sp_t1_opt.add_item(str(s_opt["label"]))
+	_sp_t1_opt.select(0)
+	_sp_t1_opt.item_selected.connect(func(_i):
+		_sync_spell_global_ui()
+		if not _suppress_spell_sync:
+			_prune_removed_slot_targets()
+			_rebuild_spell_steps_ui()
+			_refresh_preview()
+	)
+	r_slots.add_child(_sp_t1_opt)
+
+	_sp_t1_distinct_chk = CheckBox.new()
+	_sp_t1_distinct_chk.text = "T1 khác T0"
+	_sp_t1_distinct_chk.toggled.connect(func(_b):
+		if not _suppress_spell_sync:
+			_refresh_preview()
+	)
+	r_slots.add_child(_sp_t1_distinct_chk)
+
+	# Thanh tiêu đề danh sách tác động (1..4 bước)
+	var steps_hdr := HBoxContainer.new()
+	steps_hdr.add_theme_constant_override("separation", 8)
+	parent.add_child(steps_hdr)
+	var steps_lbl := Label.new()
+	steps_lbl.text = "Danh sách tác động theo thứ tự (tối đa 4):"
+	steps_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	steps_lbl.add_theme_color_override("font_color", CartoonUITheme.INK_DARK)
+	steps_hdr.add_child(steps_lbl)
+	_sp_add_step_btn = Button.new()
+	_sp_add_step_btn.text = "+ Thêm tác động"
+	_sp_add_step_btn.custom_minimum_size = Vector2(132, 30)
+	CartoonUITheme.style_button(_sp_add_step_btn, "green")
+	_sp_add_step_btn.pressed.connect(func():
+		if _spell_steps_data.size() >= SpellSpec.MAX_STEPS:
+			return
+		var t_def := "T0" if _sp_t0_opt.selected > 0 else "ALL_ENEMIES"
+		_spell_steps_data.append(_default_spell_step_for_type("DAMAGE", "EFFECT", t_def))
+		_sp_preset_opt.select(0)
+		_rebuild_spell_steps_ui()
+		_refresh_preview()
+	)
+	steps_hdr.add_child(_sp_add_step_btn)
+
+	_spell_steps_container = VBoxContainer.new()
+	_spell_steps_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_spell_steps_container.add_theme_constant_override("separation", 6)
+	parent.add_child(_spell_steps_container)
+
+	_apply_spell_preset("DAMAGE", false)
+
+
+func _prune_removed_slot_targets() -> void:
+	var has_t0 := _sp_t0_opt != null and _sp_t0_opt.selected > 0
+	var has_t1 := has_t0 and _sp_t1_opt != null and _sp_t1_opt.selected > 0
+	for i in range(_spell_steps_data.size()):
+		var st: Dictionary = _spell_steps_data[i]
+		var tm := str(st.get("targetMode", "")).to_upper()
+		var needs_replace := ((tm == "T0" or tm == "ADJACENT_TO_T0") and not has_t0) or (tm == "T1" and not has_t1)
+		if not needs_replace:
+			continue
+		var eff_type := str(st.get("effectType", "")).to_upper()
+		if eff_type == "SACRIFICE_ALLY":
+			st["targetMode"] = "LOWEST_HP_ALLY"
+		elif SpellSpec.is_step_hostile(st) or eff_type == "DISPEL":
+			st["targetMode"] = "T0" if has_t0 else "ALL_ENEMIES"
+		else:
+			st["targetMode"] = "T0" if has_t0 else "ALL_ALLIES"
+		_spell_steps_data[i] = st
+
+
+func _sync_spell_global_ui() -> void:
+	if _sp_cond_type_opt == null:
+		return
+	var ct := str(SPELL_CONDS[_sp_cond_type_opt.selected]["code"])
+	var cv_box: Control = _sp_cond_val_wrap["box"]
+	var cv_lbl: Label = _sp_cond_val_wrap["label"]
+	var cv_sp: SpinBox = _sp_cond_val_wrap["spin"]
+	match ct:
+		"FROM_TURN":
+			cv_box.visible = true
+			cv_lbl.text = "Từ lượt ≥:"
+			cv_sp.min_value = 1
+			cv_sp.max_value = 30
+		"MIN_ALLIES":
+			cv_box.visible = true
+			cv_lbl.text = "Đồng minh ≥:"
+			cv_sp.min_value = 1
+			cv_sp.max_value = 5
+		"HERO_HP_BELOW_PCT":
+			cv_box.visible = true
+			cv_lbl.text = "HP < %:"
+			cv_sp.min_value = 1
+			cv_sp.max_value = 99
+		_:
+			cv_box.visible = false
+	_sp_cond_faction_opt.visible = (ct == "HAS_FACTION")
+
+	var has_t0 := _sp_t0_opt.selected > 0
+	_sp_t1_opt.visible = has_t0
+	if not has_t0 and _sp_t1_opt.selected != 0:
+		_sp_t1_opt.select(0)
+	_sp_t1_distinct_chk.visible = has_t0 and _sp_t1_opt.selected > 0
+	if _sp_add_step_btn != null:
+		_sp_add_step_btn.disabled = _spell_steps_data.size() >= SpellSpec.MAX_STEPS
+
+
+func _default_spell_step_for_type(eff_type: String, role: String = "EFFECT", default_tm: String = "T0") -> Dictionary:
+	var tm := default_tm
+	match eff_type:
+		"DRAW":
+			tm = "SELF_PLAYER"
+		"PAY_HERO_HP", "HEAL_HERO":
+			tm = "SELF_HERO"
+		"DAMAGE_HERO":
+			tm = "ENEMY_HERO"
+		"SACRIFICE_ALLY":
+			tm = "T0" if (_sp_t0_opt != null and _sp_t0_opt.selected == 2) else "LOWEST_HP_ALLY"
+	var step := {
+		"role": role,
+		"runIf": "ALWAYS",
+		"effectType": eff_type,
+		"targetMode": tm,
+	}
+	match eff_type:
+		"PAY_HERO_HP":
+			step["amount"] = 10
+		"DAMAGE":
+			step["amount"] = 12
+			step["armorPierce"] = false
+		"DAMAGE_HERO":
+			step["amount"] = 10
+		"EXECUTE":
+			step["thresholdPct"] = 30
+			step["fallbackDamage"] = 6
+			step["armorPierce"] = false
+		"HEAL", "HEAL_HERO":
+			step["amount"] = 10
+		"STAT_BUFF":
+			step["stat"] = "ATK"
+			step["amount"] = 4
+			step["turns"] = 0
+		"STAT_DEBUFF":
+			step["stat"] = "ATK"
+			step["op"] = "ADD"
+			step["amount"] = 3
+			step["turns"] = 2
+		"APPLY_STATUS":
+			var st_def := StatusRegistry.BURN
+			step["status"] = st_def
+			step["turns"] = 2
+			step["value"] = StatusRegistry.get_default_value(st_def)
+			step["charges"] = 1
+		"CLEANSE", "DISPEL":
+			step["tag"] = ""
+			step["maxRemove"] = 0
+		"MODIFY_COOLDOWN":
+			step["mode"] = "DELTA"
+			step["delta"] = -1
+			step["restoreOncePerMatch"] = false
+		"DRAW":
+			step["amount"] = 2
+	return step
+
+
+func _apply_spell_preset(code: String, do_refresh: bool = true) -> void:
+	var preset_spec: Dictionary = {}
+	match code:
+		"BUFF_HEAL":
+			preset_spec = {
+				"schemaVersion": 2,
+				"vfxStyle": "HOLY",
+				"castCondition": {"type": "NONE", "value": 0, "faction": ""},
+				"targetSlots": [{"id": "T0", "filter": "ALLY_CREATURE", "label": "1 Đồng Minh", "distinct": false}],
+				"steps": [
+					{"role": "EFFECT", "runIf": "ALWAYS", "effectType": "HEAL", "targetMode": "T0", "amount": 10},
+					{"role": "EFFECT", "runIf": "ALWAYS", "effectType": "STAT_BUFF", "targetMode": "T0", "stat": "ATK", "amount": 3, "turns": 2},
+				],
+			}
+		"CONTROL":
+			preset_spec = {
+				"schemaVersion": 2,
+				"vfxStyle": "ICE",
+				"castCondition": {"type": "NONE", "value": 0, "faction": ""},
+				"targetSlots": [{"id": "T0", "filter": "ENEMY_CREATURE", "label": "1 Quái Địch", "distinct": false}],
+				"steps": [
+					{"role": "EFFECT", "runIf": "ALWAYS", "effectType": "APPLY_STATUS", "targetMode": "T0", "status": "STUN", "turns": 1, "value": 0, "charges": 0},
+					{"role": "EFFECT", "runIf": "ALWAYS", "effectType": "APPLY_STATUS", "targetMode": "T0", "status": "VULNERABLE", "turns": 2, "value": 30, "charges": 0},
+				],
+			}
+		"DISPEL_NUKE":
+			preset_spec = {
+				"schemaVersion": 2,
+				"vfxStyle": "SHADOW",
+				"castCondition": {"type": "NONE", "value": 0, "faction": ""},
+				"targetSlots": [{"id": "T0", "filter": "ENEMY_CREATURE", "label": "1 Quái Địch", "distinct": false}],
+				"steps": [
+					{"role": "EFFECT", "runIf": "ALWAYS", "effectType": "DISPEL", "targetMode": "T0", "tag": "", "maxRemove": 0},
+					{"role": "EFFECT", "runIf": "ALWAYS", "effectType": "DAMAGE", "targetMode": "T0", "amount": 14, "armorPierce": true},
+				],
+			}
+		"CLEANSE_GUARD":
+			preset_spec = {
+				"schemaVersion": 2,
+				"vfxStyle": "HOLY",
+				"castCondition": {"type": "NONE", "value": 0, "faction": ""},
+				"targetSlots": [{"id": "T0", "filter": "ALLY_CREATURE", "label": "1 Đồng Minh", "distinct": false}],
+				"steps": [
+					{"role": "EFFECT", "runIf": "ALWAYS", "effectType": "CLEANSE", "targetMode": "T0", "tag": "", "maxRemove": 0},
+					{"role": "EFFECT", "runIf": "ALWAYS", "effectType": "APPLY_STATUS", "targetMode": "T0", "status": "SPELL_IMMUNE", "turns": 0, "value": 0, "charges": 1},
+				],
+			}
+		"COST_DRAW":
+			preset_spec = {
+				"schemaVersion": 2,
+				"vfxStyle": "SHADOW",
+				"castCondition": {"type": "NONE", "value": 0, "faction": ""},
+				"targetSlots": [],
+				"steps": [
+					{"role": "COST", "runIf": "ALWAYS", "effectType": "PAY_HERO_HP", "targetMode": "SELF_HERO", "amount": 10},
+					{"role": "EFFECT", "runIf": "ALWAYS", "effectType": "DRAW", "targetMode": "SELF_PLAYER", "amount": 3},
+				],
+			}
+		"TWO_TARGET":
+			preset_spec = {
+				"schemaVersion": 2,
+				"vfxStyle": "LIGHTNING",
+				"castCondition": {"type": "NONE", "value": 0, "faction": ""},
+				"targetSlots": [
+					{"id": "T0", "filter": "ALLY_CREATURE", "label": "1 Đồng Minh", "distinct": false},
+					{"id": "T1", "filter": "ENEMY_CREATURE", "label": "1 Quái Địch", "distinct": true},
+				],
+				"steps": [
+					{"role": "EFFECT", "runIf": "ALWAYS", "effectType": "STAT_BUFF", "targetMode": "T0", "stat": "ATK", "amount": 4, "turns": 0},
+					{"role": "EFFECT", "runIf": "ALWAYS", "effectType": "DAMAGE", "targetMode": "T1", "amount": 10, "armorPierce": false},
+				],
+			}
+		_:
+			preset_spec = {
+				"schemaVersion": 2,
+				"vfxStyle": "FIRE",
+				"castCondition": {"type": "NONE", "value": 0, "faction": ""},
+				"targetSlots": [{"id": "T0", "filter": "ENEMY_CREATURE", "label": "1 Quái Địch", "distinct": false}],
+				"steps": [
+					{"role": "EFFECT", "runIf": "ALWAYS", "effectType": "DAMAGE", "targetMode": "T0", "amount": 12, "armorPierce": false},
+				],
+			}
+	_load_spell_spec_into_ui(preset_spec, false)
+	if do_refresh:
+		_refresh_preview()
+
+
+func _select_opt_by_meta(opt: OptionButton, target_val: String) -> void:
+	for i in range(opt.item_count):
+		if str(opt.get_item_metadata(i)) == target_val:
+			opt.select(i)
+			return
+	if opt.item_count > 0:
+		opt.select(0)
+
+
+func _allowed_target_modes_for_effect(eff_type: String) -> Array[String]:
+	var out: Array[String] = []
+	match eff_type:
+		"DRAW":
+			out.append("SELF_PLAYER")
+		"PAY_HERO_HP":
+			out.append("SELF_HERO")
+		"HEAL_HERO":
+			out.append("SELF_HERO")
+			out.append("ENEMY_HERO")
+		"DAMAGE_HERO":
+			out.append("ENEMY_HERO")
+			out.append("SELF_HERO")
+		"SACRIFICE_ALLY":
+			if _sp_t0_opt != null and _sp_t0_opt.selected > 0:
+				out.append("T0")
+			if _sp_t1_opt != null and _sp_t1_opt.selected > 0:
+				out.append("T1")
+			out.append("LOWEST_HP_ALLY")
+			out.append("ALL_ALLIES")
+		_:
+			if _sp_t0_opt != null and _sp_t0_opt.selected > 0:
+				out.append("T0")
+			if _sp_t1_opt != null and _sp_t1_opt.selected > 0:
+				out.append("T1")
+			if _sp_t0_opt != null and _sp_t0_opt.selected > 0:
+				out.append("ADJACENT_TO_T0")
+			for tm in [
+				"ALL_ENEMIES", "ALL_ALLIES", "ALL_CREATURES",
+				"FACTION_ALLIES", "FACTION_ENEMIES",
+				"LOWEST_HP_ALLY", "LOWEST_ATK_ALLY", "LOWEST_DEF_ALLY", "HIGHEST_ATK_ALLY",
+				"LOWEST_HP_ENEMY", "HIGHEST_ATK_ENEMY", "LOWEST_DEF_ENEMY",
+			]:
+				out.append(tm)
+	return out
+
+
+func _rebuild_spell_steps_ui() -> void:
+	if _spell_steps_container == null:
+		return
+	for ch in _spell_steps_container.get_children():
+		ch.queue_free()
+	if _sp_add_step_btn != null:
+		_sp_add_step_btn.disabled = _spell_steps_data.size() >= SpellSpec.MAX_STEPS
+	for i in range(_spell_steps_data.size()):
+		var card_panel := _build_single_spell_step_card(i, _spell_steps_data[i])
+		_spell_steps_container.add_child(card_panel)
+
+
+func _build_single_spell_step_card(idx: int, step: Dictionary) -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var st_box := StyleBoxFlat.new()
+	var is_cost := str(step.get("role", "EFFECT")) == "COST"
+	st_box.bg_color = Color(0.99, 0.93, 0.91, 1.0) if is_cost else Color(0.95, 0.96, 1.0, 1.0)
+	st_box.border_width_left = 2
+	st_box.border_width_top = 2
+	st_box.border_width_right = 2
+	st_box.border_width_bottom = 2
+	st_box.border_color = Color(0.76, 0.34, 0.30) if is_cost else Color(0.42, 0.54, 0.78)
+	st_box.corner_radius_top_left = 8
+	st_box.corner_radius_top_right = 8
+	st_box.corner_radius_bottom_left = 8
+	st_box.corner_radius_bottom_right = 8
+	st_box.content_margin_left = 8
+	st_box.content_margin_right = 8
+	st_box.content_margin_top = 6
+	st_box.content_margin_bottom = 6
+	panel.add_theme_stylebox_override("panel", st_box)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 4)
+	panel.add_child(vbox)
+
+	# Header: #N, role, runIf, ▲, ▼, ✕
+	var hdr := HBoxContainer.new()
+	hdr.add_theme_constant_override("separation", 6)
+	vbox.add_child(hdr)
+
+	var num_lbl := Label.new()
+	num_lbl.text = "#%d" % (idx + 1)
+	num_lbl.custom_minimum_size = Vector2(24, 0)
+	num_lbl.add_theme_color_override("font_color", CartoonUITheme.INK_DARK)
+	hdr.add_child(num_lbl)
+
+	var role_opt := OptionButton.new()
+	for r_opt in SPELL_ROLES:
+		role_opt.add_item(str(r_opt["label"]))
+		role_opt.set_item_metadata(role_opt.item_count - 1, str(r_opt["code"]))
+	_select_opt_by_meta(role_opt, str(step.get("role", "EFFECT")))
+	role_opt.item_selected.connect(func(sel: int):
+		var new_role := str(role_opt.get_item_metadata(sel))
+		if new_role == "COST":
+			_spell_steps_data[idx] = _default_spell_step_for_type("PAY_HERO_HP", "COST", "SELF_HERO")
+		else:
+			_spell_steps_data[idx] = _default_spell_step_for_type("DAMAGE", "EFFECT", "T0" if _sp_t0_opt.selected > 0 else "ALL_ENEMIES")
+		_sp_preset_opt.select(0)
+		_rebuild_spell_steps_ui()
+		_refresh_preview()
+	)
+	hdr.add_child(role_opt)
+
+	var run_opt := OptionButton.new()
+	run_opt.visible = not is_cost
+	for ri in SPELL_RUN_IFS:
+		run_opt.add_item(str(ri["label"]))
+		run_opt.set_item_metadata(run_opt.item_count - 1, str(ri["code"]))
+	_select_opt_by_meta(run_opt, str(step.get("runIf", "ALWAYS")))
+	run_opt.item_selected.connect(func(sel: int):
+		_spell_steps_data[idx]["runIf"] = str(run_opt.get_item_metadata(sel))
+		_sp_preset_opt.select(0)
+		_refresh_preview()
+	)
+	hdr.add_child(run_opt)
+
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr.add_child(spacer)
+
+	var up_btn := Button.new()
+	up_btn.text = "▲"
+	up_btn.disabled = (idx == 0)
+	up_btn.custom_minimum_size = Vector2(28, 26)
+	up_btn.pressed.connect(func():
+		if idx <= 0:
+			return
+		var tmp: Dictionary = _spell_steps_data[idx - 1]
+		_spell_steps_data[idx - 1] = _spell_steps_data[idx]
+		_spell_steps_data[idx] = tmp
+		_sp_preset_opt.select(0)
+		_rebuild_spell_steps_ui()
+		_refresh_preview()
+	)
+	hdr.add_child(up_btn)
+
+	var down_btn := Button.new()
+	down_btn.text = "▼"
+	down_btn.disabled = (idx >= _spell_steps_data.size() - 1)
+	down_btn.custom_minimum_size = Vector2(28, 26)
+	down_btn.pressed.connect(func():
+		if idx >= _spell_steps_data.size() - 1:
+			return
+		var tmp: Dictionary = _spell_steps_data[idx + 1]
+		_spell_steps_data[idx + 1] = _spell_steps_data[idx]
+		_spell_steps_data[idx] = tmp
+		_sp_preset_opt.select(0)
+		_rebuild_spell_steps_ui()
+		_refresh_preview()
+	)
+	hdr.add_child(down_btn)
+
+	var rm_btn := Button.new()
+	rm_btn.text = "✕"
+	rm_btn.disabled = (_spell_steps_data.size() <= 1)
+	rm_btn.custom_minimum_size = Vector2(28, 26)
+	rm_btn.pressed.connect(func():
+		if _spell_steps_data.size() <= 1:
+			return
+		_spell_steps_data.remove_at(idx)
+		_sp_preset_opt.select(0)
+		_rebuild_spell_steps_ui()
+		_refresh_preview()
+	)
+	hdr.add_child(rm_btn)
+
+	# Row 2: effectType & targetMode (+ faction if FACTION_*)
+	var row2 := HFlowContainer.new()
+	row2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row2.add_theme_constant_override("h_separation", 6)
+	row2.add_theme_constant_override("v_separation", 4)
+	vbox.add_child(row2)
+
+	var eff_type := str(step.get("effectType", "DAMAGE"))
+	var eff_opt := OptionButton.new()
+	eff_opt.custom_minimum_size = Vector2(180, 28)
+	eff_opt.clip_text = true
+	var eff_pool: Array = SpellSpec.COST_EFFECT_TYPES if is_cost else SpellSpec.MAIN_EFFECT_TYPES
+	for ec in eff_pool:
+		var ec_str := str(ec)
+		eff_opt.add_item(str(SPELL_EFFECT_LABELS.get(ec_str, ec_str)))
+		eff_opt.set_item_metadata(eff_opt.item_count - 1, ec_str)
+	_select_opt_by_meta(eff_opt, eff_type)
+	eff_opt.item_selected.connect(func(sel: int):
+		var new_eff := str(eff_opt.get_item_metadata(sel))
+		var cur_run := str(_spell_steps_data[idx].get("runIf", "ALWAYS"))
+		var def_tm := "T0" if _sp_t0_opt.selected > 0 else "ALL_ENEMIES"
+		var fresh := _default_spell_step_for_type(new_eff, "COST" if is_cost else "EFFECT", def_tm)
+		fresh["runIf"] = cur_run
+		_spell_steps_data[idx] = fresh
+		_sp_preset_opt.select(0)
+		_rebuild_spell_steps_ui()
+		_refresh_preview()
+	)
+	row2.add_child(eff_opt)
+
+	var tm_cur := str(step.get("targetMode", "T0"))
+	var allowed_tms := _allowed_target_modes_for_effect(eff_type)
+	if not allowed_tms.has(tm_cur) and not tm_cur.is_empty():
+		allowed_tms.insert(0, tm_cur)
+	var tm_opt := OptionButton.new()
+	tm_opt.custom_minimum_size = Vector2(170, 28)
+	tm_opt.clip_text = true
+	for tm_c in allowed_tms:
+		tm_opt.add_item(str(SPELL_TARGET_LABELS.get(tm_c, tm_c)))
+		tm_opt.set_item_metadata(tm_opt.item_count - 1, tm_c)
+	_select_opt_by_meta(tm_opt, tm_cur)
+	tm_opt.item_selected.connect(func(sel: int):
+		_spell_steps_data[idx]["targetMode"] = str(tm_opt.get_item_metadata(sel))
+		if str(tm_opt.get_item_metadata(sel)) in ["FACTION_ALLIES", "FACTION_ENEMIES"] and str(_spell_steps_data[idx].get("faction", "")).is_empty():
+			_spell_steps_data[idx]["faction"] = "CORN"
+		_sp_preset_opt.select(0)
+		_rebuild_spell_steps_ui()
+		_refresh_preview()
+	)
+	row2.add_child(tm_opt)
+
+	if tm_cur in ["FACTION_ALLIES", "FACTION_ENEMIES"]:
+		var f_opt := OptionButton.new()
+		for fo in SPELL_FACTION_OPTS:
+			f_opt.add_item(str(fo["label"]))
+			f_opt.set_item_metadata(f_opt.item_count - 1, str(fo["code"]))
+		_select_opt_by_meta(f_opt, SpellSpec.normalize_faction(str(step.get("faction", "CORN"))))
+		f_opt.item_selected.connect(func(sel: int):
+			_spell_steps_data[idx]["faction"] = str(f_opt.get_item_metadata(sel))
+			_refresh_preview()
+		)
+		row2.add_child(f_opt)
+
+	# Row 3: Dynamic parameter controls by effectType
+	var params := HFlowContainer.new()
+	params.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	params.add_theme_constant_override("h_separation", 8)
+	params.add_theme_constant_override("v_separation", 4)
+	vbox.add_child(params)
+
+	match eff_type:
+		"PAY_HERO_HP":
+			var w := _add_compact_spin_wrap(params, "HP trả:", 1, 99, maxi(1, int(step.get("amount", 10))))
+			(w["spin"] as SpinBox).value_changed.connect(func(v: float):
+				_spell_steps_data[idx]["amount"] = int(v)
+				_refresh_preview()
+			)
+		"DAMAGE":
+			var w_amt := _add_compact_spin_wrap(params, "ST:", 1, 99, maxi(1, int(step.get("amount", 10))))
+			(w_amt["spin"] as SpinBox).value_changed.connect(func(v: float):
+				_spell_steps_data[idx]["amount"] = int(v)
+				_refresh_preview()
+			)
+			var chk := CheckBox.new()
+			chk.text = "Xuyên giáp"
+			chk.button_pressed = bool(step.get("armorPierce", false))
+			chk.toggled.connect(func(b: bool):
+				_spell_steps_data[idx]["armorPierce"] = b
+				_refresh_preview()
+			)
+			params.add_child(chk)
+		"DAMAGE_HERO":
+			var wh := _add_compact_spin_wrap(params, "ST tướng:", 1, 99, maxi(1, int(step.get("amount", 10))))
+			(wh["spin"] as SpinBox).value_changed.connect(func(v: float):
+				_spell_steps_data[idx]["amount"] = int(v)
+				_refresh_preview()
+			)
+		"EXECUTE":
+			var w_pct := _add_compact_spin_wrap(params, "Ngưỡng %HP:", 1, 100, clampi(int(step.get("thresholdPct", 30)), 1, 100))
+			(w_pct["spin"] as SpinBox).value_changed.connect(func(v: float):
+				_spell_steps_data[idx]["thresholdPct"] = int(v)
+				_refresh_preview()
+			)
+			var w_fb := _add_compact_spin_wrap(params, "ST phụ:", 0, 99, maxi(0, int(step.get("fallbackDamage", 0))))
+			(w_fb["spin"] as SpinBox).value_changed.connect(func(v: float):
+				_spell_steps_data[idx]["fallbackDamage"] = int(v)
+				_refresh_preview()
+			)
+			var chk_ex := CheckBox.new()
+			chk_ex.text = "Xuyên giáp"
+			chk_ex.button_pressed = bool(step.get("armorPierce", false))
+			chk_ex.toggled.connect(func(b: bool):
+				_spell_steps_data[idx]["armorPierce"] = b
+				_refresh_preview()
+			)
+			params.add_child(chk_ex)
+		"HEAL", "HEAL_HERO":
+			var wl := "Hồi HP tướng:" if eff_type == "HEAL_HERO" else "Hồi HP:"
+			var w_heal := _add_compact_spin_wrap(params, wl, 1, 99, maxi(1, int(step.get("amount", 10))))
+			(w_heal["spin"] as SpinBox).value_changed.connect(func(v: float):
+				_spell_steps_data[idx]["amount"] = int(v)
+				_refresh_preview()
+			)
+		"STAT_BUFF":
+			var stat_opt := OptionButton.new()
+			for sc in [["ATK", "ATK"], ["DEF", "DEF"], ["MAX_HP", "HP Tối Đa"]]:
+				stat_opt.add_item(str(sc[1]))
+				stat_opt.set_item_metadata(stat_opt.item_count - 1, str(sc[0]))
+			var cur_stat := str(step.get("stat", "ATK")).to_upper()
+			_select_opt_by_meta(stat_opt, cur_stat)
+			stat_opt.item_selected.connect(func(sel: int):
+				_spell_steps_data[idx]["stat"] = str(stat_opt.get_item_metadata(sel))
+				if str(stat_opt.get_item_metadata(sel)) == "MAX_HP":
+					_spell_steps_data[idx]["turns"] = 0
+				_rebuild_spell_steps_ui()
+				_refresh_preview()
+			)
+			params.add_child(stat_opt)
+			var w_bv := _add_compact_spin_wrap(params, "+Giá trị:", 1, 99, maxi(1, int(step.get("amount", 4))))
+			(w_bv["spin"] as SpinBox).value_changed.connect(func(v: float):
+				_spell_steps_data[idx]["amount"] = int(v)
+				_refresh_preview()
+			)
+			if cur_stat != "MAX_HP":
+				var w_bt := _add_compact_spin_wrap(params, "Lượt (0=vv):", 0, 10, maxi(0, int(step.get("turns", 0))))
+				(w_bt["spin"] as SpinBox).value_changed.connect(func(v: float):
+					_spell_steps_data[idx]["turns"] = int(v)
+					_refresh_preview()
+				)
+		"STAT_DEBUFF":
+			var d_stat_opt := OptionButton.new()
+			for sc in [["ATK", "ATK"], ["DEF", "DEF"]]:
+				d_stat_opt.add_item(str(sc[1]))
+				d_stat_opt.set_item_metadata(d_stat_opt.item_count - 1, str(sc[0]))
+			_select_opt_by_meta(d_stat_opt, str(step.get("stat", "ATK")).to_upper())
+			d_stat_opt.item_selected.connect(func(sel: int):
+				_spell_steps_data[idx]["stat"] = str(d_stat_opt.get_item_metadata(sel))
+				_refresh_preview()
+			)
+			params.add_child(d_stat_opt)
+			var op_opt := OptionButton.new()
+			op_opt.add_item("- Trừ")
+			op_opt.set_item_metadata(0, "ADD")
+			op_opt.add_item("= Đặt về")
+			op_opt.set_item_metadata(1, "SET")
+			_select_opt_by_meta(op_opt, str(step.get("op", "ADD")).to_upper())
+			op_opt.item_selected.connect(func(sel: int):
+				_spell_steps_data[idx]["op"] = str(op_opt.get_item_metadata(sel))
+				_refresh_preview()
+			)
+			params.add_child(op_opt)
+			var w_dv := _add_compact_spin_wrap(params, "Giá trị:", 0, 99, maxi(0, int(step.get("amount", 3))))
+			(w_dv["spin"] as SpinBox).value_changed.connect(func(v: float):
+				_spell_steps_data[idx]["amount"] = int(v)
+				_refresh_preview()
+			)
+			var w_dt := _add_compact_spin_wrap(params, "Lượt (0=vv):", 0, 10, maxi(0, int(step.get("turns", 2))))
+			(w_dt["spin"] as SpinBox).value_changed.connect(func(v: float):
+				_spell_steps_data[idx]["turns"] = int(v)
+				_refresh_preview()
+			)
+		"APPLY_STATUS":
+			var st_opt := OptionButton.new()
+			st_opt.custom_minimum_size = Vector2(180, 28)
+			st_opt.clip_text = true
+			for s_code in StatusRegistry.list_all_codes():
+				st_opt.add_item("%s (%s)" % [StatusRegistry.get_label(s_code), s_code])
+				st_opt.set_item_metadata(st_opt.item_count - 1, s_code)
+			var cur_st := str(step.get("status", StatusRegistry.BURN)).to_upper()
+			if cur_st.is_empty():
+				cur_st = StatusRegistry.BURN
+				step["status"] = cur_st
+			_select_opt_by_meta(st_opt, cur_st)
+			st_opt.item_selected.connect(func(sel: int):
+				var picked_st := str(st_opt.get_item_metadata(sel))
+				_spell_steps_data[idx]["status"] = picked_st
+				var dv := StatusRegistry.get_default_value(picked_st)
+				_spell_steps_data[idx]["value"] = dv
+				if picked_st == StatusRegistry.DAMAGE_IMMUNE:
+					_spell_steps_data[idx]["turns"] = 0
+					_spell_steps_data[idx]["charges"] = maxi(1, int(_spell_steps_data[idx].get("charges", 1)))
+				elif picked_st == StatusRegistry.SPELL_IMMUNE:
+					_spell_steps_data[idx]["turns"] = 0
+					_spell_steps_data[idx]["charges"] = 1
+				else:
+					_spell_steps_data[idx]["turns"] = maxi(1, int(_spell_steps_data[idx].get("turns", 2)))
+					_spell_steps_data[idx]["charges"] = 0
+				_rebuild_spell_steps_ui()
+				_refresh_preview()
+			)
+			params.add_child(st_opt)
+			var meta := StatusRegistry.get_meta(cur_st)
+			var fields: Array = meta.get("input_fields", ["turns"]) if meta.get("input_fields", ["turns"]) is Array else ["turns"]
+			var sp_turns_ref: Array = [null]
+			var sp_charges_ref: Array = [null]
+			var init_turns := int(step.get("turns", 2))
+			var init_charges := int(step.get("charges", 1))
+			if cur_st == StatusRegistry.SPELL_IMMUNE:
+				if init_charges > 0:
+					init_turns = 0
+					step["turns"] = 0
+				elif init_turns <= 0:
+					init_turns = 1
+					step["turns"] = 1
+					init_charges = 0
+					step["charges"] = 0
+			if fields.has("turns"):
+				var t_min := 0 if cur_st == StatusRegistry.SPELL_IMMUNE else 1
+				var w_st := _add_compact_spin_wrap(params, "Số lượt:", t_min, 10, maxi(t_min, init_turns))
+				var t_spin: SpinBox = w_st["spin"]
+				sp_turns_ref[0] = t_spin
+				t_spin.value_changed.connect(func(v: float):
+					var tv := int(v)
+					if cur_st == StatusRegistry.SPELL_IMMUNE:
+						if tv > 0:
+							_spell_steps_data[idx]["turns"] = tv
+							_spell_steps_data[idx]["charges"] = 0
+							if sp_charges_ref[0] != null:
+								(sp_charges_ref[0] as SpinBox).set_value_no_signal(0)
+						elif int(_spell_steps_data[idx].get("charges", 0)) <= 0:
+							_spell_steps_data[idx]["turns"] = 1
+							t_spin.set_value_no_signal(1)
+						else:
+							_spell_steps_data[idx]["turns"] = 0
+					else:
+						_spell_steps_data[idx]["turns"] = tv
+					_refresh_preview()
+				)
+			if fields.has("charges"):
+				var ch_min := 0 if cur_st == StatusRegistry.SPELL_IMMUNE else 1
+				var w_ch := _add_compact_spin_wrap(params, "Số lần:", ch_min, 10, maxi(ch_min, init_charges))
+				var ch_spin: SpinBox = w_ch["spin"]
+				sp_charges_ref[0] = ch_spin
+				ch_spin.value_changed.connect(func(v: float):
+					var cv := int(v)
+					if cur_st == StatusRegistry.SPELL_IMMUNE:
+						if cv > 0:
+							_spell_steps_data[idx]["charges"] = cv
+							_spell_steps_data[idx]["turns"] = 0
+							if sp_turns_ref[0] != null:
+								(sp_turns_ref[0] as SpinBox).set_value_no_signal(0)
+						elif int(_spell_steps_data[idx].get("turns", 0)) <= 0:
+							_spell_steps_data[idx]["charges"] = 1
+							ch_spin.set_value_no_signal(1)
+						else:
+							_spell_steps_data[idx]["charges"] = 0
+					else:
+						_spell_steps_data[idx]["charges"] = cv
+					_refresh_preview()
+				)
+			if fields.has("value"):
+				var w_sv := _add_compact_spin_wrap(params, "Giá trị:", 0, 99, maxi(0, int(step.get("value", StatusRegistry.get_default_value(cur_st)))))
+				(w_sv["spin"] as SpinBox).value_changed.connect(func(v: float):
+					_spell_steps_data[idx]["value"] = int(v)
+					_refresh_preview()
+				)
+		"CLEANSE", "DISPEL":
+			var tag_opt := OptionButton.new()
+			tag_opt.custom_minimum_size = Vector2(150, 28)
+			for tg in SPELL_TAG_OPTS:
+				tag_opt.add_item(str(tg["label"]))
+				tag_opt.set_item_metadata(tag_opt.item_count - 1, str(tg["code"]))
+			_select_opt_by_meta(tag_opt, str(step.get("tag", "")).to_upper())
+			tag_opt.item_selected.connect(func(sel: int):
+				_spell_steps_data[idx]["tag"] = str(tag_opt.get_item_metadata(sel))
+				_refresh_preview()
+			)
+			params.add_child(tag_opt)
+			var w_mr := _add_compact_spin_wrap(params, "Tối đa (0=hết):", 0, 10, maxi(0, int(step.get("maxRemove", 0))))
+			(w_mr["spin"] as SpinBox).value_changed.connect(func(v: float):
+				_spell_steps_data[idx]["maxRemove"] = int(v)
+				_refresh_preview()
+			)
+		"MODIFY_COOLDOWN":
+			var cd_opt := OptionButton.new()
+			cd_opt.add_item("Cộng/Trừ lượt")
+			cd_opt.set_item_metadata(0, "DELTA")
+			cd_opt.add_item("Đặt lại (RESET)")
+			cd_opt.set_item_metadata(1, "RESET")
+			var cur_cd_mode := str(step.get("mode", "DELTA")).to_upper()
+			_select_opt_by_meta(cd_opt, cur_cd_mode)
+			cd_opt.item_selected.connect(func(sel: int):
+				_spell_steps_data[idx]["mode"] = str(cd_opt.get_item_metadata(sel))
+				_rebuild_spell_steps_ui()
+				_refresh_preview()
+			)
+			params.add_child(cd_opt)
+			if cur_cd_mode == "RESET":
+				var once_chk := CheckBox.new()
+				once_chk.text = "Mở lại 1 lần/trận"
+				once_chk.button_pressed = bool(step.get("restoreOncePerMatch", false))
+				once_chk.toggled.connect(func(b: bool):
+					_spell_steps_data[idx]["restoreOncePerMatch"] = b
+					_refresh_preview()
+				)
+				params.add_child(once_chk)
+			else:
+				var w_cd := _add_compact_spin_wrap(params, "Lượt (+/-):", -10, 10, int(step.get("delta", -1)))
+				(w_cd["spin"] as SpinBox).value_changed.connect(func(v: float):
+					_spell_steps_data[idx]["delta"] = int(v)
+					_refresh_preview()
+				)
+		"DRAW":
+			var w_dr := _add_compact_spin_wrap(params, "Số lá:", 1, 7, maxi(1, int(step.get("amount", 2))))
+			(w_dr["spin"] as SpinBox).value_changed.connect(func(v: float):
+				_spell_steps_data[idx]["amount"] = int(v)
+				_refresh_preview()
+			)
+	return panel
+
+
+func _collect_spell_spec() -> Dictionary:
+	if _sp_cond_type_opt == null:
+		return SpellSpec.normalize({}, 0)
+	var ct := str(SPELL_CONDS[_sp_cond_type_opt.selected]["code"])
+	var cond := {
+		"type": ct,
+		"value": int((_sp_cond_val_wrap["spin"] as SpinBox).value) if ct in ["FROM_TURN", "MIN_ALLIES", "HERO_HP_BELOW_PCT"] else 0,
+		"faction": str(SPELL_FACTION_OPTS[_sp_cond_faction_opt.selected]["code"]) if ct == "HAS_FACTION" else "",
+	}
+	var slots: Array = []
+	var t0_code := str(SPELL_SLOT_OPTS[_sp_t0_opt.selected]["code"])
+	if t0_code != "NONE":
+		slots.append({
+			"id": "T0",
+			"filter": t0_code,
+			"label": SpellSpec.slot_filter_label(t0_code),
+			"distinct": false,
+		})
+		var t1_code := str(SPELL_SLOT_OPTS[_sp_t1_opt.selected]["code"])
+		if t1_code != "NONE":
+			slots.append({
+				"id": "T1",
+				"filter": t1_code,
+				"label": SpellSpec.slot_filter_label(t1_code),
+				"distinct": _sp_t1_distinct_chk.button_pressed,
+			})
+	var copied_steps: Array = []
+	for s in _spell_steps_data:
+		var s_copy: Dictionary = s.duplicate(true)
+		copied_steps.append(s_copy)
+	var raw_v2 := {
+		"schemaVersion": SpellSpec.SCHEMA_VERSION,
+		"category": SpellSpec.CATEGORY_INSTANT,
+		"vfxStyle": str(SPELL_VFX_OPTS[_sp_vfx_opt.selected]["code"]),
+		"castCondition": cond,
+		"targetSlots": slots,
+		"steps": copied_steps,
+	}
+	return SpellSpec.normalize(raw_v2, 0)
+
+
+func _load_spell_spec_into_ui(spec: Dictionary, mark_custom: bool = true) -> void:
+	if _sp_cond_type_opt == null:
+		return
+	_suppress_spell_sync = true
+	var norm := SpellSpec.normalize(spec, 0)
+	if mark_custom and _sp_preset_opt != null:
+		_sp_preset_opt.select(0)
+
+	var vfx := str(norm.get("vfxStyle", "ARCANE")).to_upper()
+	for i in range(SPELL_VFX_OPTS.size()):
+		if str(SPELL_VFX_OPTS[i]["code"]) == vfx:
+			_sp_vfx_opt.select(i)
+			break
+
+	var cond: Dictionary = norm.get("castCondition", {}) if norm.get("castCondition", {}) is Dictionary else {}
+	var ct := str(cond.get("type", "NONE")).to_upper()
+	for i in range(SPELL_CONDS.size()):
+		if str(SPELL_CONDS[i]["code"]) == ct:
+			_sp_cond_type_opt.select(i)
+			break
+	# Đồng bộ min/max_value của SpinBox theo ct TRƯỚC khi gán value để tránh bị clamp sai
+	_sync_spell_global_ui()
+	var raw_cv := int(cond.get("value", 0))
+	var cond_spin: SpinBox = _sp_cond_val_wrap["spin"]
+	if ct == "HERO_HP_BELOW_PCT":
+		cond_spin.set_value_no_signal(clampi(raw_cv if raw_cv > 0 else 50, 1, 99))
+	elif ct == "FROM_TURN":
+		cond_spin.set_value_no_signal(clampi(raw_cv if raw_cv > 0 else 1, 1, 30))
+	elif ct == "MIN_ALLIES":
+		cond_spin.set_value_no_signal(clampi(raw_cv if raw_cv > 0 else 1, 1, 5))
+	else:
+		cond_spin.set_value_no_signal(maxi(1, raw_cv))
+	var cf := SpellSpec.normalize_faction(str(cond.get("faction", "CORN")))
+	for i in range(SPELL_FACTION_OPTS.size()):
+		if str(SPELL_FACTION_OPTS[i]["code"]) == cf:
+			_sp_cond_faction_opt.select(i)
+			break
+
+	var slots: Array = norm.get("targetSlots", []) if norm.get("targetSlots", []) is Array else []
+	_sp_t0_opt.select(0)
+	_sp_t1_opt.select(0)
+	_sp_t1_distinct_chk.button_pressed = false
+	if slots.size() >= 1 and slots[0] is Dictionary:
+		var f0 := str((slots[0] as Dictionary).get("filter", "ENEMY_CREATURE"))
+		for i in range(SPELL_SLOT_OPTS.size()):
+			if str(SPELL_SLOT_OPTS[i]["code"]) == f0:
+				_sp_t0_opt.select(i)
+				break
+	if slots.size() >= 2 and slots[1] is Dictionary:
+		var f1 := str((slots[1] as Dictionary).get("filter", "ENEMY_CREATURE"))
+		for i in range(SPELL_SLOT_OPTS.size()):
+			if str(SPELL_SLOT_OPTS[i]["code"]) == f1:
+				_sp_t1_opt.select(i)
+				break
+		_sp_t1_distinct_chk.button_pressed = bool((slots[1] as Dictionary).get("distinct", false))
+
+	_spell_steps_data.clear()
+	var raw_steps: Variant = norm.get("steps", [])
+	if raw_steps is Array:
+		for item in raw_steps as Array:
+			if item is Dictionary:
+				var st_copy: Dictionary = (item as Dictionary).duplicate(true)
+				_spell_steps_data.append(st_copy)
+	if _spell_steps_data.is_empty():
+		_spell_steps_data.append(_default_spell_step_for_type("DAMAGE", "EFFECT", "T0" if _sp_t0_opt.selected > 0 else "ALL_ENEMIES"))
+
+	_sync_spell_global_ui()
+	_rebuild_spell_steps_ui()
+	_suppress_spell_sync = false
 
 
 func _add_line_row(parent: VBoxContainer, label_text: String, default_val: String) -> LineEdit:
@@ -1898,22 +2896,7 @@ func _auto_fill_description() -> void:
 			chunks.append("KN [%s]: %s" % [_skill_name_edit.text, _skill_desc_edit.text])
 		_desc_edit.text = " | ".join(chunks)
 	else:
-		var parts: PackedStringArray = PackedStringArray()
-		if int(_power_spin.value) > 0:
-			parts.append("Gây %d ST%s" % [int(_power_spin.value), " xuyên giáp" if _pierce_chk.button_pressed else ""])
-		if int(_heal_spin.value) > 0:
-			parts.append("Hồi %d HP" % int(_heal_spin.value))
-		if int(_max_hp_spin.value) > 0:
-			parts.append("+%d HP tối đa" % int(_max_hp_spin.value))
-		if int(_atk_buff_spin.value) > 0:
-			parts.append("+%d ATK" % int(_atk_buff_spin.value))
-		if int(_draw_spin.value) > 0:
-			parts.append("Rút %d lá" % int(_draw_spin.value))
-		if _status_type_opt.selected == 1:
-			parts.append("Thiêu Đốt (%d/lượt, %d lượt)" % [int(_status_val_spin.value), int(_status_turns_spin.value)])
-		elif _status_type_opt.selected == 2:
-			parts.append("Trúng Độc (%d/lượt, %d lượt)" % [int(_status_val_spin.value), int(_status_turns_spin.value)])
-		_desc_edit.text = ", ".join(parts) + "." if not parts.is_empty() else "Lá bài phép tùy chỉnh."
+		_desc_edit.text = SpellSpec.describe_vietnamese(_collect_spell_spec())
 	_refresh_preview()
 
 
@@ -2557,37 +3540,18 @@ func _build_entry_dict(for_save: bool = false) -> Dictionary:
 			},
 		}
 	else:
-		var eff: Dictionary = {"target": str(SPELL_TARGETS[_target_opt.selected]["code"])}
-		if int(_heal_spin.value) > 0:
-			eff["heal"] = int(_heal_spin.value)
-		if int(_max_hp_spin.value) > 0:
-			eff["max_hp_buff"] = int(_max_hp_spin.value)
-		if int(_atk_buff_spin.value) > 0:
-			eff["atk_buff"] = int(_atk_buff_spin.value)
-		if int(_draw_spin.value) > 0:
-			eff["draw"] = int(_draw_spin.value)
-		if _pierce_chk.button_pressed:
-			eff["armor_pierce"] = true
-		if _status_type_opt.selected == 1:
-			eff["status"] = "BURN"
-			eff["status_turns"] = int(_status_turns_spin.value)
-			eff["status_value"] = int(_status_val_spin.value)
-		elif _status_type_opt.selected == 2:
-			eff["status"] = "POISON"
-			eff["status_turns"] = int(_status_turns_spin.value)
-			eff["status_value"] = int(_status_val_spin.value)
-
+		var spec := _collect_spell_spec()
 		return {
 			"card": {
 				"code": code,
 				"name": display_name,
 				"cardType": "SPELL",
-				"power": int(_power_spin.value),
+				"power": SpellSpec.extract_primary_power(spec),
 				"rarity": rarity,
 				"artworkKey": code,
 				"artworkPath": card_art_path,
 				"description": desc,
-				"effect": eff,
+				"effect": spec,
 			},
 		}
 
@@ -2798,6 +3762,9 @@ func _reset_to_create_mode() -> void:
 	_save_btn.text = "Lưu Thẻ Mới"
 	_new_mode_btn.visible = false
 	_status_lbl.text = "Đang ở chế độ Tạo Thẻ Mới (mã tự động sinh)."
+	if _sp_preset_opt != null:
+		_sp_preset_opt.select(1)
+		_apply_spell_preset("DAMAGE", false)
 	_sync_bg_controls()
 	_sync_card_art_controls()
 	_auto_fill_description()
@@ -2908,22 +3875,9 @@ func _load_entry_for_edit(entry: Dictionary) -> void:
 		_card_use_model_art_chk.button_pressed = same_art
 		_card_art_path_edit.text = "" if same_art else card_art
 	else:
-		var eff: Dictionary = c.get("effect", {})
-		_power_spin.value = int(c.get("power", 0))
-		_heal_spin.value = int(eff.get("heal", 0))
-		_max_hp_spin.value = int(eff.get("max_hp_buff", 0)) + int(eff.get("shield", 0))
-		_atk_buff_spin.value = int(eff.get("atk_buff", 0))
-		_draw_spin.value = int(eff.get("draw", 0))
-		_pierce_chk.button_pressed = bool(eff.get("armor_pierce", false))
-		var t_code := str(eff.get("target", "SINGLE_ENEMY"))
-		for i in range(SPELL_TARGETS.size()):
-			if str(SPELL_TARGETS[i]["code"]) == t_code:
-				_target_opt.select(i)
-				break
-		var st_code := str(eff.get("status", ""))
-		_status_type_opt.select(1 if st_code == "BURN" else (2 if st_code == "POISON" else 0))
-		_status_turns_spin.value = maxi(1, int(eff.get("status_turns", 2)))
-		_status_val_spin.value = maxi(1, int(eff.get("status_value", 4)))
+		var eff: Dictionary = c.get("effect", {}) if c.get("effect", {}) is Dictionary else {}
+		var norm := SpellSpec.normalize(eff, int(c.get("power", 0)))
+		_load_spell_spec_into_ui(norm, true)
 		_card_art_path_edit.text = card_art
 
 	_sync_card_art_controls()

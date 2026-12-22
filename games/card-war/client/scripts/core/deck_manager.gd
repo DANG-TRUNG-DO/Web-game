@@ -60,6 +60,16 @@ func discard_from_hand(hand_index: int) -> CardDef:
 	return card
 
 
+func add_to_hand_or_discard(card: CardDef) -> bool:
+	if card == null:
+		return false
+	if hand.size() >= HAND_LIMIT:
+		discard_pile.append(card)
+		return true
+	hand.append(card)
+	return false
+
+
 func _recycle_discard_into_draw() -> void:
 	for c in discard_pile:
 		draw_pile.append(c)

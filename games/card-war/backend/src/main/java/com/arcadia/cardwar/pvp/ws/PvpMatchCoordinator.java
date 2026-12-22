@@ -625,7 +625,7 @@ public class PvpMatchCoordinator {
             PvpCombatEngine.ActionOutcome outcome = switch (type) {
                 case "SUMMON_CREATURE" -> match.engine.summonCreature(team, asInt(msg.get("handIndex")), cardInstanceId, asInt(msg.get("landIndex")));
                 case "RECALL_CREATURE" -> match.engine.recallCreature(team, asInt(msg.get("landIndex")));
-                case "CAST_SPELL" -> match.engine.castSpell(team, asInt(msg.get("handIndex")), cardInstanceId, str(msg.get("targetId")));
+                case "CAST_SPELL" -> match.engine.castSpell(team, asInt(msg.get("handIndex")), cardInstanceId, extractTargetIds(msg));
                 case "ACTIVATE_SKILL" -> match.engine.activateSkill(team, str(msg.get("creatureId")), str(msg.get("targetId")));
                 case "ATTACK" -> match.engine.attackWithCreature(team, str(msg.get("creatureId")));
                 case "ATTACK_ALL" -> match.engine.attackAll(team);
@@ -829,7 +829,7 @@ public class PvpMatchCoordinator {
             switch (type) {
                 case "SUMMON_CREATURE" -> match.engine.summonCreature(team, asInt(msg.get("handIndex")), str(msg.get("cardInstanceId")), asInt(msg.get("landIndex")));
                 case "RECALL_CREATURE" -> match.engine.recallCreature(team, asInt(msg.get("landIndex")));
-                case "CAST_SPELL" -> match.engine.castSpell(team, asInt(msg.get("handIndex")), str(msg.get("cardInstanceId")), str(msg.get("targetId")));
+                case "CAST_SPELL" -> match.engine.castSpell(team, asInt(msg.get("handIndex")), str(msg.get("cardInstanceId")), extractTargetIds(msg));
                 case "ACTIVATE_SKILL" -> match.engine.activateSkill(team, str(msg.get("creatureId")), str(msg.get("targetId")));
                 case "ATTACK" -> match.engine.attackWithCreature(team, str(msg.get("creatureId")));
                 case "ATTACK_ALL" -> match.engine.attackAll(team);
@@ -850,6 +850,21 @@ public class PvpMatchCoordinator {
         }
         log.info("Recovered PvP match {} ({}) from Redis ({} commands replayed, seq H={} G={})",
                 match.roomCode, match.roomId, cmds.size(), match.hostSeq, match.guestSeq);
+    }
+
+    private List<String> extractTargetIds(Map<String, Object> msg) {
+        if (msg == null) return List.of();
+        Object rawList = msg.get("targetIds");
+        if (rawList instanceof List<?> list && !list.isEmpty()) {
+            List<String> out = new ArrayList<>();
+            for (Object item : list) {
+                String s = str(item).trim();
+                if (!s.isEmpty()) out.add(s);
+            }
+            if (!out.isEmpty()) return out;
+        }
+        String single = str(msg.get("targetId")).trim();
+        return single.isEmpty() ? List.of() : List.of(single);
     }
 
     private List<CardDefinition> resolveCardsByCodes(List<?> codes, Map<String, CardDefinition> cardMap) {
