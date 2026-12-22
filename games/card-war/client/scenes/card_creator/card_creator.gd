@@ -43,11 +43,29 @@ var _sprite_opt: OptionButton
 var _sprite_choices: Array[Dictionary] = []
 var _model_art_row: HBoxContainer
 var _model_bg_row: HBoxContainer
+var _model_bg_detail_row: HBoxContainer
+var _model_wand_row: HBoxContainer
 var _model_art_path_edit: LineEdit
 var _auto_bg_chk: CheckBox
+var _bg_mode_opt: OptionButton
 var _bg_tol_slider: HSlider
 var _bg_tol_lbl: Label
+var _bg_wand_open_btn: Button
+var _bg_wand_undo_btn: Button
+var _bg_wand_reset_btn: Button
+var _bg_wand_count_lbl: Label
 var _raw_model_image: Image = null
+var _processed_model_image: Image = null
+var _bg_wand_points: Array[Vector2] = []
+var _last_bg_crop_rect: Rect2i = Rect2i()
+var _last_bg_base_size: Vector2i = Vector2i.ZERO
+var _wand_overlay: ColorRect
+var _wand_canvas: _MagicWandCanvas
+var _wand_tol_slider: HSlider
+var _wand_tol_lbl: Label
+var _wand_undo_btn: Button
+var _wand_reset_btn: Button
+var _wand_hint_lbl: Label
 
 var _hp_spin: SpinBox
 var _atk_spin: SpinBox
@@ -742,6 +760,10 @@ func _build_ui() -> void:
 	_export_png_dialog.file_selected.connect(_on_export_png_selected)
 	add_child(_export_png_dialog)
 
+	# Modal Magic Wand (chấm xóa lỗ nền bên trong nhân vật)
+	_build_wand_overlay()
+	_sync_bg_controls()
+
 
 func _build_creature_fields(parent: VBoxContainer) -> void:
 	var r1 := HBoxContainer.new()
@@ -799,14 +821,19 @@ func _build_creature_fields(parent: VBoxContainer) -> void:
 	clear_model_btn.text = "Xóa"
 	clear_model_btn.pressed.connect(func():
 		_raw_model_image = null
+		_processed_model_image = null
+		_bg_wand_points.clear()
+		_last_bg_crop_rect = Rect2i()
+		_last_bg_base_size = Vector2i.ZERO
 		_model_art_path_edit.text = ""
+		_sync_bg_controls()
 		_refresh_preview()
 	)
 	_model_art_row.add_child(clear_model_btn)
 
-	# Thanh chỉnh tách nền
+	# Thanh chỉnh tách nền: bật/tắt + chọn 1 trong 3 thuật toán
 	_model_bg_row = HBoxContainer.new()
-	_model_bg_row.add_theme_constant_override("separation", 10)
+	_model_bg_row.add_theme_constant_override("separation", 8)
 	parent.add_child(_model_bg_row)
 	var lbl_bg := Label.new()
 	lbl_bg.text = "Tách nền Model:"
@@ -816,29 +843,89 @@ func _build_creature_fields(parent: VBoxContainer) -> void:
 	_auto_bg_chk = CheckBox.new()
 	_auto_bg_chk.text = "Tự tách nền"
 	_auto_bg_chk.button_pressed = true
-	_auto_bg_chk.toggled.connect(func(_b): _reprocess_raw_model_image())
+	_auto_bg_chk.toggled.connect(func(_b):
+		_sync_bg_controls()
+		if _ensure_raw_model_image_loaded():
+			_reprocess_raw_model_image()
+	)
 	_model_bg_row.add_child(_auto_bg_chk)
 
+	_bg_mode_opt = OptionButton.new()
+	_bg_mode_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_bg_mode_opt.clip_text = true
+	_bg_mode_opt.fit_to_longest_item = false
+	for m_info in ImageBgRemover.BG_MODES:
+		_bg_mode_opt.add_item(str(m_info["label"]))
+	_bg_mode_opt.item_selected.connect(func(_idx):
+		_sync_bg_controls()
+		if _ensure_raw_model_image_loaded():
+			_reprocess_raw_model_image()
+	)
+	_model_bg_row.add_child(_bg_mode_opt)
+
+	# Hàng độ nhạy tách nền
+	_model_bg_detail_row = HBoxContainer.new()
+	_model_bg_detail_row.add_theme_constant_override("separation", 8)
+	parent.add_child(_model_bg_detail_row)
 	var tol_title := Label.new()
-	tol_title.text = "Độ nhạy:"
-	_model_bg_row.add_child(tol_title)
+	tol_title.text = "↳ Độ nhạy nền:"
+	tol_title.custom_minimum_size = Vector2(138, 0)
+	_model_bg_detail_row.add_child(tol_title)
 
 	_bg_tol_slider = HSlider.new()
 	_bg_tol_slider.min_value = 0.05
 	_bg_tol_slider.max_value = 0.42
 	_bg_tol_slider.step = 0.01
 	_bg_tol_slider.value = 0.16
-	_bg_tol_slider.custom_minimum_size = Vector2(120, 24)
-	_bg_tol_slider.value_changed.connect(func(_v):
-		_bg_tol_lbl.text = "%d%%" % int(round(_bg_tol_slider.value * 100))
-		_reprocess_raw_model_image()
+	_bg_tol_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_bg_tol_slider.custom_minimum_size = Vector2(140, 24)
+	_bg_tol_slider.value_changed.connect(func(v: float):
+		_set_bg_tolerance_labels(v)
+		if _wand_tol_slider != null:
+			_wand_tol_slider.set_value_no_signal(v)
+		if _ensure_raw_model_image_loaded():
+			_reprocess_raw_model_image()
 	)
-	_model_bg_row.add_child(_bg_tol_slider)
+	_model_bg_detail_row.add_child(_bg_tol_slider)
 
 	_bg_tol_lbl = Label.new()
 	_bg_tol_lbl.text = "16%"
 	_bg_tol_lbl.custom_minimum_size = Vector2(40, 0)
-	_model_bg_row.add_child(_bg_tol_lbl)
+	_model_bg_detail_row.add_child(_bg_tol_lbl)
+
+	# Hàng công cụ Magic Wand (chỉ hiện khi chọn chế độ 3: Hybrid + Magic Wand)
+	_model_wand_row = HBoxContainer.new()
+	_model_wand_row.add_theme_constant_override("separation", 6)
+	_model_wand_row.visible = false
+	parent.add_child(_model_wand_row)
+	var lbl_wand := Label.new()
+	lbl_wand.text = "↳ Magic Wand:"
+	lbl_wand.custom_minimum_size = Vector2(138, 0)
+	_model_wand_row.add_child(lbl_wand)
+
+	_bg_wand_open_btn = Button.new()
+	_bg_wand_open_btn.text = "Chấm Xóa Lỗ..."
+	CartoonUITheme.style_button(_bg_wand_open_btn, "sun")
+	_bg_wand_open_btn.pressed.connect(_open_wand_editor)
+	_model_wand_row.add_child(_bg_wand_open_btn)
+
+	_bg_wand_undo_btn = Button.new()
+	_bg_wand_undo_btn.text = "Hoàn Tác"
+	_bg_wand_undo_btn.disabled = true
+	_bg_wand_undo_btn.pressed.connect(_undo_wand_point)
+	_model_wand_row.add_child(_bg_wand_undo_btn)
+
+	_bg_wand_reset_btn = Button.new()
+	_bg_wand_reset_btn.text = "Đặt Lại Lỗ"
+	_bg_wand_reset_btn.disabled = true
+	_bg_wand_reset_btn.pressed.connect(_reset_wand_points)
+	_model_wand_row.add_child(_bg_wand_reset_btn)
+
+	_bg_wand_count_lbl = Label.new()
+	_bg_wand_count_lbl.text = "(0 lỗ)"
+	_bg_wand_count_lbl.add_theme_font_size_override("font_size", 12)
+	_bg_wand_count_lbl.add_theme_color_override("font_color", CartoonUITheme.INK_MUTED)
+	_model_wand_row.add_child(_bg_wand_count_lbl)
 
 	var r2 := HBoxContainer.new()
 	r2.add_theme_constant_override("separation", 10)
@@ -1503,6 +1590,7 @@ func _on_sprite_choice_changed(_idx: int) -> void:
 	var is_from_image := str(_sprite_choices[_sprite_opt.selected]["code"]) == "__from_image__"
 	_model_art_row.visible = is_from_image
 	_model_bg_row.visible = is_from_image
+	_sync_bg_controls()
 	_refresh_preview()
 
 
@@ -1923,6 +2011,10 @@ func _decode_image_from_bytes(bytes: PackedByteArray, ext: String) -> Image:
 
 func _apply_model_image(raw: Image, orig_name: String) -> void:
 	_raw_model_image = raw
+	_processed_model_image = null
+	_bg_wand_points.clear()
+	_last_bg_crop_rect = Rect2i()
+	_last_bg_base_size = Vector2i.ZERO
 	_reprocess_raw_model_image(orig_name)
 	if _type_opt.selected == 0 and _sprite_opt != null:
 		_sprite_opt.select(0)
@@ -2046,6 +2138,82 @@ func _on_art_file_selected(src_path: String) -> void:
 		_refresh_preview()
 
 
+func _get_selected_bg_mode() -> String:
+	if _bg_mode_opt == null or _bg_mode_opt.selected < 0 or _bg_mode_opt.selected >= ImageBgRemover.BG_MODES.size():
+		return ImageBgRemover.MODE_EDGE_FLOOD
+	return str(ImageBgRemover.BG_MODES[_bg_mode_opt.selected]["code"])
+
+
+func _get_selected_bg_mode_short_label() -> String:
+	match _get_selected_bg_mode():
+		ImageBgRemover.MODE_GLOBAL_KEY:
+			return "Chroma Key toàn ảnh"
+		ImageBgRemover.MODE_HYBRID_WAND:
+			return "Hybrid + Magic Wand"
+		_:
+			return "Flood-Fill viền"
+
+
+func _set_bg_tolerance_labels(v: float) -> void:
+	var txt := "%d%%" % int(round(v * 100.0))
+	if _bg_tol_lbl != null:
+		_bg_tol_lbl.text = txt
+	if _wand_tol_lbl != null:
+		_wand_tol_lbl.text = txt
+
+
+func _sync_bg_controls() -> void:
+	var is_from_image := (
+		_sprite_opt != null
+		and _sprite_opt.selected >= 0
+		and _sprite_opt.selected < _sprite_choices.size()
+		and str(_sprite_choices[_sprite_opt.selected]["code"]) == "__from_image__"
+	)
+	var bg_enabled := _auto_bg_chk != null and _auto_bg_chk.button_pressed
+	var is_hybrid := (_get_selected_bg_mode() == ImageBgRemover.MODE_HYBRID_WAND)
+
+	if _bg_mode_opt != null:
+		_bg_mode_opt.disabled = not bg_enabled
+	if _model_bg_detail_row != null:
+		_model_bg_detail_row.visible = is_from_image and bg_enabled
+	if _model_wand_row != null:
+		_model_wand_row.visible = is_from_image and bg_enabled and is_hybrid
+
+	var no_points := _bg_wand_points.is_empty()
+	if _bg_wand_undo_btn != null:
+		_bg_wand_undo_btn.disabled = no_points
+	if _bg_wand_reset_btn != null:
+		_bg_wand_reset_btn.disabled = no_points
+	if _wand_undo_btn != null:
+		_wand_undo_btn.disabled = no_points
+	if _wand_reset_btn != null:
+		_wand_reset_btn.disabled = no_points
+	if _bg_wand_count_lbl != null:
+		_bg_wand_count_lbl.text = "(%d lỗ)" % _bg_wand_points.size()
+
+
+func _ensure_raw_model_image_loaded(silent: bool = true) -> bool:
+	if _raw_model_image != null and not _raw_model_image.is_empty():
+		return true
+	var cur_path := _model_art_path_edit.text.strip_edges() if _model_art_path_edit != null else ""
+	if cur_path.is_empty():
+		if not silent and _status_lbl != null:
+			_status_lbl.text = "Vui lòng chọn Ảnh Model trước khi tách nền hoặc chấm xóa lỗ!"
+		return false
+	var tex := CardUI._load_custom_texture(cur_path)
+	if tex == null:
+		if not silent and _status_lbl != null:
+			_status_lbl.text = "Không nạp được ảnh Model để tách nền!"
+		return false
+	var img := tex.get_image()
+	if img == null or img.is_empty():
+		return false
+	if img.is_compressed():
+		img.decompress()
+	_raw_model_image = img
+	return true
+
+
 func _reprocess_raw_model_image(orig_name: String = "") -> void:
 	if _raw_model_image == null or _raw_model_image.is_empty():
 		return
@@ -2054,16 +2222,244 @@ func _reprocess_raw_model_image(orig_name: String = "") -> void:
 	var dest_virtual := "%s/%s_model.png" % [CUSTOM_ART_DIR, tag]
 	var dest_abs := ProjectSettings.globalize_path(dest_virtual)
 
-	var processed := ImageBgRemover.process_image(
+	var tol := _bg_tol_slider.value if _bg_tol_slider != null else 0.16
+	var enabled := _auto_bg_chk.button_pressed if _auto_bg_chk != null else true
+	var mode := _get_selected_bg_mode()
+	var meta := ImageBgRemover.process_image_with_meta(
 		_raw_model_image,
-		_bg_tol_slider.value if _bg_tol_slider != null else 0.16,
-		_auto_bg_chk.button_pressed if _auto_bg_chk != null else true
+		tol,
+		enabled,
+		mode,
+		_bg_wand_points
 	)
+	var processed := meta.get("image", null) as Image
+	if processed == null or processed.is_empty():
+		return
+	_processed_model_image = processed
+	_last_bg_crop_rect = meta.get("crop_rect", Rect2i(0, 0, processed.get_width(), processed.get_height()))
+	_last_bg_base_size = meta.get("base_size", Vector2i(processed.get_width(), processed.get_height()))
+
 	if processed.save_png(dest_abs) == OK:
+		var prev_path := _model_art_path_edit.text.strip_edges()
+		if not prev_path.is_empty():
+			CardUI._custom_tex_cache.erase(prev_path)
+		CardUI._custom_tex_cache.erase(dest_virtual)
 		_model_art_path_edit.text = dest_virtual
 		var label_part := orig_name if not orig_name.is_empty() else "model"
-		_status_lbl.text = "Đã tách nền %s (%dx%d)!" % [label_part, processed.get_width(), processed.get_height()]
+		if not enabled:
+			_status_lbl.text = "Giữ nguyên nền %s (%dx%d)." % [label_part, processed.get_width(), processed.get_height()]
+		elif mode == ImageBgRemover.MODE_HYBRID_WAND:
+			_status_lbl.text = "Đã tách nền [%s] %s (%dx%d, %d lỗ đã chấm)." % [
+				_get_selected_bg_mode_short_label(),
+				label_part,
+				processed.get_width(),
+				processed.get_height(),
+				_bg_wand_points.size(),
+			]
+		else:
+			_status_lbl.text = "Đã tách nền [%s] %s (%dx%d)!" % [
+				_get_selected_bg_mode_short_label(),
+				label_part,
+				processed.get_width(),
+				processed.get_height(),
+			]
+	_sync_bg_controls()
+	_refresh_wand_canvas()
 	_refresh_preview()
+
+
+func _build_wand_overlay() -> void:
+	_wand_overlay = ColorRect.new()
+	_wand_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_wand_overlay.color = Color(0.05, 0.07, 0.12, 0.78)
+	_wand_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	_wand_overlay.visible = false
+	_wand_overlay.z_index = 220
+	add_child(_wand_overlay)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_wand_overlay.add_child(center)
+
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(560, 560)
+	panel.add_theme_stylebox_override("panel", CartoonUITheme.make_card_panel_style(16, 14))
+	center.add_child(panel)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 8)
+	panel.add_child(vbox)
+
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 8)
+	vbox.add_child(header)
+
+	var title := Label.new()
+	title.text = "Magic Wand — Click Vào Lỗ Nền Kín Để Xóa"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.add_theme_font_size_override("font_size", 16)
+	title.add_theme_color_override("font_color", CartoonUITheme.INK_DARK)
+	header.add_child(title)
+
+	var close_btn := Button.new()
+	close_btn.text = "Đóng"
+	close_btn.custom_minimum_size = Vector2(72, 30)
+	CartoonUITheme.style_button(close_btn, "paper")
+	close_btn.pressed.connect(_close_wand_editor)
+	header.add_child(close_btn)
+
+	_wand_hint_lbl = Label.new()
+	_wand_hint_lbl.text = "Click trực tiếp vào các vùng nền trắng/màu bị kẹt bên trong nhân vật để xóa. Bấm Hoàn Tác (Ctrl+Z) nếu click nhầm."
+	_wand_hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_wand_hint_lbl.add_theme_font_size_override("font_size", 12)
+	_wand_hint_lbl.add_theme_color_override("font_color", CartoonUITheme.INK_MUTED)
+	vbox.add_child(_wand_hint_lbl)
+
+	_wand_canvas = _MagicWandCanvas.new()
+	_wand_canvas.custom_minimum_size = Vector2(510, 390)
+	_wand_canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_wand_canvas.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_wand_canvas.pixel_clicked.connect(_on_wand_pixel_clicked)
+	vbox.add_child(_wand_canvas)
+
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation", 8)
+	vbox.add_child(bar)
+
+	var tol_lbl := Label.new()
+	tol_lbl.text = "Độ nhạy:"
+	bar.add_child(tol_lbl)
+
+	_wand_tol_slider = HSlider.new()
+	_wand_tol_slider.min_value = 0.05
+	_wand_tol_slider.max_value = 0.42
+	_wand_tol_slider.step = 0.01
+	_wand_tol_slider.value = 0.16
+	_wand_tol_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_wand_tol_slider.custom_minimum_size = Vector2(120, 24)
+	_wand_tol_slider.value_changed.connect(func(v: float):
+		_set_bg_tolerance_labels(v)
+		if _bg_tol_slider != null:
+			_bg_tol_slider.set_value_no_signal(v)
+		if _ensure_raw_model_image_loaded():
+			_reprocess_raw_model_image()
+	)
+	bar.add_child(_wand_tol_slider)
+
+	_wand_tol_lbl = Label.new()
+	_wand_tol_lbl.text = "16%"
+	_wand_tol_lbl.custom_minimum_size = Vector2(40, 0)
+	bar.add_child(_wand_tol_lbl)
+
+	_wand_undo_btn = Button.new()
+	_wand_undo_btn.text = "Hoàn Tác"
+	_wand_undo_btn.disabled = true
+	_wand_undo_btn.pressed.connect(_undo_wand_point)
+	bar.add_child(_wand_undo_btn)
+
+	_wand_reset_btn = Button.new()
+	_wand_reset_btn.text = "Đặt Lại Lỗ"
+	_wand_reset_btn.disabled = true
+	_wand_reset_btn.pressed.connect(_reset_wand_points)
+	bar.add_child(_wand_reset_btn)
+
+	var done_btn := Button.new()
+	done_btn.text = "Xong"
+	done_btn.custom_minimum_size = Vector2(76, 32)
+	CartoonUITheme.style_button(done_btn, "green")
+	done_btn.pressed.connect(_close_wand_editor)
+	bar.add_child(done_btn)
+
+
+func _open_wand_editor() -> void:
+	if not _ensure_raw_model_image_loaded(false):
+		return
+	if _auto_bg_chk != null and not _auto_bg_chk.button_pressed:
+		_auto_bg_chk.set_pressed_no_signal(true)
+	if _bg_tol_slider != null and _wand_tol_slider != null:
+		_wand_tol_slider.set_value_no_signal(_bg_tol_slider.value)
+		_set_bg_tolerance_labels(_bg_tol_slider.value)
+	if _processed_model_image == null or _processed_model_image.is_empty():
+		_reprocess_raw_model_image()
+	else:
+		_refresh_wand_canvas()
+		_sync_bg_controls()
+	if _wand_overlay != null:
+		_wand_overlay.visible = true
+
+
+func _close_wand_editor() -> void:
+	if _wand_overlay != null:
+		_wand_overlay.visible = false
+
+
+func _refresh_wand_canvas() -> void:
+	if _wand_canvas == null:
+		return
+	if _processed_model_image == null or _processed_model_image.is_empty():
+		_wand_canvas.set_preview_data(null, [], Rect2i(), Vector2i.ZERO)
+		return
+	var tex := ImageTexture.create_from_image(_processed_model_image)
+	_wand_canvas.set_preview_data(tex, _bg_wand_points, _last_bg_crop_rect, _last_bg_base_size)
+	if _wand_hint_lbl != null:
+		_wand_hint_lbl.text = "Click trực tiếp vào lỗ nền kín bên trong nhân vật để xóa. (Đã chấm: %d vùng • Ctrl+Z để hoàn tác)" % _bg_wand_points.size()
+
+
+func _on_wand_pixel_clicked(px: int, py: int) -> void:
+	if _processed_model_image == null or _processed_model_image.is_empty():
+		return
+	if _last_bg_base_size.x <= 0 or _last_bg_base_size.y <= 0:
+		return
+	if px < 0 or px >= _processed_model_image.get_width() or py < 0 or py >= _processed_model_image.get_height():
+		return
+	var clicked := _processed_model_image.get_pixel(px, py)
+	if clicked.a < 0.08:
+		if _wand_hint_lbl != null:
+			_wand_hint_lbl.text = "Vùng vừa click đã trong suốt — hãy click vào vùng nền màu/trắng còn sót bên trong nhân vật."
+		return
+	var base_x := float(_last_bg_crop_rect.position.x + px) + 0.5
+	var base_y := float(_last_bg_crop_rect.position.y + py) + 0.5
+	var uv := Vector2(
+		clampf(base_x / float(_last_bg_base_size.x), 0.0, 0.9999),
+		clampf(base_y / float(_last_bg_base_size.y), 0.0, 0.9999)
+	)
+	_bg_wand_points.append(uv)
+	_reprocess_raw_model_image()
+
+
+func _undo_wand_point() -> void:
+	if _bg_wand_points.is_empty():
+		return
+	_bg_wand_points.pop_back()
+	if _ensure_raw_model_image_loaded():
+		_reprocess_raw_model_image()
+	else:
+		_sync_bg_controls()
+		_refresh_wand_canvas()
+
+
+func _reset_wand_points() -> void:
+	if _bg_wand_points.is_empty():
+		return
+	_bg_wand_points.clear()
+	if _ensure_raw_model_image_loaded():
+		_reprocess_raw_model_image()
+	else:
+		_sync_bg_controls()
+		_refresh_wand_canvas()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if _wand_overlay == null or not _wand_overlay.visible:
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		var kev := event as InputEventKey
+		if kev.keycode == KEY_ESCAPE:
+			_close_wand_editor()
+			get_viewport().set_input_as_handled()
+		elif kev.keycode == KEY_Z and (kev.ctrl_pressed or kev.meta_pressed):
+			_undo_wand_point()
+			get_viewport().set_input_as_handled()
 
 
 func _set_preview_mode(mode: String) -> void:
@@ -2367,12 +2763,19 @@ func _reset_to_create_mode() -> void:
 	_editing_code = ""
 	_editing_creature_code = ""
 	_raw_model_image = null
+	_processed_model_image = null
+	_bg_wand_points.clear()
+	_last_bg_crop_rect = Rect2i()
+	_last_bg_base_size = Vector2i.ZERO
+	_close_wand_editor()
 	_raw_card_image = null
 	_reset_card_art_transform_state()
 	_model_art_path_edit.text = ""
 	_card_art_path_edit.text = ""
 	_card_use_model_art_chk.button_pressed = true
 	_name_edit.text = "Thẻ Mới"
+	if _bg_mode_opt != null:
+		_bg_mode_opt.select(0)
 	if _model_scale_slider != null:
 		_model_scale_slider.value = CreatureDef.MODEL_SCALE_STEPS
 		_update_model_scale_label()
@@ -2395,6 +2798,7 @@ func _reset_to_create_mode() -> void:
 	_save_btn.text = "Lưu Thẻ Mới"
 	_new_mode_btn.visible = false
 	_status_lbl.text = "Đang ở chế độ Tạo Thẻ Mới (mã tự động sinh)."
+	_sync_bg_controls()
 	_sync_card_art_controls()
 	_auto_fill_description()
 
@@ -2406,6 +2810,11 @@ func _load_entry_for_edit(entry: Dictionary) -> void:
 	_name_edit.text = str(c.get("name", ""))
 	_desc_edit.text = str(c.get("description", ""))
 	_raw_model_image = null
+	_processed_model_image = null
+	_bg_wand_points.clear()
+	_last_bg_crop_rect = Rect2i()
+	_last_bg_base_size = Vector2i.ZERO
+	_close_wand_editor()
 	_raw_card_image = null
 	_reset_card_art_transform_state()
 
@@ -2650,3 +3059,88 @@ func _refresh_saved_list() -> void:
 		empty_lbl.text = "Chưa có thẻ nào trong nhóm lọc này."
 		empty_lbl.add_theme_color_override("font_color", CartoonUITheme.INK_MUTED)
 		_saved_list_box.add_child(empty_lbl)
+
+
+class _MagicWandCanvas extends Control:
+	signal pixel_clicked(px: int, py: int)
+
+	var _tex: Texture2D = null
+	var _wand_points: Array[Vector2] = []
+	var _crop_rect: Rect2i = Rect2i()
+	var _base_size: Vector2i = Vector2i.ZERO
+	var _draw_rect: Rect2 = Rect2()
+
+	func _init() -> void:
+		mouse_default_cursor_shape = Control.CURSOR_CROSS
+		clip_contents = true
+
+	func set_preview_data(tex: Texture2D, points: Array, crop_rect: Rect2i, base_size: Vector2i) -> void:
+		_tex = tex
+		_wand_points.clear()
+		for pt in points:
+			if pt is Vector2:
+				_wand_points.append(pt)
+		_crop_rect = crop_rect
+		_base_size = base_size
+		queue_redraw()
+
+	func _compute_draw_rect() -> Rect2:
+		if _tex == null:
+			return Rect2()
+		var ts := _tex.get_size()
+		if ts.x <= 0.0 or ts.y <= 0.0:
+			return Rect2()
+		var pad := 12.0
+		var avail := Vector2(maxf(16.0, size.x - pad * 2.0), maxf(16.0, size.y - pad * 2.0))
+		var scale_f := minf(avail.x / ts.x, avail.y / ts.y)
+		var dw := ts.x * scale_f
+		var dh := ts.y * scale_f
+		return Rect2((size.x - dw) * 0.5, (size.y - dh) * 0.5, dw, dh)
+
+	func _draw() -> void:
+		var tile := 14.0
+		var col_a := Color(0.90, 0.92, 0.95, 1.0)
+		var col_b := Color(0.79, 0.82, 0.87, 1.0)
+		var cols := int(ceil(size.x / tile))
+		var rows := int(ceil(size.y / tile))
+		for r in range(rows):
+			for c in range(cols):
+				var col := col_a if ((r + c) % 2 == 0) else col_b
+				draw_rect(Rect2(c * tile, r * tile, tile, tile), col, true)
+
+		_draw_rect = _compute_draw_rect()
+		if _tex != null and _draw_rect.size.x > 0.0 and _draw_rect.size.y > 0.0:
+			draw_texture_rect(_tex, _draw_rect, false)
+			draw_rect(_draw_rect, Color(0.12, 0.15, 0.27, 0.45), false, 1.5)
+
+			if _base_size.x > 0 and _base_size.y > 0 and _crop_rect.size.x > 0 and _crop_rect.size.y > 0:
+				for uv in _wand_points:
+					var bx := uv.x * float(_base_size.x)
+					var by := uv.y * float(_base_size.y)
+					var cx := bx - float(_crop_rect.position.x)
+					var cy := by - float(_crop_rect.position.y)
+					if cx >= 0.0 and cx <= float(_crop_rect.size.x) and cy >= 0.0 and cy <= float(_crop_rect.size.y):
+						var sx := _draw_rect.position.x + (cx / float(_crop_rect.size.x)) * _draw_rect.size.x
+						var sy := _draw_rect.position.y + (cy / float(_crop_rect.size.y)) * _draw_rect.size.y
+						var pt := Vector2(sx, sy)
+						draw_circle(pt, 5.5, Color(1.0, 0.42, 0.12, 0.85))
+						draw_arc(pt, 6.5, 0.0, TAU, 16, Color.WHITE, 1.5)
+
+		draw_rect(Rect2(Vector2.ZERO, size), CartoonUITheme.INK_DARK, false, 2.0)
+
+	func _gui_input(event: InputEvent) -> void:
+		if _tex == null:
+			return
+		if event is InputEventMouseButton:
+			var mb := event as InputEventMouseButton
+			if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
+				_draw_rect = _compute_draw_rect()
+				if _draw_rect.has_point(mb.position) and _draw_rect.size.x > 0.0 and _draw_rect.size.y > 0.0:
+					var ts := _tex.get_size()
+					var u := (mb.position.x - _draw_rect.position.x) / _draw_rect.size.x
+					var v := (mb.position.y - _draw_rect.position.y) / _draw_rect.size.y
+					var px := clampi(int(floor(u * ts.x)), 0, maxi(0, int(ts.x) - 1))
+					var py := clampi(int(floor(v * ts.y)), 0, maxi(0, int(ts.y) - 1))
+					pixel_clicked.emit(px, py)
+					accept_event()
+
