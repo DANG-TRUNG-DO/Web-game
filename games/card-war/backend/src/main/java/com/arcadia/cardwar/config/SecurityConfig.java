@@ -25,9 +25,11 @@ import java.util.List;
 public class SecurityConfig {
 
     private final GameJwtAuthFilter jwtAuthFilter;
+    private final CardWarProperties properties;
 
-    public SecurityConfig(GameJwtAuthFilter jwtAuthFilter) {
+    public SecurityConfig(GameJwtAuthFilter jwtAuthFilter, CardWarProperties properties) {
         this.jwtAuthFilter = jwtAuthFilter;
+        this.properties = properties;
     }
 
     @Bean
@@ -53,6 +55,7 @@ public class SecurityConfig {
                         .requestMatchers(
                                 "/actuator/health",
                                 "/api/v1/catalog",
+                                "/api/v1/media/**",
                                 "/api/v1/sessions/exchange",
                                 "/api/v1/sessions/dev-login",
                                 "/ws/pvp"
@@ -67,15 +70,10 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();
-        config.setAllowedOrigins(List.of(
-                "http://localhost:3000",
-                "http://localhost:3001",
-                "http://localhost:5173",
-                "http://localhost:3098",
-                "http://127.0.0.1:3001",
-                "http://127.0.0.1:5173",
-                "http://127.0.0.1:3098"
-        ));
+        List<String> origins = properties.pvp() != null
+                ? properties.pvp().effectiveAllowedOrigins()
+                : List.of("http://localhost:3000", "http://localhost:3001", "http://localhost:5173", "http://localhost:3098");
+        config.setAllowedOrigins(origins);
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("*"));
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

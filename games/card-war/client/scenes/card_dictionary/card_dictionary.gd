@@ -57,13 +57,11 @@ func _build_ui() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
+	theme = CartoonUITheme.get_theme()
 
 	var container_parent: Control = self
 	if not embedded_in_tab:
-		var bg := ColorRect.new()
-		bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-		bg.color = Color(0.08, 0.11, 0.19, 1.0)
-		add_child(bg)
+		add_child(CartoonUITheme.create_paper_backdrop())
 
 		var margin := MarginContainer.new()
 		margin.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -82,41 +80,48 @@ func _build_ui() -> void:
 
 	# 1. Thanh tiêu đề (khi mở dạng Page độc lập)
 	if not embedded_in_tab:
+		var top_panel := PanelContainer.new()
+		top_panel.add_theme_stylebox_override("panel", CartoonUITheme.make_card_panel_style(16, 10))
+		root.add_child(top_panel)
+
 		var top_bar := HBoxContainer.new()
 		top_bar.add_theme_constant_override("separation", 12)
-		root.add_child(top_bar)
+		top_panel.add_child(top_bar)
 
 		var back_btn := Button.new()
-		back_btn.text = "← Quay Lại Menu"
-		back_btn.custom_minimum_size = Vector2(146, 36)
+		back_btn.text = "Quay Lại Menu"
+		back_btn.custom_minimum_size = Vector2(156, 38)
+		CartoonUITheme.style_button(back_btn, "paper", "back", 17)
 		back_btn.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/main_menu/main_menu.tscn"))
 		top_bar.add_child(back_btn)
 
-		var title := Label.new()
-		title.text = "TỪ ĐIỂN THẺ BÀI (CARD COMPENDIUM)"
-		title.add_theme_font_size_override("font_size", 20)
-		title.add_theme_color_override("font_color", Color(1.0, 0.86, 0.28))
-		top_bar.add_child(title)
+		var banner := CartoonUITheme.create_ribbon_banner("TỪ ĐIỂN THẺ BÀI", Vector2(260, 46), 16)
+		top_bar.add_child(banner)
 
 		var spacer := Control.new()
 		spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		top_bar.add_child(spacer)
 
 		var create_btn := Button.new()
-		create_btn.text = "+ Tạo & Sửa Thẻ"
-		create_btn.custom_minimum_size = Vector2(142, 36)
+		create_btn.text = "Tạo & Sửa Thẻ"
+		create_btn.custom_minimum_size = Vector2(152, 38)
 		create_btn.visible = _session.is_admin()
+		CartoonUITheme.style_button(create_btn, "sun", "plus", 17)
 		create_btn.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/card_creator/card_creator.tscn"))
 		top_bar.add_child(create_btn)
 
 	# 2. Thanh tìm kiếm & bộ lọc
+	var filter_panel := PanelContainer.new()
+	filter_panel.add_theme_stylebox_override("panel", CartoonUITheme.make_pill_style(CartoonUITheme.PAPER_WARM, CartoonUITheme.INK_DARK, 12, 8))
+	root.add_child(filter_panel)
+
 	var filter_bar := HBoxContainer.new()
 	filter_bar.add_theme_constant_override("separation", 10)
-	root.add_child(filter_bar)
+	filter_panel.add_child(filter_bar)
 
 	_search_edit = LineEdit.new()
 	_search_edit.placeholder_text = "Tìm kiếm tên thẻ, nội tại, kĩ năng..."
-	_search_edit.custom_minimum_size = Vector2(240, 34)
+	_search_edit.custom_minimum_size = Vector2(240, 36)
 	_search_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_search_edit.text_changed.connect(func(_t): refresh_dictionary())
 	filter_bar.add_child(_search_edit)
@@ -125,30 +130,30 @@ func _build_ui() -> void:
 	_type_filter_opt.add_item("Tất Cả Loại")
 	_type_filter_opt.add_item("Quái Vật")
 	_type_filter_opt.add_item("Bài Phép")
-	_type_filter_opt.custom_minimum_size = Vector2(130, 34)
+	_type_filter_opt.custom_minimum_size = Vector2(130, 36)
 	_type_filter_opt.item_selected.connect(func(_i): refresh_dictionary())
 	filter_bar.add_child(_type_filter_opt)
 
 	_attr_filter_opt = OptionButton.new()
 	for af in ATTR_FILTERS:
 		_attr_filter_opt.add_item(str(af["label"]))
-	_attr_filter_opt.custom_minimum_size = Vector2(146, 34)
+	_attr_filter_opt.custom_minimum_size = Vector2(146, 36)
 	_attr_filter_opt.item_selected.connect(func(_i): refresh_dictionary())
 	filter_bar.add_child(_attr_filter_opt)
 
 	_rarity_filter_opt = OptionButton.new()
 	for rf in RARITY_FILTERS:
 		_rarity_filter_opt.add_item(str(rf["label"]))
-	_rarity_filter_opt.custom_minimum_size = Vector2(146, 34)
+	_rarity_filter_opt.custom_minimum_size = Vector2(146, 36)
 	_rarity_filter_opt.item_selected.connect(func(_i): refresh_dictionary())
 	filter_bar.add_child(_rarity_filter_opt)
 
 	_count_lbl = Label.new()
 	_count_lbl.add_theme_font_size_override("font_size", 13)
-	_count_lbl.add_theme_color_override("font_color", Color(0.68, 0.88, 1.0))
+	_count_lbl.add_theme_color_override("font_color", CartoonUITheme.ACCENT_BLUE)
 	filter_bar.add_child(_count_lbl)
 
-	# 3. Thân chính: Trái = Lưới CardUI toàn bộ thẻ; Phải = Khung phóng to chi tiết & nút Sửa Thẻ
+	# 3. Thân chính: Trái = Lưới CardUI toàn bộ thẻ; Phải = Khung sổ tay chi tiết & nút Sửa Thẻ
 	var body := HBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation", 16)
@@ -158,22 +163,7 @@ func _build_ui() -> void:
 	gallery_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	gallery_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	gallery_panel.size_flags_stretch_ratio = 2.35
-	var gp_st := StyleBoxFlat.new()
-	gp_st.bg_color = Color(0.10, 0.13, 0.21, 0.95)
-	gp_st.border_width_left = 2
-	gp_st.border_width_top = 2
-	gp_st.border_width_right = 2
-	gp_st.border_width_bottom = 2
-	gp_st.border_color = Color(0.26, 0.35, 0.54)
-	gp_st.corner_radius_top_left = 12
-	gp_st.corner_radius_top_right = 12
-	gp_st.corner_radius_bottom_left = 12
-	gp_st.corner_radius_bottom_right = 12
-	gp_st.content_margin_left = 14
-	gp_st.content_margin_right = 14
-	gp_st.content_margin_top = 12
-	gp_st.content_margin_bottom = 12
-	gallery_panel.add_theme_stylebox_override("panel", gp_st)
+	gallery_panel.add_theme_stylebox_override("panel", CartoonUITheme.make_card_panel_style(14, 12, Color(0.995, 0.99, 0.97, 1.0)))
 	body.add_child(gallery_panel)
 
 	var scroll := ScrollContainer.new()
@@ -188,26 +178,11 @@ func _build_ui() -> void:
 	_cards_flow.add_theme_constant_override("v_separation", 14)
 	scroll.add_child(_cards_flow)
 
-	# Cột phải: Chi tiết thẻ đang chọn
+	# Cột phải: Chi tiết thẻ đang chọn kiểu sổ tay notebook.png
 	var detail_panel := PanelContainer.new()
-	detail_panel.custom_minimum_size = Vector2(330, 0)
+	detail_panel.custom_minimum_size = Vector2(344, 0)
 	detail_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var dp_st := StyleBoxFlat.new()
-	dp_st.bg_color = Color(0.12, 0.15, 0.25, 1.0)
-	dp_st.border_width_left = 2
-	dp_st.border_width_top = 2
-	dp_st.border_width_right = 2
-	dp_st.border_width_bottom = 2
-	dp_st.border_color = Color(0.36, 0.48, 0.72)
-	dp_st.corner_radius_top_left = 12
-	dp_st.corner_radius_top_right = 12
-	dp_st.corner_radius_bottom_left = 12
-	dp_st.corner_radius_bottom_right = 12
-	dp_st.content_margin_left = 14
-	dp_st.content_margin_right = 14
-	dp_st.content_margin_top = 12
-	dp_st.content_margin_bottom = 12
-	detail_panel.add_theme_stylebox_override("panel", dp_st)
+	detail_panel.add_theme_stylebox_override("panel", CartoonUITheme.make_notebook_panel_style(34, 14, 14))
 	body.add_child(detail_panel)
 
 	var detail_vbox := VBoxContainer.new()
@@ -221,6 +196,7 @@ func _build_ui() -> void:
 
 	_detail_mode_card_btn = Button.new()
 	_detail_mode_card_btn.text = "Mặt Thẻ Bài"
+	CartoonUITheme.style_button(_detail_mode_card_btn, "sun")
 	_detail_mode_card_btn.pressed.connect(func():
 		_detail_mode = "CARD"
 		_refresh_detail_panel()
@@ -229,6 +205,7 @@ func _build_ui() -> void:
 
 	_detail_mode_model_btn = Button.new()
 	_detail_mode_model_btn.text = "Model Trên Sân"
+	CartoonUITheme.style_button(_detail_mode_model_btn, "paper")
 	_detail_mode_model_btn.pressed.connect(func():
 		_detail_mode = "MODEL"
 		_refresh_detail_panel()
@@ -248,13 +225,14 @@ func _build_ui() -> void:
 	_detail_info_rtl.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_detail_info_rtl.add_theme_font_size_override("normal_font_size", 13)
 	_detail_info_rtl.add_theme_font_size_override("bold_font_size", 13)
-	_detail_info_rtl.add_theme_color_override("default_color", Color(0.92, 0.95, 1.0))
+	_detail_info_rtl.add_theme_color_override("default_color", CartoonUITheme.INK_DARK)
 	detail_vbox.add_child(_detail_info_rtl)
 
 	_detail_edit_btn = Button.new()
 	_detail_edit_btn.text = "Chỉnh Sửa Thẻ Này"
-	_detail_edit_btn.custom_minimum_size = Vector2(0, 38)
+	_detail_edit_btn.custom_minimum_size = Vector2(0, 42)
 	_detail_edit_btn.visible = _session.is_admin()
+	CartoonUITheme.style_button(_detail_edit_btn, "sun", "settings", 17)
 	_detail_edit_btn.pressed.connect(_on_edit_selected_card_pressed)
 	detail_vbox.add_child(_detail_edit_btn)
 
@@ -322,20 +300,20 @@ func refresh_dictionary() -> void:
 		if _session.catalog.is_default_card(c_code):
 			if _session.catalog.has_custom_override(c_code):
 				badge_lbl.text = "Khởi Tạo • Đã Sửa"
-				badge_lbl.add_theme_color_override("font_color", Color(1.0, 0.86, 0.32))
+				badge_lbl.add_theme_color_override("font_color", CartoonUITheme.ACCENT_AMBER)
 			else:
 				badge_lbl.text = "Thẻ Khởi Tạo"
-				badge_lbl.add_theme_color_override("font_color", Color(0.74, 0.82, 0.94))
+				badge_lbl.add_theme_color_override("font_color", CartoonUITheme.INK_MUTED)
 		else:
 			badge_lbl.text = "Thẻ Tự Tạo"
-			badge_lbl.add_theme_color_override("font_color", Color(0.45, 0.92, 0.68))
+			badge_lbl.add_theme_color_override("font_color", CartoonUITheme.ACCENT_GREEN)
 		slot.add_child(badge_lbl)
 
 	if matched_codes.is_empty():
 		var empty_lbl := Label.new()
 		empty_lbl.text = "Không tìm thấy thẻ bài nào khớp bộ lọc hiện tại."
 		empty_lbl.add_theme_font_size_override("font_size", 15)
-		empty_lbl.add_theme_color_override("font_color", Color(0.75, 0.80, 0.90))
+		empty_lbl.add_theme_color_override("font_color", CartoonUITheme.INK_MUTED)
 		_cards_flow.add_child(empty_lbl)
 
 	_refresh_detail_panel()
@@ -396,6 +374,8 @@ func _refresh_detail_panel() -> void:
 	_detail_mode_model_btn.visible = card.is_creature_card()
 	if not card.is_creature_card():
 		_detail_mode = "CARD"
+	CartoonUITheme.style_button(_detail_mode_card_btn, "sun" if _detail_mode == "CARD" else "paper")
+	CartoonUITheme.style_button(_detail_mode_model_btn, "sun" if _detail_mode == "MODEL" else "paper")
 
 	if _detail_mode == "MODEL" and cdef != null:
 		var arena_bg := Panel.new()
@@ -416,8 +396,10 @@ func _refresh_detail_panel() -> void:
 		_detail_preview_holder.add_child(arena_bg)
 
 		var host := CreatureModelHost.new()
-		host.position = Vector2(105, 96)
-		host.scale = Vector2(1.22, 1.22)
+		var mf := cdef.get_model_scale_factor()
+		var y_drop := (1.0 - mf) * 28.0
+		host.position = Vector2(105, 96 + y_drop)
+		host.scale = Vector2(1.22 * mf, 1.22 * mf)
 		arena_bg.add_child(host)
 		host.setup(cdef.sprite_key, cdef.faction, 1.0, cdef.artwork_path)
 	else:
@@ -433,18 +415,19 @@ func _refresh_detail_panel() -> void:
 
 	if card.is_creature_card() and cdef != null:
 		_detail_info_rtl.text = (
-			"[b]%s[/b]  [color=#ffd95a]%s[/color]\n" % [card.display_name, stars]
-			+ "[color=#9ec5ff]%s  •  Hệ: %s  •  %s[/color]\n" % [origin_txt, cdef.faction, card.rarity]
-			+ "[b]HP:[/b] %d   |   [b]ATK:[/b] %d   |   [b]DEF:[/b] %d\n\n" % [cdef.base_hp, cdef.base_atk, cdef.base_def]
-			+ "[color=#7ef29d][b]Nội tại — %s:[/b][/color]\n%s\n\n" % [cdef.passive_name, cdef.passive_description]
-			+ "[color=#ffb86c][b]Kĩ năng — %s:[/b][/color]\n%s" % [cdef.skill_name, cdef.skill_description]
+			"[b]%s[/b]  [color=#c26e0a]%s[/color]\n" % [card.display_name, stars]
+			+ "[color=#2470c7]%s  •  Hệ: %s  •  %s[/color]\n" % [origin_txt, cdef.faction, card.rarity]
+			+ "[b]HP:[/b] %d   |   [b]ATK:[/b] %d   |   [b]DEF:[/b] %d\n" % [cdef.base_hp, cdef.base_atk, cdef.base_def]
+			+ "[b]Cỡ Model trên sân:[/b] Mức %d/10 (%d%%)\n\n" % [cdef.model_scale_level, int(round(cdef.get_model_scale_factor() * 100.0))]
+			+ "[color=#1c8f47][b]Nội tại — %s:[/b][/color]\n%s\n\n" % [cdef.passive_name, cdef.passive_description]
+			+ "[color=#b84a00][b]Kĩ năng — %s:[/b][/color]\n%s" % [cdef.skill_name, cdef.skill_description]
 		)
 	else:
 		_detail_info_rtl.text = (
-			"[b]%s[/b]  [color=#ffd95a]%s[/color]\n" % [card.display_name, stars]
-			+ "[color=#9ec5ff]%s  •  Bài Phép  •  %s[/color]\n" % [origin_txt, card.rarity]
+			"[b]%s[/b]  [color=#c26e0a]%s[/color]\n" % [card.display_name, stars]
+			+ "[color=#2470c7]%s  •  Bài Phép  •  %s[/color]\n" % [origin_txt, card.rarity]
 			+ "[b]Mục tiêu:[/b] %s\n\n" % CardUI._spell_target_short(card)
-			+ "[color=#e5d4ff][b]Hiệu ứng:[/b][/color]\n%s" % card.description
+			+ "[color=#753dad][b]Hiệu ứng:[/b][/color]\n%s" % card.description
 		)
 
 

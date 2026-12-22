@@ -27,6 +27,14 @@ var _card_use_model_art_chk: CheckBox
 var _card_art_path_edit: LineEdit
 var _card_pick_btn: Button
 var _card_clear_btn: Button
+var _card_art_transform_row: HBoxContainer
+var _card_zoom_slider: HSlider
+var _card_zoom_lbl: Label
+var _raw_card_image: Image = null
+var _card_art_flip_h: bool = false
+var _card_art_flip_v: bool = false
+var _card_art_rot_deg: int = 0
+var _card_art_zoom: float = 1.0
 
 # Nhóm Quái vật & Ảnh Tách Nền Tạo Model
 var _creature_box: VBoxContainer
@@ -44,20 +52,64 @@ var _raw_model_image: Image = null
 var _hp_spin: SpinBox
 var _atk_spin: SpinBox
 var _def_spin: SpinBox
+var _model_scale_slider: HSlider
+var _model_scale_lbl: Label
+var _anim_idle_opt: OptionButton
+var _anim_attack_opt: OptionButton
+var _anim_hit_opt: OptionButton
+var _anim_death_opt: OptionButton
+var _anim_skill_ready_opt: OptionButton
+var _anim_skill_cast_opt: OptionButton
+var _anim_summon_opt: OptionButton
+var _anim_buff_opt: OptionButton
 var _passive_opt: OptionButton
 var _passive_name_edit: LineEdit
 var _passive_desc_edit: LineEdit
+var _custom_passive_box: VBoxContainer
+var _ps_trigger_opt: OptionButton
+var _ps_effect_opt: OptionButton
+var _ps_target_opt: OptionButton
+var _ps_hp_wrap: Dictionary = {}
+var _ps_max_hp_wrap: Dictionary = {}
+var _ps_atk_wrap: Dictionary = {}
+var _ps_def_wrap: Dictionary = {}
+var _ps_turns_wrap: Dictionary = {}
+var _ps_charges_wrap: Dictionary = {}
+var _ps_dur_mode_opt: OptionButton
+var _ps_pierce_chk: CheckBox
+var _ps_status_opt: OptionButton
+var _ps_status_turns_wrap: Dictionary = {}
+var _ps_status_val_wrap: Dictionary = {}
+
 var _skill_opt: OptionButton
 var _skill_name_edit: LineEdit
 var _skill_desc_edit: LineEdit
 var _skill_cond_opt: OptionButton
+var _custom_skill_box: VBoxContainer
+var _sk_usage_opt: OptionButton
+var _sk_cooldown_wrap: Dictionary = {}
+var _sk_cond_opt: OptionButton
+var _sk_cond_val_wrap: Dictionary = {}
+var _sk_effect_opt: OptionButton
+var _sk_target_opt: OptionButton
+var _sk_hp_wrap: Dictionary = {}
+var _sk_max_hp_wrap: Dictionary = {}
+var _sk_atk_wrap: Dictionary = {}
+var _sk_def_wrap: Dictionary = {}
+var _sk_pierce_chk: CheckBox
+var _sk_dur_mode_opt: OptionButton
+var _sk_turns_wrap: Dictionary = {}
+var _sk_charges_wrap: Dictionary = {}
+var _sk_status_opt: OptionButton
+var _sk_status_turns_wrap: Dictionary = {}
+var _sk_status_val_wrap: Dictionary = {}
 
 # Nhóm Bài phép
 var _spell_box: VBoxContainer
 var _target_opt: OptionButton
 var _power_spin: SpinBox
 var _heal_spin: SpinBox
-var _shield_spin: SpinBox
+var _max_hp_spin: SpinBox
 var _atk_buff_spin: SpinBox
 var _draw_spin: SpinBox
 var _status_type_opt: OptionButton
@@ -70,15 +122,22 @@ var _preview_holder: Control
 var _preview_card: CardUI
 var _preview_model_host: CreatureModelHost
 var _preview_mode: String = "CARD" # "CARD" | "MODEL"
+var _pv_test_flow: HFlowContainer
 var _btn_pv_card: Button
 var _btn_pv_model: Button
 var _btn_test_atk: Button
 var _btn_test_hit: Button
+var _btn_test_death: Button
+var _btn_test_skill_ready: Button
+var _btn_test_skill_cast: Button
+var _btn_test_summon: Button
+var _btn_test_buff: Button
 var _saved_list_box: VBoxContainer
 
 var _file_dialog: FileDialog
 var _file_dialog_target: String = "MODEL" # "MODEL" | "CARD"
 var _export_png_dialog: FileDialog
+var _web_file_js_cb: JavaScriptObject
 
 const FACTIONS := ["NGÔ", "LỬA", "ĐẦM LẦY", "ĐỒNG BẰNG"]
 const RARITIES := ["THƯỜNG", "HIẾM", "SỬ THI", "HUYỀN THOẠI", "THẦN THOẠI"]
@@ -97,22 +156,79 @@ const SPRITE_KEYS := [
 	{"code": "flame_drake", "label": "Hỏa Long"},
 ]
 const PASSIVES := [
-	{"code": "TOUGH_HUSK", "name": "Vỏ Giáp Cứng", "desc": "Khi đặt xuống nhận 8 Giáp và kháng Thiêu Đốt."},
+	{"code": "NONE", "name": "Không có Nội tại", "desc": ""},
+	{"code": "TOUGH_HUSK", "name": "Vỏ Giáp Cứng", "desc": "Khi đặt xuống tăng +8 HP tối đa và miễn nhiễm Thiêu Đốt."},
 	{"code": "BLAZING_AURA", "name": "Hào Quang Lửa", "desc": "Khi đặt xuống tăng +2 ATK và kháng Độc."},
 	{"code": "VENOM_SKIN", "name": "Da Độc", "desc": "Kháng Độc; kẻ đánh trực diện bị Trúng Độc (3 ST, 2 lượt)."},
 	{"code": "PACK_SPIRIT", "name": "Tinh Thần Bầy Đàn", "desc": "Hồi 4 HP và +2 ATK cho đồng minh Land bên cạnh."},
 	{"code": "PYRO_SCALE", "name": "Vảy Rồng Lửa", "desc": "Tăng +3 ATK, +2 DEF và miễn nhiễm mọi hiệu ứng."},
+	{"code": "CUSTOM_PASSIVE", "name": "★ Tùy chỉnh Nội tại...", "desc": "Tự thiết lập điều kiện kích hoạt, hiệu ứng và mục tiêu."},
 ]
 const SKILLS := [
-	{"code": "SHIELD_BASH", "name": "Khiên Húc", "desc": "Chuyển Giáp thành +4 ATK trong lượt.", "cond": "HAS_SHIELD"},
+	{"code": "NONE", "name": "Không có Kĩ năng", "desc": "", "cond": "ALWAYS"},
+	{"code": "SHIELD_BASH", "name": "Húc Giáp", "desc": "Tăng +4 ATK trong lượt này.", "cond": "ALWAYS"},
 	{"code": "EMBER_SPARK", "name": "Tia Lửa Đốt", "desc": "Gây Thiêu Đốt (4/lượt, 2 lượt) lên địch đối diện.", "cond": "NEED_OPPOSITE_ENEMY"},
 	{"code": "TOXIC_SPIT", "name": "Phun Độc", "desc": "Gây 6 ST xuyên giáp & Độc lên địch đối diện.", "cond": "LOW_HP_70"},
 	{"code": "HOWL_HEAL", "name": "Tiếng Hú Hồi Phục", "desc": "Hồi 6 HP cho toàn bộ đồng minh.", "cond": "NEED_ALLY"},
 	{"code": "DRAGON_ROAR", "name": "Long Hống", "desc": "+5 ATK vĩnh viễn và gây 6 ST toàn bộ địch.", "cond": "ONCE_PER_MATCH"},
+	{"code": "CUSTOM_SKILL", "name": "★ Tùy chỉnh Kĩ năng...", "desc": "Tự thiết lập loại kĩ năng, chọn mục tiêu và thông số.", "cond": "ALWAYS"},
+]
+const SKILL_EFFECT_TYPES := [
+	{"code": "DAMAGE_DEBUFF", "label": "Gây sát thương / Giảm chỉ số / Hiệu ứng"},
+	{"code": "BUFF", "label": "Buff chỉ số (Hồi HP / MaxHP / ATK / DEF)"},
+	{"code": "DAMAGE_IMMUNE", "label": "Miễn sát thương N lần tới"},
+	{"code": "SPELL_IMMUNE", "label": "Kháng phép & Kĩ năng địch"},
+	{"code": "SKILL_LOCK", "label": "Khóa kĩ năng đối thủ"},
+]
+const SKILL_USAGE_MODES := [
+	{"code": "COOLDOWN", "label": "Dùng lại sau hồi chiêu"},
+	{"code": "ONCE_PER_MATCH", "label": "Chỉ dùng 1 lần / trận"},
+]
+const CUSTOM_SKILL_CONDS := [
+	{"code": "NONE", "label": "Luôn dùng được"},
+	{"code": "HP_BELOW_PCT", "label": "Khi HP dưới X%"},
+	{"code": "MIN_ALLIES", "label": "Cần ít nhất X đồng minh khác"},
+	{"code": "NEED_OPPOSITE_ENEMY", "label": "Cần có quái địch đối diện"},
+	{"code": "FROM_TURN", "label": "Chỉ dùng từ Lượt X trở đi"},
+]
+const SKILL_STATUS_OPTIONS := [
+	{"code": "", "label": "Không có hiệu ứng"},
+	{"code": "BURN", "label": "Thiêu đốt (BURN)"},
+	{"code": "POISON", "label": "Trúng độc (POISON)"},
+]
+const SKILL_TARGET_MODES := [
+	{"code": "MANUAL_ENEMY", "label": "[Tự chọn] 1 Quái địch", "group": "ENEMY"},
+	{"code": "MANUAL_ALLY", "label": "[Tự chọn] 1 Quái phe ta", "group": "ALLY"},
+	{"code": "MANUAL_ANY", "label": "[Tự chọn] Bất kỳ quái nào", "group": "ANY"},
+	{"code": "SELF", "label": "[Vị trí] Bản thân", "group": "ALLY"},
+	{"code": "TARGET_OF_EVENT", "label": "[Sự kiện] Kẻ vừa đánh / Mục tiêu bị đánh", "group": "EVENT"},
+	{"code": "OPPOSITE_ENEMY", "label": "[Vị trí] Quái địch đối diện", "group": "ENEMY"},
+	{"code": "LEFT_ALLY", "label": "[Vị trí] Lá bên trái", "group": "ALLY"},
+	{"code": "RIGHT_ALLY", "label": "[Vị trí] Lá bên phải", "group": "ALLY"},
+	{"code": "ADJACENT_ALLIES", "label": "[Vị trí] 2 lá trái & phải", "group": "ALLY"},
+	{"code": "ALL_ENEMIES", "label": "[Vị trí] Toàn bộ quái địch", "group": "ENEMY"},
+	{"code": "ALL_ALLIES", "label": "[Vị trí] Toàn bộ phe ta", "group": "ALLY"},
+	{"code": "ENEMY_HERO", "label": "[Vị trí] Chủ tướng địch", "group": "HERO"},
+	{"code": "LOWEST_HP_ALLY", "label": "[Chỉ số] Phe ta HP thấp nhất", "group": "ALLY"},
+	{"code": "LOWEST_ATK_ALLY", "label": "[Chỉ số] Phe ta ATK thấp nhất", "group": "ALLY"},
+	{"code": "LOWEST_DEF_ALLY", "label": "[Chỉ số] Phe ta DEF thấp nhất", "group": "ALLY"},
+	{"code": "LOWEST_HP_ENEMY", "label": "[Chỉ số] Địch HP thấp nhất", "group": "ENEMY"},
+	{"code": "HIGHEST_ATK_ENEMY", "label": "[Chỉ số] Địch ATK cao nhất", "group": "ENEMY"},
+	{"code": "LOWEST_DEF_ENEMY", "label": "[Chỉ số] Địch DEF thấp nhất", "group": "ENEMY"},
+]
+const PASSIVE_TRIGGERS := [
+	{"code": "ON_SUMMON", "label": "Khi vừa triệu hồi (khóa sau đặt)"},
+	{"code": "ON_TURN_START", "label": "Đầu mỗi lượt"},
+	{"code": "ON_ATTACK", "label": "Khi tấn công"},
+	{"code": "ON_HIT", "label": "Khi chịu đòn"},
+	{"code": "ON_DEATH", "label": "Khi bị phá hủy"},
+]
+const IMMUNE_DURATION_MODES := [
+	{"code": "TURNS", "label": "Theo N lượt"},
+	{"code": "HITS", "label": "Theo N lần tác động"},
 ]
 const SKILL_CONDS := [
 	{"code": "ALWAYS", "label": "Luôn kích hoạt được"},
-	{"code": "HAS_SHIELD", "label": "Cần có ít nhất 1 Giáp"},
 	{"code": "LOW_HP_70", "label": "Khi HP dưới 70%"},
 	{"code": "NEED_ALLY", "label": "Cần có đồng minh khác trên sân"},
 	{"code": "NEED_OPPOSITE_ENEMY", "label": "Cần có quái địch đối diện"},
@@ -152,11 +268,8 @@ func _ready() -> void:
 
 func _build_ui() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
-
-	var bg := ColorRect.new()
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg.color = Color(0.08, 0.11, 0.19, 1.0)
-	add_child(bg)
+	theme = CartoonUITheme.get_theme()
+	add_child(CartoonUITheme.create_paper_backdrop())
 
 	var margin := MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -171,68 +284,86 @@ func _build_ui() -> void:
 	margin.add_child(root)
 
 	# Thanh tiêu đề
+	var top_panel := PanelContainer.new()
+	top_panel.add_theme_stylebox_override("panel", CartoonUITheme.make_card_panel_style(16, 10))
+	root.add_child(top_panel)
+
 	var top_bar := HBoxContainer.new()
-	top_bar.add_theme_constant_override("separation", 14)
-	root.add_child(top_bar)
+	top_bar.add_theme_constant_override("separation", 12)
+	top_panel.add_child(top_bar)
 
 	var back_btn := Button.new()
-	back_btn.text = "← Quay Lại Menu"
-	back_btn.custom_minimum_size = Vector2(146, 36)
+	back_btn.text = "Quay Lại Menu"
+	back_btn.custom_minimum_size = Vector2(154, 38)
+	CartoonUITheme.style_button(back_btn, "paper", "back", 17)
 	back_btn.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/main_menu/main_menu.tscn"))
 	top_bar.add_child(back_btn)
 
 	var dict_btn := Button.new()
 	dict_btn.text = "Từ Điển Thẻ"
-	dict_btn.custom_minimum_size = Vector2(124, 36)
+	dict_btn.custom_minimum_size = Vector2(134, 38)
+	CartoonUITheme.style_button(dict_btn, "blue", "search", 17)
 	dict_btn.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/card_dictionary/card_dictionary.tscn"))
 	top_bar.add_child(dict_btn)
 
-	var title := Label.new()
-	title.text = "CÔNG CỤ TẠO & SỬA THẺ BÀI"
-	title.add_theme_font_size_override("font_size", 20)
-	title.add_theme_color_override("font_color", Color(1.0, 0.86, 0.28))
-	top_bar.add_child(title)
+	var banner := CartoonUITheme.create_ribbon_banner("TẠO & SỬA THẺ BÀI", Vector2(264, 46), 16)
+	top_bar.add_child(banner)
 
 	_status_lbl = Label.new()
 	_status_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_status_lbl.clip_text = true
 	_status_lbl.add_theme_font_size_override("font_size", 13)
-	_status_lbl.add_theme_color_override("font_color", Color(0.45, 0.92, 0.60))
+	_status_lbl.add_theme_color_override("font_color", CartoonUITheme.ACCENT_GREEN)
 	top_bar.add_child(_status_lbl)
 
 	# Thân chính chia 2 cột
 	var body := HBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body.add_theme_constant_override("separation", 18)
+	body.add_theme_constant_override("separation", 16)
 	root.add_child(body)
 
-	# CỘT TRÁI: Form nhập liệu
+	# CỘT TRÁI: Form nhập liệu trong khung card.png (khóa scroll ngang + đệm phải tránh cắt UI)
+	var form_panel := PanelContainer.new()
+	form_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	form_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	form_panel.size_flags_stretch_ratio = 1.55
+	form_panel.add_theme_stylebox_override("panel", CartoonUITheme.make_card_panel_style(14, 12))
+	body.add_child(form_panel)
+
 	var form_scroll := ScrollContainer.new()
+	form_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	form_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	form_scroll.size_flags_stretch_ratio = 1.45
-	body.add_child(form_scroll)
+	form_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	form_panel.add_child(form_scroll)
+
+	var form_pad := MarginContainer.new()
+	form_pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	form_pad.add_theme_constant_override("margin_right", 14)
+	form_scroll.add_child(form_pad)
 
 	var form := VBoxContainer.new()
 	form.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	form.add_theme_constant_override("separation", 9)
-	form_scroll.add_child(form)
+	form_pad.add_child(form)
 
 	_name_edit = _add_line_row(form, "Tên thẻ hiển thị:", "Chiến Binh Bắp Vàng")
 
 	# Loại thẻ & Độ hiếm
 	var row_type := HBoxContainer.new()
-	row_type.add_theme_constant_override("separation", 10)
+	row_type.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row_type.add_theme_constant_override("separation", 8)
 	form.add_child(row_type)
 	var lbl_t := Label.new()
 	lbl_t.text = "Loại thẻ:"
-	lbl_t.custom_minimum_size = Vector2(150, 0)
+	lbl_t.custom_minimum_size = Vector2(138, 0)
 	row_type.add_child(lbl_t)
 
 	_type_opt = OptionButton.new()
 	_type_opt.add_item("Quái Vật (CREATURE)")
 	_type_opt.add_item("Bài Phép (SPELL)")
-	_type_opt.custom_minimum_size = Vector2(200, 32)
+	_type_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_type_opt.clip_text = true
 	_type_opt.item_selected.connect(_on_type_changed)
 	row_type.add_child(_type_opt)
 
@@ -240,6 +371,8 @@ func _build_ui() -> void:
 	lbl_r.text = "Độ hiếm:"
 	row_type.add_child(lbl_r)
 	_rarity_opt = OptionButton.new()
+	_rarity_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_rarity_opt.clip_text = true
 	for r_lbl in RARITY_LABELS:
 		_rarity_opt.add_item(r_lbl)
 	_rarity_opt.item_selected.connect(func(_i): _refresh_preview())
@@ -247,23 +380,26 @@ func _build_ui() -> void:
 
 	# Nhóm thông số Quái Vật (bao gồm phần tạo Model từ ảnh tách nền)
 	_creature_box = VBoxContainer.new()
+	_creature_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_creature_box.add_theme_constant_override("separation", 8)
 	form.add_child(_creature_box)
 	_build_creature_fields(_creature_box)
 
 	# Nhóm thông số Bài Phép
 	_spell_box = VBoxContainer.new()
+	_spell_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_spell_box.add_theme_constant_override("separation", 8)
 	form.add_child(_spell_box)
 	_build_spell_fields(_spell_box)
 
 	# Ảnh Minh Họa Trên Mặt Thẻ (tùy chọn lấy theo ảnh Model hoặc tự import riêng)
 	var row_card_art := HBoxContainer.new()
+	row_card_art.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row_card_art.add_theme_constant_override("separation", 8)
 	form.add_child(row_card_art)
 	var lbl_cart := Label.new()
 	lbl_cart.text = "Ảnh trên Card:"
-	lbl_cart.custom_minimum_size = Vector2(150, 0)
+	lbl_cart.custom_minimum_size = Vector2(138, 0)
 	row_card_art.add_child(lbl_cart)
 
 	_card_use_model_art_chk = CheckBox.new()
@@ -280,24 +416,98 @@ func _build_ui() -> void:
 
 	_card_pick_btn = Button.new()
 	_card_pick_btn.text = "Chọn Ảnh Card..."
-	_card_pick_btn.pressed.connect(func():
-		_file_dialog_target = "CARD"
-		_file_dialog.popup_centered_ratio(0.65)
-	)
+	_card_pick_btn.pressed.connect(func(): _open_art_picker("CARD"))
 	row_card_art.add_child(_card_pick_btn)
 
 	_card_clear_btn = Button.new()
 	_card_clear_btn.text = "Xóa"
-	_card_clear_btn.pressed.connect(func(): _card_art_path_edit.text = ""; _refresh_preview())
+	_card_clear_btn.pressed.connect(func():
+		_raw_card_image = null
+		_reset_card_art_transform_state()
+		_card_art_path_edit.text = ""
+		_refresh_preview()
+	)
 	row_card_art.add_child(_card_clear_btn)
+
+	# Thanh chỉnh sửa ảnh Card: Lật ngang / Lật dọc / Xoay 90° / Zoom (50% .. 200%)
+	_card_art_transform_row = HBoxContainer.new()
+	_card_art_transform_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_card_art_transform_row.add_theme_constant_override("separation", 6)
+	form.add_child(_card_art_transform_row)
+	var lbl_ct := Label.new()
+	lbl_ct.text = "Chỉnh ảnh Card:"
+	lbl_ct.custom_minimum_size = Vector2(138, 0)
+	_card_art_transform_row.add_child(lbl_ct)
+
+	var flip_h_btn := Button.new()
+	flip_h_btn.text = "Lật Ngang"
+	flip_h_btn.pressed.connect(func():
+		if _ensure_raw_card_image_loaded():
+			_card_art_flip_h = not _card_art_flip_h
+			_reprocess_card_art_image()
+	)
+	_card_art_transform_row.add_child(flip_h_btn)
+
+	var flip_v_btn := Button.new()
+	flip_v_btn.text = "Lật Dọc"
+	flip_v_btn.pressed.connect(func():
+		if _ensure_raw_card_image_loaded():
+			_card_art_flip_v = not _card_art_flip_v
+			_reprocess_card_art_image()
+	)
+	_card_art_transform_row.add_child(flip_v_btn)
+
+	var rot_btn := Button.new()
+	rot_btn.text = "Xoay 90°"
+	rot_btn.pressed.connect(func():
+		if _ensure_raw_card_image_loaded():
+			_card_art_rot_deg = (_card_art_rot_deg + 90) % 360
+			_reprocess_card_art_image()
+	)
+	_card_art_transform_row.add_child(rot_btn)
+
+	var zoom_title := Label.new()
+	zoom_title.text = "Zoom:"
+	_card_art_transform_row.add_child(zoom_title)
+
+	_card_zoom_slider = HSlider.new()
+	_card_zoom_slider.min_value = 0.50
+	_card_zoom_slider.max_value = 2.00
+	_card_zoom_slider.step = 0.05
+	_card_zoom_slider.value = 1.00
+	_card_zoom_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_card_zoom_slider.custom_minimum_size = Vector2(88, 24)
+	_card_zoom_slider.value_changed.connect(func(v: float):
+		_card_art_zoom = clampf(v, 0.50, 2.00)
+		if _card_zoom_lbl != null:
+			_card_zoom_lbl.text = "%d%%" % int(round(_card_art_zoom * 100.0))
+		if _ensure_raw_card_image_loaded():
+			_reprocess_card_art_image()
+	)
+	_card_art_transform_row.add_child(_card_zoom_slider)
+
+	_card_zoom_lbl = Label.new()
+	_card_zoom_lbl.text = "100%"
+	_card_zoom_lbl.custom_minimum_size = Vector2(42, 0)
+	_card_art_transform_row.add_child(_card_zoom_lbl)
+
+	var reset_art_btn := Button.new()
+	reset_art_btn.text = "Reset"
+	reset_art_btn.pressed.connect(func():
+		if _ensure_raw_card_image_loaded():
+			_reset_card_art_transform_state()
+			_reprocess_card_art_image()
+	)
+	_card_art_transform_row.add_child(reset_art_btn)
 
 	# Mô tả thẻ
 	var row_desc := HBoxContainer.new()
-	row_desc.add_theme_constant_override("separation", 10)
+	row_desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row_desc.add_theme_constant_override("separation", 8)
 	form.add_child(row_desc)
 	var lbl_d := Label.new()
 	lbl_d.text = "Mô tả trên thẻ:"
-	lbl_d.custom_minimum_size = Vector2(150, 0)
+	lbl_d.custom_minimum_size = Vector2(138, 0)
 	row_desc.add_child(lbl_d)
 	_desc_edit = TextEdit.new()
 	_desc_edit.custom_minimum_size = Vector2(0, 60)
@@ -315,7 +525,7 @@ func _build_ui() -> void:
 	var right_col := VBoxContainer.new()
 	right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_col.size_flags_stretch_ratio = 1.0
-	right_col.add_theme_constant_override("separation", 10)
+	right_col.add_theme_constant_override("separation", 6)
 	body.add_child(right_col)
 
 	var pv_bar := HBoxContainer.new()
@@ -333,8 +543,34 @@ func _build_ui() -> void:
 	_btn_pv_model.pressed.connect(func(): _set_preview_mode("MODEL"))
 	pv_bar.add_child(_btn_pv_model)
 
+	var pv_panel := PanelContainer.new()
+	pv_panel.custom_minimum_size = Vector2(0, 206)
+	pv_panel.add_theme_stylebox_override("panel", CartoonUITheme.make_notebook_panel_style(16, 6, 6))
+	right_col.add_child(pv_panel)
+
+	var pv_inner := HBoxContainer.new()
+	pv_inner.alignment = BoxContainer.ALIGNMENT_CENTER
+	pv_inner.add_theme_constant_override("separation", 8)
+	pv_panel.add_child(pv_inner)
+
+	var pv_center := CenterContainer.new()
+	pv_inner.add_child(pv_center)
+	_preview_holder = Control.new()
+	_preview_holder.custom_minimum_size = Vector2(154, 194)
+	pv_center.add_child(_preview_holder)
+
+	_pv_test_flow = HFlowContainer.new()
+	_pv_test_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pv_test_flow.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_pv_test_flow.alignment = FlowContainer.ALIGNMENT_CENTER
+	_pv_test_flow.add_theme_constant_override("h_separation", 4)
+	_pv_test_flow.add_theme_constant_override("v_separation", 4)
+	_pv_test_flow.visible = false
+	pv_inner.add_child(_pv_test_flow)
+	var pv_test_flow := _pv_test_flow
+
 	_btn_test_atk = Button.new()
-	_btn_test_atk.text = "Thử Đánh"
+	_btn_test_atk.text = "Đánh"
 	_btn_test_atk.visible = false
 	_btn_test_atk.pressed.connect(func():
 		if is_instance_valid(_preview_model_host):
@@ -343,71 +579,113 @@ func _build_ui() -> void:
 			if is_instance_valid(_preview_model_host):
 				_preview_model_host.set_anim_state("Idle")
 	)
-	pv_bar.add_child(_btn_test_atk)
+	pv_test_flow.add_child(_btn_test_atk)
 
 	_btn_test_hit = Button.new()
-	_btn_test_hit.text = "Thử Trúng Đòn"
+	_btn_test_hit.text = "Trúng Đòn"
 	_btn_test_hit.visible = false
 	_btn_test_hit.pressed.connect(func():
 		if is_instance_valid(_preview_model_host):
 			_preview_model_host.set_anim_state("Hit")
 			_preview_model_host.trigger_hit_flash()
-			await get_tree().create_timer(0.32).timeout
+			await get_tree().create_timer(0.40).timeout
 			if is_instance_valid(_preview_model_host):
 				_preview_model_host.set_anim_state("Idle")
 	)
-	pv_bar.add_child(_btn_test_hit)
+	pv_test_flow.add_child(_btn_test_hit)
 
-	var pv_panel := PanelContainer.new()
-	pv_panel.custom_minimum_size = Vector2(0, 316)
-	var pv_st := StyleBoxFlat.new()
-	pv_st.bg_color = Color(0.11, 0.14, 0.22, 1.0)
-	pv_st.border_width_left = 2
-	pv_st.border_width_top = 2
-	pv_st.border_width_right = 2
-	pv_st.border_width_bottom = 2
-	pv_st.border_color = Color(0.30, 0.40, 0.62)
-	pv_st.corner_radius_top_left = 12
-	pv_st.corner_radius_top_right = 12
-	pv_st.corner_radius_bottom_left = 12
-	pv_st.corner_radius_bottom_right = 12
-	pv_panel.add_theme_stylebox_override("panel", pv_st)
-	right_col.add_child(pv_panel)
+	_btn_test_death = Button.new()
+	_btn_test_death.text = "Hủy"
+	_btn_test_death.visible = false
+	_btn_test_death.pressed.connect(func():
+		if is_instance_valid(_preview_model_host):
+			_preview_model_host.set_anim_state("Death")
+			await get_tree().create_timer(0.60).timeout
+			if is_instance_valid(_preview_model_host):
+				_preview_model_host.set_anim_state("Idle")
+	)
+	pv_test_flow.add_child(_btn_test_death)
 
-	var pv_center := CenterContainer.new()
-	pv_panel.add_child(pv_center)
-	_preview_holder = Control.new()
-	_preview_holder.custom_minimum_size = Vector2(214, 298)
-	pv_center.add_child(_preview_holder)
+	_btn_test_skill_ready = Button.new()
+	_btn_test_skill_ready.text = "Nạp KN"
+	_btn_test_skill_ready.visible = false
+	_btn_test_skill_ready.pressed.connect(func():
+		if is_instance_valid(_preview_model_host):
+			_preview_model_host.set_anim_state("SkillReady")
+			await get_tree().create_timer(0.48).timeout
+			if is_instance_valid(_preview_model_host):
+				_preview_model_host.set_anim_state("Idle")
+	)
+	pv_test_flow.add_child(_btn_test_skill_ready)
+
+	_btn_test_skill_cast = Button.new()
+	_btn_test_skill_cast.text = "Dùng KN"
+	_btn_test_skill_cast.visible = false
+	_btn_test_skill_cast.pressed.connect(func():
+		if is_instance_valid(_preview_model_host):
+			_preview_model_host.set_anim_state("SkillCast")
+			await get_tree().create_timer(0.52).timeout
+			if is_instance_valid(_preview_model_host):
+				_preview_model_host.set_anim_state("Idle")
+	)
+	pv_test_flow.add_child(_btn_test_skill_cast)
+
+	_btn_test_summon = Button.new()
+	_btn_test_summon.text = "Triệu Hồi"
+	_btn_test_summon.visible = false
+	_btn_test_summon.pressed.connect(func():
+		if is_instance_valid(_preview_model_host):
+			_preview_model_host.set_anim_state("Summon")
+			await get_tree().create_timer(0.54).timeout
+			if is_instance_valid(_preview_model_host):
+				_preview_model_host.set_anim_state("Idle")
+	)
+	pv_test_flow.add_child(_btn_test_summon)
+
+	_btn_test_buff = Button.new()
+	_btn_test_buff.text = "Buff"
+	_btn_test_buff.visible = false
+	_btn_test_buff.pressed.connect(func():
+		if is_instance_valid(_preview_model_host):
+			_preview_model_host.set_anim_state("Buff")
+			await get_tree().create_timer(0.48).timeout
+			if is_instance_valid(_preview_model_host):
+				_preview_model_host.set_anim_state("Idle")
+	)
+	pv_test_flow.add_child(_btn_test_buff)
 
 	# Hàng nút Lưu / Tạo Mới / Xuất
 	var btn_row := HBoxContainer.new()
-	btn_row.add_theme_constant_override("separation", 8)
+	btn_row.add_theme_constant_override("separation", 6)
 	right_col.add_child(btn_row)
 
 	_save_btn = Button.new()
 	_save_btn.text = "Lưu Thẻ Mới"
 	_save_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_save_btn.custom_minimum_size = Vector2(0, 40)
+	_save_btn.custom_minimum_size = Vector2(0, 34)
+	CartoonUITheme.style_button(_save_btn, "green", "save", 16)
 	_save_btn.pressed.connect(_on_save_card_pressed)
 	btn_row.add_child(_save_btn)
 
 	_new_mode_btn = Button.new()
-	_new_mode_btn.text = "+ Tạo Mới"
+	_new_mode_btn.text = "Tạo Mới"
 	_new_mode_btn.visible = false
-	_new_mode_btn.custom_minimum_size = Vector2(94, 40)
+	_new_mode_btn.custom_minimum_size = Vector2(94, 34)
+	CartoonUITheme.style_button(_new_mode_btn, "sun", "plus", 15)
 	_new_mode_btn.pressed.connect(_reset_to_create_mode)
 	btn_row.add_child(_new_mode_btn)
 
 	var export_png_btn := Button.new()
 	export_png_btn.text = "Xuất PNG"
-	export_png_btn.custom_minimum_size = Vector2(92, 40)
+	export_png_btn.custom_minimum_size = Vector2(88, 34)
+	CartoonUITheme.style_button(export_png_btn, "blue")
 	export_png_btn.pressed.connect(func(): _export_png_dialog.popup_centered_ratio(0.60))
 	btn_row.add_child(export_png_btn)
 
 	var copy_json_btn := Button.new()
 	copy_json_btn.text = "JSON"
-	copy_json_btn.custom_minimum_size = Vector2(68, 40)
+	copy_json_btn.custom_minimum_size = Vector2(60, 34)
+	CartoonUITheme.style_button(copy_json_btn, "paper")
 	copy_json_btn.pressed.connect(_on_copy_json_pressed)
 	btn_row.add_child(copy_json_btn)
 
@@ -416,8 +694,9 @@ func _build_ui() -> void:
 	right_col.add_child(saved_header)
 
 	var saved_title := Label.new()
-	saved_title.text = "Danh Sách Thẻ (Khởi Tạo & Tự Tạo):"
+	saved_title.text = "Danh Sách Thẻ:"
 	saved_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	saved_title.clip_text = true
 	saved_title.add_theme_font_size_override("font_size", 13)
 	saved_header.add_child(saved_title)
 
@@ -428,7 +707,7 @@ func _build_ui() -> void:
 	]:
 		var f_btn := Button.new()
 		f_btn.text = str(f_info["label"])
-		f_btn.custom_minimum_size = Vector2(64, 26)
+		f_btn.custom_minimum_size = Vector2(56, 26)
 		var m := str(f_info["mode"])
 		f_btn.pressed.connect(func():
 			_list_filter_mode = m
@@ -438,6 +717,8 @@ func _build_ui() -> void:
 
 	var saved_scroll := ScrollContainer.new()
 	saved_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	saved_scroll.custom_minimum_size = Vector2(0, 180)
+	saved_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	right_col.add_child(saved_scroll)
 
 	_saved_list_box = VBoxContainer.new()
@@ -468,16 +749,20 @@ func _build_creature_fields(parent: VBoxContainer) -> void:
 	parent.add_child(r1)
 	var l1 := Label.new()
 	l1.text = "Hệ & Nguồn Model:"
-	l1.custom_minimum_size = Vector2(150, 0)
+	l1.custom_minimum_size = Vector2(138, 0)
 	r1.add_child(l1)
 
 	_faction_opt = OptionButton.new()
+	_faction_opt.custom_minimum_size = Vector2(118, 0)
+	_faction_opt.clip_text = true
 	for f in FACTIONS:
 		_faction_opt.add_item(f)
 	_faction_opt.item_selected.connect(func(_i): _refresh_preview())
 	r1.add_child(_faction_opt)
 
 	_sprite_opt = OptionButton.new()
+	_sprite_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_sprite_opt.clip_text = true
 	_sprite_choices.clear()
 	_sprite_choices.append({"code": "__from_image__", "label": "Tạo Model Từ Ảnh Tách Nền"})
 	_sprite_opt.add_item("Tạo Model Từ Ảnh Tách Nền")
@@ -496,7 +781,7 @@ func _build_creature_fields(parent: VBoxContainer) -> void:
 	parent.add_child(_model_art_row)
 	var l_mart := Label.new()
 	l_mart.text = "Ảnh tạo Model:"
-	l_mart.custom_minimum_size = Vector2(150, 0)
+	l_mart.custom_minimum_size = Vector2(138, 0)
 	_model_art_row.add_child(l_mart)
 
 	_model_art_path_edit = LineEdit.new()
@@ -507,10 +792,7 @@ func _build_creature_fields(parent: VBoxContainer) -> void:
 
 	var pick_model_btn := Button.new()
 	pick_model_btn.text = "Chọn Ảnh Model..."
-	pick_model_btn.pressed.connect(func():
-		_file_dialog_target = "MODEL"
-		_file_dialog.popup_centered_ratio(0.65)
-	)
+	pick_model_btn.pressed.connect(func(): _open_art_picker("MODEL"))
 	_model_art_row.add_child(pick_model_btn)
 
 	var clear_model_btn := Button.new()
@@ -528,7 +810,7 @@ func _build_creature_fields(parent: VBoxContainer) -> void:
 	parent.add_child(_model_bg_row)
 	var lbl_bg := Label.new()
 	lbl_bg.text = "Tách nền Model:"
-	lbl_bg.custom_minimum_size = Vector2(150, 0)
+	lbl_bg.custom_minimum_size = Vector2(138, 0)
 	_model_bg_row.add_child(lbl_bg)
 
 	_auto_bg_chk = CheckBox.new()
@@ -563,20 +845,152 @@ func _build_creature_fields(parent: VBoxContainer) -> void:
 	parent.add_child(r2)
 	var l2 := Label.new()
 	l2.text = "Chỉ số (HP/ATK/DEF):"
-	l2.custom_minimum_size = Vector2(150, 0)
+	l2.custom_minimum_size = Vector2(138, 0)
 	r2.add_child(l2)
 	_hp_spin = _add_spin(r2, 10, 120, 40)
 	_atk_spin = _add_spin(r2, 1, 40, 10)
 	_def_spin = _add_spin(r2, 0, 15, 2)
 
+	# Thang kích thước Model khi đặt xuống sân (10 mức: 1 = 50% .. 10 = 100% kích thước max hiện tại)
+	var r_scale := HBoxContainer.new()
+	r_scale.add_theme_constant_override("separation", 10)
+	parent.add_child(r_scale)
+	var l_scale := Label.new()
+	l_scale.text = "Cỡ Model trên sân:"
+	l_scale.custom_minimum_size = Vector2(138, 0)
+	r_scale.add_child(l_scale)
+
+	_model_scale_slider = HSlider.new()
+	_model_scale_slider.min_value = 1
+	_model_scale_slider.max_value = CreatureDef.MODEL_SCALE_STEPS
+	_model_scale_slider.step = 1
+	_model_scale_slider.value = CreatureDef.MODEL_SCALE_STEPS
+	_model_scale_slider.tick_count = CreatureDef.MODEL_SCALE_STEPS
+	_model_scale_slider.ticks_on_borders = true
+	_model_scale_slider.custom_minimum_size = Vector2(180, 24)
+	_model_scale_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_model_scale_slider.value_changed.connect(func(_v):
+		_update_model_scale_label()
+		_refresh_preview()
+	)
+	r_scale.add_child(_model_scale_slider)
+
+	_model_scale_lbl = Label.new()
+	_model_scale_lbl.custom_minimum_size = Vector2(148, 0)
+	_model_scale_lbl.clip_text = true
+	_model_scale_lbl.add_theme_font_size_override("font_size", 12)
+	_model_scale_lbl.add_theme_color_override("font_color", CartoonUITheme.ACCENT_AMBER)
+	r_scale.add_child(_model_scale_lbl)
+	_update_model_scale_label()
+
+	# Chọn kiểu Animation (4 kiểu mỗi loại: Đứng yên, Tấn công, Chịu đòn, Bị phá hủy)
+	var r_anim1 := HBoxContainer.new()
+	r_anim1.add_theme_constant_override("separation", 8)
+	parent.add_child(r_anim1)
+	var l_anim1 := Label.new()
+	l_anim1.text = "Anim Đứng / Đánh:"
+	l_anim1.custom_minimum_size = Vector2(138, 0)
+	r_anim1.add_child(l_anim1)
+	_anim_idle_opt = OptionButton.new()
+	_anim_idle_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_anim_idle_opt.clip_text = true
+	_anim_idle_opt.fit_to_longest_item = false
+	for a in CreatureDef.ANIM_IDLE_STYLES:
+		_anim_idle_opt.add_item(str(a["label"]))
+	_anim_idle_opt.item_selected.connect(func(_i): _refresh_preview())
+	r_anim1.add_child(_anim_idle_opt)
+	_anim_attack_opt = OptionButton.new()
+	_anim_attack_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_anim_attack_opt.clip_text = true
+	_anim_attack_opt.fit_to_longest_item = false
+	for a in CreatureDef.ANIM_ATTACK_STYLES:
+		_anim_attack_opt.add_item(str(a["label"]))
+	_anim_attack_opt.item_selected.connect(func(_i): _refresh_preview())
+	r_anim1.add_child(_anim_attack_opt)
+
+	var r_anim2 := HBoxContainer.new()
+	r_anim2.add_theme_constant_override("separation", 8)
+	parent.add_child(r_anim2)
+	var l_anim2 := Label.new()
+	l_anim2.text = "Anim Đau / Hủy:"
+	l_anim2.custom_minimum_size = Vector2(138, 0)
+	r_anim2.add_child(l_anim2)
+	_anim_hit_opt = OptionButton.new()
+	_anim_hit_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_anim_hit_opt.clip_text = true
+	_anim_hit_opt.fit_to_longest_item = false
+	for a in CreatureDef.ANIM_HIT_STYLES:
+		_anim_hit_opt.add_item(str(a["label"]))
+	_anim_hit_opt.item_selected.connect(func(_i): _refresh_preview())
+	r_anim2.add_child(_anim_hit_opt)
+	_anim_death_opt = OptionButton.new()
+	_anim_death_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_anim_death_opt.clip_text = true
+	_anim_death_opt.fit_to_longest_item = false
+	for a in CreatureDef.ANIM_DEATH_STYLES:
+		_anim_death_opt.add_item(str(a["label"]))
+	_anim_death_opt.item_selected.connect(func(_i): _refresh_preview())
+	r_anim2.add_child(_anim_death_opt)
+
+	var r_anim3 := HBoxContainer.new()
+	r_anim3.add_theme_constant_override("separation", 8)
+	parent.add_child(r_anim3)
+	var l_anim3 := Label.new()
+	l_anim3.text = "Anim Nạp / Dùng KN:"
+	l_anim3.custom_minimum_size = Vector2(138, 0)
+	r_anim3.add_child(l_anim3)
+	_anim_skill_ready_opt = OptionButton.new()
+	_anim_skill_ready_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_anim_skill_ready_opt.clip_text = true
+	_anim_skill_ready_opt.fit_to_longest_item = false
+	for a in CreatureDef.ANIM_SKILL_READY_STYLES:
+		_anim_skill_ready_opt.add_item(str(a["label"]))
+	_anim_skill_ready_opt.item_selected.connect(func(_i): _refresh_preview())
+	r_anim3.add_child(_anim_skill_ready_opt)
+	_anim_skill_cast_opt = OptionButton.new()
+	_anim_skill_cast_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_anim_skill_cast_opt.clip_text = true
+	_anim_skill_cast_opt.fit_to_longest_item = false
+	for a in CreatureDef.ANIM_SKILL_CAST_STYLES:
+		_anim_skill_cast_opt.add_item(str(a["label"]))
+	_anim_skill_cast_opt.item_selected.connect(func(_i): _refresh_preview())
+	r_anim3.add_child(_anim_skill_cast_opt)
+
+	var r_anim4 := HBoxContainer.new()
+	r_anim4.add_theme_constant_override("separation", 8)
+	parent.add_child(r_anim4)
+	var l_anim4 := Label.new()
+	l_anim4.text = "Anim Triệu hồi / Buff:"
+	l_anim4.custom_minimum_size = Vector2(138, 0)
+	r_anim4.add_child(l_anim4)
+	_anim_summon_opt = OptionButton.new()
+	_anim_summon_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_anim_summon_opt.clip_text = true
+	_anim_summon_opt.fit_to_longest_item = false
+	for a in CreatureDef.ANIM_SUMMON_STYLES:
+		_anim_summon_opt.add_item(str(a["label"]))
+	_anim_summon_opt.item_selected.connect(func(_i): _refresh_preview())
+	r_anim4.add_child(_anim_summon_opt)
+	_anim_buff_opt = OptionButton.new()
+	_anim_buff_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_anim_buff_opt.clip_text = true
+	_anim_buff_opt.fit_to_longest_item = false
+	for a in CreatureDef.ANIM_BUFF_STYLES:
+		_anim_buff_opt.add_item(str(a["label"]))
+	_anim_buff_opt.item_selected.connect(func(_i): _refresh_preview())
+	r_anim4.add_child(_anim_buff_opt)
+
 	var r3 := HBoxContainer.new()
+	r3.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	r3.add_theme_constant_override("separation", 8)
 	parent.add_child(r3)
 	var l3 := Label.new()
 	l3.text = "Nội tại (Thụ động):"
-	l3.custom_minimum_size = Vector2(150, 0)
+	l3.custom_minimum_size = Vector2(138, 0)
 	r3.add_child(l3)
 	_passive_opt = OptionButton.new()
+	_passive_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_passive_opt.clip_text = true
 	for p in PASSIVES:
 		_passive_opt.add_item(str(p["name"]))
 	_passive_opt.item_selected.connect(_on_passive_preset_selected)
@@ -584,21 +998,29 @@ func _build_creature_fields(parent: VBoxContainer) -> void:
 
 	_passive_name_edit = _add_line_row(parent, "Tên Nội tại:", PASSIVES[0]["name"])
 	_passive_desc_edit = _add_line_row(parent, "Mô tả Nội tại:", PASSIVES[0]["desc"])
+	_build_custom_passive_box(parent)
 
 	var r4 := HBoxContainer.new()
+	r4.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	r4.add_theme_constant_override("separation", 8)
 	parent.add_child(r4)
 	var l4 := Label.new()
 	l4.text = "Kĩ năng đặc biệt:"
-	l4.custom_minimum_size = Vector2(150, 0)
+	l4.custom_minimum_size = Vector2(138, 0)
 	r4.add_child(l4)
 	_skill_opt = OptionButton.new()
+	_skill_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_skill_opt.clip_text = true
+	_skill_opt.fit_to_longest_item = false
 	for sk in SKILLS:
 		_skill_opt.add_item(str(sk["name"]))
 	_skill_opt.item_selected.connect(_on_skill_preset_selected)
 	r4.add_child(_skill_opt)
 
 	_skill_cond_opt = OptionButton.new()
+	_skill_cond_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_skill_cond_opt.clip_text = true
+	_skill_cond_opt.fit_to_longest_item = false
 	for sc in SKILL_CONDS:
 		_skill_cond_opt.add_item(str(sc["label"]))
 	_skill_cond_opt.item_selected.connect(func(_i): _refresh_preview())
@@ -606,6 +1028,372 @@ func _build_creature_fields(parent: VBoxContainer) -> void:
 
 	_skill_name_edit = _add_line_row(parent, "Tên Kĩ năng:", SKILLS[0]["name"])
 	_skill_desc_edit = _add_line_row(parent, "Mô tả Kĩ năng:", SKILLS[0]["desc"])
+	_build_custom_skill_box(parent)
+
+
+func _build_custom_passive_box(parent: VBoxContainer) -> void:
+	_custom_passive_box = VBoxContainer.new()
+	_custom_passive_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_custom_passive_box.add_theme_constant_override("separation", 5)
+	_custom_passive_box.visible = false
+	parent.add_child(_custom_passive_box)
+
+	var r_tr := HBoxContainer.new()
+	r_tr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r_tr.add_theme_constant_override("separation", 8)
+	_custom_passive_box.add_child(r_tr)
+	var lt := Label.new()
+	lt.text = "↳ Kích hoạt NT:"
+	lt.custom_minimum_size = Vector2(138, 0)
+	r_tr.add_child(lt)
+	_ps_trigger_opt = OptionButton.new()
+	_ps_trigger_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ps_trigger_opt.clip_text = true
+	for tr in PASSIVE_TRIGGERS:
+		_ps_trigger_opt.add_item(str(tr["label"]))
+	_ps_trigger_opt.item_selected.connect(func(_i):
+		_sync_custom_passive_ui()
+		_refresh_preview()
+	)
+	r_tr.add_child(_ps_trigger_opt)
+
+	var r_ef := HBoxContainer.new()
+	r_ef.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r_ef.add_theme_constant_override("separation", 8)
+	_custom_passive_box.add_child(r_ef)
+	var le := Label.new()
+	le.text = "↳ Hiệu ứng NT:"
+	le.custom_minimum_size = Vector2(138, 0)
+	r_ef.add_child(le)
+	_ps_effect_opt = OptionButton.new()
+	_ps_effect_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ps_effect_opt.clip_text = true
+	for ef in SKILL_EFFECT_TYPES:
+		_ps_effect_opt.add_item(str(ef["label"]))
+	_ps_effect_opt.item_selected.connect(func(_i):
+		_sync_custom_passive_ui()
+		_refresh_preview()
+	)
+	r_ef.add_child(_ps_effect_opt)
+
+	var r_tg := HBoxContainer.new()
+	r_tg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r_tg.add_theme_constant_override("separation", 8)
+	_custom_passive_box.add_child(r_tg)
+	var ltg := Label.new()
+	ltg.text = "↳ Mục tiêu NT:"
+	ltg.custom_minimum_size = Vector2(138, 0)
+	r_tg.add_child(ltg)
+	_ps_target_opt = OptionButton.new()
+	_ps_target_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ps_target_opt.clip_text = true
+	_ps_target_opt.item_selected.connect(func(_i): _refresh_preview())
+	r_tg.add_child(_ps_target_opt)
+
+	var r_val := HFlowContainer.new()
+	r_val.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r_val.add_theme_constant_override("h_separation", 8)
+	r_val.add_theme_constant_override("v_separation", 4)
+	_custom_passive_box.add_child(r_val)
+	_ps_hp_wrap = _add_compact_spin_wrap(r_val, "Hồi HP:", 0, 99, 0)
+	_ps_max_hp_wrap = _add_compact_spin_wrap(r_val, "+Max HP:", 0, 99, 0)
+	_ps_atk_wrap = _add_compact_spin_wrap(r_val, "+ATK:", 0, 50, 2)
+	_ps_def_wrap = _add_compact_spin_wrap(r_val, "+DEF:", 0, 50, 0)
+	_ps_dur_mode_opt = OptionButton.new()
+	for dm in IMMUNE_DURATION_MODES:
+		_ps_dur_mode_opt.add_item(str(dm["label"]))
+	_ps_dur_mode_opt.item_selected.connect(func(_i):
+		_sync_custom_passive_ui()
+		_refresh_preview()
+	)
+	r_val.add_child(_ps_dur_mode_opt)
+	_ps_turns_wrap = _add_compact_spin_wrap(r_val, "Số lượt:", 1, 10, 1)
+	_ps_charges_wrap = _add_compact_spin_wrap(r_val, "Số lần:", 1, 10, 1)
+	_ps_pierce_chk = CheckBox.new()
+	_ps_pierce_chk.text = "Xuyên giáp"
+	r_val.add_child(_ps_pierce_chk)
+	_ps_status_opt = OptionButton.new()
+	for st in SKILL_STATUS_OPTIONS:
+		_ps_status_opt.add_item(str(st["label"]))
+	_ps_status_opt.item_selected.connect(func(_i):
+		_sync_custom_passive_ui()
+		_refresh_preview()
+	)
+	r_val.add_child(_ps_status_opt)
+	_ps_status_turns_wrap = _add_compact_spin_wrap(r_val, "Lượt hiệu ứng:", 1, 10, 2)
+	_ps_status_val_wrap = _add_compact_spin_wrap(r_val, "ST/lượt:", 1, 30, 3)
+	_sync_custom_passive_ui()
+
+
+func _build_custom_skill_box(parent: VBoxContainer) -> void:
+	_custom_skill_box = VBoxContainer.new()
+	_custom_skill_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_custom_skill_box.add_theme_constant_override("separation", 5)
+	_custom_skill_box.visible = false
+	parent.add_child(_custom_skill_box)
+
+	var r_use := HFlowContainer.new()
+	r_use.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r_use.add_theme_constant_override("h_separation", 8)
+	r_use.add_theme_constant_override("v_separation", 4)
+	_custom_skill_box.add_child(r_use)
+	var lu := Label.new()
+	lu.text = "↳ Cách dùng:"
+	lu.custom_minimum_size = Vector2(138, 0)
+	r_use.add_child(lu)
+	_sk_usage_opt = OptionButton.new()
+	_sk_usage_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_sk_usage_opt.clip_text = true
+	for um in SKILL_USAGE_MODES:
+		_sk_usage_opt.add_item(str(um["label"]))
+	_sk_usage_opt.item_selected.connect(func(_i):
+		_sync_custom_skill_ui()
+		_refresh_preview()
+	)
+	r_use.add_child(_sk_usage_opt)
+	_sk_cooldown_wrap = _add_compact_spin_wrap(r_use, "Hồi chiêu:", 0, 10, 1)
+
+	var r_cond := HFlowContainer.new()
+	r_cond.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r_cond.add_theme_constant_override("h_separation", 8)
+	r_cond.add_theme_constant_override("v_separation", 4)
+	_custom_skill_box.add_child(r_cond)
+	var lc := Label.new()
+	lc.text = "↳ Điều kiện:"
+	lc.custom_minimum_size = Vector2(138, 0)
+	r_cond.add_child(lc)
+	_sk_cond_opt = OptionButton.new()
+	_sk_cond_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_sk_cond_opt.clip_text = true
+	for sc in CUSTOM_SKILL_CONDS:
+		_sk_cond_opt.add_item(str(sc["label"]))
+	_sk_cond_opt.item_selected.connect(func(_i):
+		_sync_custom_skill_ui()
+		_refresh_preview()
+	)
+	r_cond.add_child(_sk_cond_opt)
+	_sk_cond_val_wrap = _add_compact_spin_wrap(r_cond, "Giá trị:", 1, 99, 70)
+
+	var r_ef := HBoxContainer.new()
+	r_ef.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r_ef.add_theme_constant_override("separation", 8)
+	_custom_skill_box.add_child(r_ef)
+	var le := Label.new()
+	le.text = "↳ Loại KN:"
+	le.custom_minimum_size = Vector2(138, 0)
+	r_ef.add_child(le)
+	_sk_effect_opt = OptionButton.new()
+	_sk_effect_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_sk_effect_opt.clip_text = true
+	for ef in SKILL_EFFECT_TYPES:
+		_sk_effect_opt.add_item(str(ef["label"]))
+	_sk_effect_opt.item_selected.connect(func(_i):
+		_sync_custom_skill_ui()
+		_refresh_preview()
+	)
+	r_ef.add_child(_sk_effect_opt)
+
+	var r_tg := HBoxContainer.new()
+	r_tg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r_tg.add_theme_constant_override("separation", 8)
+	_custom_skill_box.add_child(r_tg)
+	var ltg := Label.new()
+	ltg.text = "↳ Mục tiêu KN:"
+	ltg.custom_minimum_size = Vector2(138, 0)
+	r_tg.add_child(ltg)
+	_sk_target_opt = OptionButton.new()
+	_sk_target_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_sk_target_opt.clip_text = true
+	_sk_target_opt.item_selected.connect(func(_i): _refresh_preview())
+	r_tg.add_child(_sk_target_opt)
+
+	var r_val := HFlowContainer.new()
+	r_val.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r_val.add_theme_constant_override("h_separation", 8)
+	r_val.add_theme_constant_override("v_separation", 4)
+	_custom_skill_box.add_child(r_val)
+	_sk_hp_wrap = _add_compact_spin_wrap(r_val, "Sát thương:", 0, 99, 6)
+	_sk_max_hp_wrap = _add_compact_spin_wrap(r_val, "+Max HP:", 0, 99, 0)
+	_sk_atk_wrap = _add_compact_spin_wrap(r_val, "ATK:", 0, 50, 0)
+	_sk_def_wrap = _add_compact_spin_wrap(r_val, "DEF:", 0, 50, 0)
+	_sk_dur_mode_opt = OptionButton.new()
+	for dm in IMMUNE_DURATION_MODES:
+		_sk_dur_mode_opt.add_item(str(dm["label"]))
+	_sk_dur_mode_opt.item_selected.connect(func(_i):
+		_sync_custom_skill_ui()
+		_refresh_preview()
+	)
+	r_val.add_child(_sk_dur_mode_opt)
+	_sk_turns_wrap = _add_compact_spin_wrap(r_val, "Số lượt:", 1, 10, 1)
+	_sk_charges_wrap = _add_compact_spin_wrap(r_val, "Số lần:", 1, 10, 1)
+	_sk_pierce_chk = CheckBox.new()
+	_sk_pierce_chk.text = "Xuyên giáp"
+	r_val.add_child(_sk_pierce_chk)
+	_sk_status_opt = OptionButton.new()
+	for st in SKILL_STATUS_OPTIONS:
+		_sk_status_opt.add_item(str(st["label"]))
+	_sk_status_opt.item_selected.connect(func(_i):
+		_sync_custom_skill_ui()
+		_refresh_preview()
+	)
+	r_val.add_child(_sk_status_opt)
+	_sk_status_turns_wrap = _add_compact_spin_wrap(r_val, "Lượt hiệu ứng:", 1, 10, 2)
+	_sk_status_val_wrap = _add_compact_spin_wrap(r_val, "ST/lượt:", 1, 30, 3)
+	_sync_custom_skill_ui()
+
+
+func _add_compact_spin_wrap(parent: Control, label_txt: String, min_v: int, max_v: int, def_v: int) -> Dictionary:
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 4)
+	parent.add_child(hb)
+	var l := Label.new()
+	l.text = label_txt
+	l.add_theme_font_size_override("font_size", 12)
+	hb.add_child(l)
+	var sp := SpinBox.new()
+	sp.min_value = min_v
+	sp.max_value = max_v
+	sp.value = def_v
+	sp.custom_minimum_size = Vector2(68, 28)
+	sp.value_changed.connect(func(_v): _refresh_preview())
+	hb.add_child(sp)
+	return {"box": hb, "label": l, "spin": sp}
+
+
+func _refill_target_opt(opt: OptionButton, eff_code: String, is_passive: bool, trigger_code: String = "") -> void:
+	var prev_code := ""
+	if opt.item_count > 0 and opt.selected >= 0:
+		prev_code = str(opt.get_item_metadata(opt.selected))
+	opt.clear()
+	for tm in SKILL_TARGET_MODES:
+		var code := str(tm["code"])
+		var grp := str(tm["group"])
+		if is_passive and code.begins_with("MANUAL_"):
+			continue
+		if grp == "EVENT" and (not is_passive or (trigger_code != "ON_HIT" and trigger_code != "ON_ATTACK")):
+			continue
+		var allowed := false
+		match eff_code:
+			"BUFF", "DAMAGE_IMMUNE", "SPELL_IMMUNE":
+				allowed = (grp == "ALLY" or grp == "ANY")
+			"DAMAGE_DEBUFF":
+				allowed = (grp == "ENEMY" or grp == "ANY" or grp == "HERO" or grp == "EVENT")
+			"SKILL_LOCK":
+				allowed = (grp == "ENEMY" or grp == "ANY" or grp == "EVENT")
+			_:
+				allowed = true
+		if allowed:
+			opt.add_item(str(tm["label"]))
+			opt.set_item_metadata(opt.item_count - 1, code)
+	var found := 0
+	for i in range(opt.item_count):
+		if str(opt.get_item_metadata(i)) == prev_code:
+			found = i
+			break
+	if opt.item_count > 0:
+		opt.select(found)
+
+
+func _sync_custom_skill_ui() -> void:
+	if _sk_effect_opt == null:
+		return
+	var usage := str(SKILL_USAGE_MODES[_sk_usage_opt.selected]["code"])
+	(_sk_cooldown_wrap["box"] as Control).visible = (usage == "COOLDOWN")
+
+	var cond := str(CUSTOM_SKILL_CONDS[_sk_cond_opt.selected]["code"])
+	var cv_box := _sk_cond_val_wrap["box"] as Control
+	var cv_lbl := _sk_cond_val_wrap["label"] as Label
+	var cv_sp := _sk_cond_val_wrap["spin"] as SpinBox
+	match cond:
+		"HP_BELOW_PCT":
+			cv_box.visible = true
+			cv_lbl.text = "% HP dưới:"
+			cv_sp.min_value = 5
+			cv_sp.max_value = 99
+			if cv_sp.value < 5 or cv_sp.value > 99:
+				cv_sp.value = 70
+		"MIN_ALLIES":
+			cv_box.visible = true
+			cv_lbl.text = "Đồng minh ≥:"
+			cv_sp.min_value = 1
+			cv_sp.max_value = 4
+			if cv_sp.value > 4:
+				cv_sp.value = 1
+		"FROM_TURN":
+			cv_box.visible = true
+			cv_lbl.text = "Từ lượt ≥:"
+			cv_sp.min_value = 2
+			cv_sp.max_value = 20
+			if cv_sp.value < 2:
+				cv_sp.value = 2
+		_:
+			cv_box.visible = false
+
+	var eff := str(SKILL_EFFECT_TYPES[_sk_effect_opt.selected]["code"])
+	_refill_target_opt(_sk_target_opt, eff, false)
+	var dm := str(IMMUNE_DURATION_MODES[_sk_dur_mode_opt.selected]["code"])
+	var st := str(SKILL_STATUS_OPTIONS[_sk_status_opt.selected]["code"])
+
+	var is_dmg := (eff == "DAMAGE_DEBUFF")
+	var is_buff := (eff == "BUFF")
+	(_sk_hp_wrap["box"] as Control).visible = (is_dmg or is_buff)
+	(_sk_hp_wrap["label"] as Label).text = "Sát thương:" if is_dmg else "Hồi HP:"
+	(_sk_max_hp_wrap["box"] as Control).visible = is_buff
+	(_sk_atk_wrap["box"] as Control).visible = (is_dmg or is_buff)
+	(_sk_atk_wrap["label"] as Label).text = "Trừ ATK:" if is_dmg else "+ATK:"
+	(_sk_def_wrap["box"] as Control).visible = (is_dmg or is_buff)
+	(_sk_def_wrap["label"] as Label).text = "Trừ DEF:" if is_dmg else "+DEF:"
+	_sk_pierce_chk.visible = is_dmg
+	_sk_status_opt.visible = is_dmg
+	(_sk_status_turns_wrap["box"] as Control).visible = (is_dmg and not st.is_empty())
+	(_sk_status_val_wrap["box"] as Control).visible = (is_dmg and not st.is_empty())
+	_sk_dur_mode_opt.visible = (eff == "SPELL_IMMUNE")
+	(_sk_turns_wrap["box"] as Control).visible = (eff == "SKILL_LOCK" or (eff == "SPELL_IMMUNE" and dm == "TURNS"))
+	(_sk_turns_wrap["label"] as Label).text = "Lượt khóa:" if eff == "SKILL_LOCK" else "Số lượt:"
+	(_sk_charges_wrap["box"] as Control).visible = (eff == "DAMAGE_IMMUNE" or (eff == "SPELL_IMMUNE" and dm == "HITS"))
+	(_sk_charges_wrap["label"] as Label).text = "Số lần miễn:" if eff == "DAMAGE_IMMUNE" else "Số lần kháng:"
+
+
+func _sync_custom_passive_ui() -> void:
+	if _ps_effect_opt == null:
+		return
+	var trig := str(PASSIVE_TRIGGERS[_ps_trigger_opt.selected]["code"])
+	var eff := str(SKILL_EFFECT_TYPES[_ps_effect_opt.selected]["code"])
+	_refill_target_opt(_ps_target_opt, eff, true, trig)
+	var dm := str(IMMUNE_DURATION_MODES[_ps_dur_mode_opt.selected]["code"])
+	var st := str(SKILL_STATUS_OPTIONS[_ps_status_opt.selected]["code"])
+
+	var is_dmg := (eff == "DAMAGE_DEBUFF")
+	var is_buff := (eff == "BUFF")
+	(_ps_hp_wrap["box"] as Control).visible = (is_dmg or is_buff)
+	(_ps_hp_wrap["label"] as Label).text = "Sát thương:" if is_dmg else "Hồi HP:"
+	(_ps_max_hp_wrap["box"] as Control).visible = is_buff
+	(_ps_atk_wrap["box"] as Control).visible = (is_dmg or is_buff)
+	(_ps_atk_wrap["label"] as Label).text = "Trừ ATK:" if is_dmg else "+ATK:"
+	(_ps_def_wrap["box"] as Control).visible = (is_dmg or is_buff)
+	(_ps_def_wrap["label"] as Label).text = "Trừ DEF:" if is_dmg else "+DEF:"
+	_ps_pierce_chk.visible = is_dmg
+	_ps_status_opt.visible = is_dmg
+	(_ps_status_turns_wrap["box"] as Control).visible = (is_dmg and not st.is_empty())
+	(_ps_status_val_wrap["box"] as Control).visible = (is_dmg and not st.is_empty())
+	_ps_dur_mode_opt.visible = (eff == "SPELL_IMMUNE")
+	(_ps_turns_wrap["box"] as Control).visible = (eff == "SKILL_LOCK" or (eff == "SPELL_IMMUNE" and dm == "TURNS"))
+	(_ps_turns_wrap["label"] as Label).text = "Lượt khóa:" if eff == "SKILL_LOCK" else "Số lượt:"
+	(_ps_charges_wrap["box"] as Control).visible = (eff == "DAMAGE_IMMUNE" or (eff == "SPELL_IMMUNE" and dm == "HITS"))
+	(_ps_charges_wrap["label"] as Label).text = "Số lần miễn:" if eff == "DAMAGE_IMMUNE" else "Số lần kháng:"
+
+
+func _update_model_scale_label() -> void:
+	if _model_scale_lbl == null or _model_scale_slider == null:
+		return
+	var lv := clampi(int(_model_scale_slider.value), 1, CreatureDef.MODEL_SCALE_STEPS)
+	var pct := int(round(CreatureDef.scale_level_to_factor(lv) * 100.0))
+	var tag := ""
+	if lv == 1:
+		tag = " • Nhỏ nhất"
+	elif lv == CreatureDef.MODEL_SCALE_STEPS:
+		tag = " • Lớn nhất"
+	_model_scale_lbl.text = "Mức %d/%d (%d%%%s)" % [lv, CreatureDef.MODEL_SCALE_STEPS, pct, tag]
 
 
 func _build_spell_fields(parent: VBoxContainer) -> void:
@@ -614,9 +1402,11 @@ func _build_spell_fields(parent: VBoxContainer) -> void:
 	parent.add_child(r1)
 	var l1 := Label.new()
 	l1.text = "Mục tiêu phép:"
-	l1.custom_minimum_size = Vector2(150, 0)
+	l1.custom_minimum_size = Vector2(138, 0)
 	r1.add_child(l1)
 	_target_opt = OptionButton.new()
+	_target_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_target_opt.clip_text = true
 	for t in SPELL_TARGETS:
 		_target_opt.add_item(str(t["label"]))
 	_target_opt.item_selected.connect(func(_i): _refresh_preview())
@@ -631,19 +1421,19 @@ func _build_spell_fields(parent: VBoxContainer) -> void:
 	r2.add_theme_constant_override("separation", 8)
 	parent.add_child(r2)
 	var l2 := Label.new()
-	l2.text = "Sát thương / Hồi / Giáp:"
-	l2.custom_minimum_size = Vector2(150, 0)
+	l2.text = "Sát thương / Hồi / +MaxHP:"
+	l2.custom_minimum_size = Vector2(138, 0)
 	r2.add_child(l2)
 	_power_spin = _add_spin(r2, 0, 60, 10)
 	_heal_spin = _add_spin(r2, 0, 50, 0)
-	_shield_spin = _add_spin(r2, 0, 50, 0)
+	_max_hp_spin = _add_spin(r2, 0, 50, 0)
 
 	var r3 := HBoxContainer.new()
 	r3.add_theme_constant_override("separation", 8)
 	parent.add_child(r3)
 	var l3 := Label.new()
 	l3.text = "+ATK / Rút bài:"
-	l3.custom_minimum_size = Vector2(150, 0)
+	l3.custom_minimum_size = Vector2(138, 0)
 	r3.add_child(l3)
 	_atk_buff_spin = _add_spin(r3, 0, 20, 0)
 	_draw_spin = _add_spin(r3, 0, 5, 0)
@@ -653,9 +1443,11 @@ func _build_spell_fields(parent: VBoxContainer) -> void:
 	parent.add_child(r4)
 	var l4 := Label.new()
 	l4.text = "Hiệu ứng (Lượt / ST):"
-	l4.custom_minimum_size = Vector2(150, 0)
+	l4.custom_minimum_size = Vector2(138, 0)
 	r4.add_child(l4)
 	_status_type_opt = OptionButton.new()
+	_status_type_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_status_type_opt.clip_text = true
 	_status_type_opt.add_item("Không")
 	_status_type_opt.add_item("THIÊU ĐỐT (BURN)")
 	_status_type_opt.add_item("TRÚNG ĐỘC (POISON)")
@@ -667,11 +1459,12 @@ func _build_spell_fields(parent: VBoxContainer) -> void:
 
 func _add_line_row(parent: VBoxContainer, label_text: String, default_val: String) -> LineEdit:
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_theme_constant_override("separation", 8)
 	parent.add_child(row)
 	var lbl := Label.new()
 	lbl.text = label_text
-	lbl.custom_minimum_size = Vector2(150, 0)
+	lbl.custom_minimum_size = Vector2(138, 0)
 	row.add_child(lbl)
 	var edit := LineEdit.new()
 	edit.text = default_val
@@ -723,19 +1516,47 @@ func _sync_card_art_controls() -> void:
 	_card_art_path_edit.visible = not use_model
 	_card_pick_btn.visible = not use_model
 	_card_clear_btn.visible = not use_model
+	if _card_art_transform_row != null:
+		_card_art_transform_row.visible = not use_model
 
 
 func _on_passive_preset_selected(idx: int) -> void:
 	var p: Dictionary = PASSIVES[idx]
-	_passive_name_edit.text = str(p["name"])
-	_passive_desc_edit.text = str(p["desc"])
+	var code := str(p["code"])
+	var is_custom := code == "CUSTOM_PASSIVE"
+	var is_none := code == "NONE"
+	if _custom_passive_box != null:
+		_custom_passive_box.visible = is_custom
+	if _passive_name_edit != null:
+		_passive_name_edit.editable = not is_none
+	if _passive_desc_edit != null:
+		_passive_desc_edit.editable = not is_none
+	if not is_custom:
+		_passive_name_edit.text = "" if is_none else str(p["name"])
+		_passive_desc_edit.text = "" if is_none else str(p["desc"])
+	else:
+		_sync_custom_passive_ui()
 	_refresh_preview()
 
 
 func _on_skill_preset_selected(idx: int) -> void:
 	var sk: Dictionary = SKILLS[idx]
-	_skill_name_edit.text = str(sk["name"])
-	_skill_desc_edit.text = str(sk["desc"])
+	var code := str(sk["code"])
+	var is_custom := code == "CUSTOM_SKILL"
+	var is_none := code == "NONE"
+	if _custom_skill_box != null:
+		_custom_skill_box.visible = is_custom
+	if _skill_cond_opt != null:
+		_skill_cond_opt.visible = (not is_custom and not is_none)
+	if _skill_name_edit != null:
+		_skill_name_edit.editable = not is_none
+	if _skill_desc_edit != null:
+		_skill_desc_edit.editable = not is_none
+	if not is_custom:
+		_skill_name_edit.text = "" if is_none else str(sk["name"])
+		_skill_desc_edit.text = "" if is_none else str(sk["desc"])
+	else:
+		_sync_custom_skill_ui()
 	for i in range(SKILL_CONDS.size()):
 		if str(SKILL_CONDS[i]["code"]) == str(sk["cond"]):
 			_skill_cond_opt.select(i)
@@ -743,20 +1564,259 @@ func _on_skill_preset_selected(idx: int) -> void:
 	_refresh_preview()
 
 
+func _collect_skill_spec() -> Dictionary:
+	if _skill_opt == null or str(SKILLS[_skill_opt.selected]["code"]) != "CUSTOM_SKILL":
+		return {}
+	var usage := str(SKILL_USAGE_MODES[_sk_usage_opt.selected]["code"])
+	var cond := str(CUSTOM_SKILL_CONDS[_sk_cond_opt.selected]["code"])
+	var eff := str(SKILL_EFFECT_TYPES[_sk_effect_opt.selected]["code"])
+	var tm_code := str(_sk_target_opt.get_item_metadata(_sk_target_opt.selected)) if _sk_target_opt.item_count > 0 else "SELF"
+	var dm := str(IMMUNE_DURATION_MODES[_sk_dur_mode_opt.selected]["code"])
+	var st := str(SKILL_STATUS_OPTIONS[_sk_status_opt.selected]["code"])
+	var spec := {
+		"usageMode": usage,
+		"condition": cond,
+		"conditionValue": int((_sk_cond_val_wrap["spin"] as SpinBox).value) if cond in ["HP_BELOW_PCT", "MIN_ALLIES", "FROM_TURN"] else 0,
+		"effectType": eff,
+		"targetMode": tm_code,
+	}
+	if usage == "COOLDOWN":
+		spec["cooldown"] = int((_sk_cooldown_wrap["spin"] as SpinBox).value)
+	if eff == "DAMAGE_DEBUFF":
+		spec["hpValue"] = int((_sk_hp_wrap["spin"] as SpinBox).value)
+		spec["atkValue"] = int((_sk_atk_wrap["spin"] as SpinBox).value)
+		spec["defValue"] = int((_sk_def_wrap["spin"] as SpinBox).value)
+		spec["armorPierce"] = _sk_pierce_chk.button_pressed
+		if not st.is_empty():
+			spec["status"] = st
+			spec["statusTurns"] = int((_sk_status_turns_wrap["spin"] as SpinBox).value)
+			spec["statusValue"] = int((_sk_status_val_wrap["spin"] as SpinBox).value)
+	elif eff == "BUFF":
+		spec["hpValue"] = int((_sk_hp_wrap["spin"] as SpinBox).value)
+		spec["maxHpValue"] = int((_sk_max_hp_wrap["spin"] as SpinBox).value)
+		spec["atkValue"] = int((_sk_atk_wrap["spin"] as SpinBox).value)
+		spec["defValue"] = int((_sk_def_wrap["spin"] as SpinBox).value)
+	elif eff == "DAMAGE_IMMUNE":
+		spec["charges"] = int((_sk_charges_wrap["spin"] as SpinBox).value)
+	elif eff == "SPELL_IMMUNE":
+		spec["durationMode"] = dm
+		if dm == "HITS":
+			spec["charges"] = int((_sk_charges_wrap["spin"] as SpinBox).value)
+		else:
+			spec["turns"] = int((_sk_turns_wrap["spin"] as SpinBox).value)
+	elif eff == "SKILL_LOCK":
+		spec["turns"] = int((_sk_turns_wrap["spin"] as SpinBox).value)
+	return spec
+
+
+func _collect_passive_spec() -> Dictionary:
+	if _passive_opt == null or str(PASSIVES[_passive_opt.selected]["code"]) != "CUSTOM_PASSIVE":
+		return {}
+	var trig := str(PASSIVE_TRIGGERS[_ps_trigger_opt.selected]["code"])
+	var eff := str(SKILL_EFFECT_TYPES[_ps_effect_opt.selected]["code"])
+	var tm_code := str(_ps_target_opt.get_item_metadata(_ps_target_opt.selected)) if _ps_target_opt.item_count > 0 else "SELF"
+	var dm := str(IMMUNE_DURATION_MODES[_ps_dur_mode_opt.selected]["code"])
+	var st := str(SKILL_STATUS_OPTIONS[_ps_status_opt.selected]["code"])
+	var spec := {
+		"trigger": trig,
+		"effectType": eff,
+		"targetMode": tm_code,
+	}
+	if eff == "DAMAGE_DEBUFF":
+		spec["hpValue"] = int((_ps_hp_wrap["spin"] as SpinBox).value)
+		spec["atkValue"] = int((_ps_atk_wrap["spin"] as SpinBox).value)
+		spec["defValue"] = int((_ps_def_wrap["spin"] as SpinBox).value)
+		spec["armorPierce"] = _ps_pierce_chk.button_pressed
+		if not st.is_empty():
+			spec["status"] = st
+			spec["statusTurns"] = int((_ps_status_turns_wrap["spin"] as SpinBox).value)
+			spec["statusValue"] = int((_ps_status_val_wrap["spin"] as SpinBox).value)
+	elif eff == "BUFF":
+		spec["hpValue"] = int((_ps_hp_wrap["spin"] as SpinBox).value)
+		spec["maxHpValue"] = int((_ps_max_hp_wrap["spin"] as SpinBox).value)
+		spec["atkValue"] = int((_ps_atk_wrap["spin"] as SpinBox).value)
+		spec["defValue"] = int((_ps_def_wrap["spin"] as SpinBox).value)
+	elif eff == "DAMAGE_IMMUNE":
+		spec["charges"] = int((_ps_charges_wrap["spin"] as SpinBox).value)
+	elif eff == "SPELL_IMMUNE":
+		spec["durationMode"] = dm
+		if dm == "HITS":
+			spec["charges"] = int((_ps_charges_wrap["spin"] as SpinBox).value)
+		else:
+			spec["turns"] = int((_ps_turns_wrap["spin"] as SpinBox).value)
+	elif eff == "SKILL_LOCK":
+		spec["turns"] = int((_ps_turns_wrap["spin"] as SpinBox).value)
+	return spec
+
+
+func _load_skill_spec_into_ui(spec: Dictionary) -> void:
+	var usage := str(spec.get("usageMode", "COOLDOWN"))
+	for i in range(SKILL_USAGE_MODES.size()):
+		if str(SKILL_USAGE_MODES[i]["code"]) == usage:
+			_sk_usage_opt.select(i)
+			break
+	(_sk_cooldown_wrap["spin"] as SpinBox).value = int(spec.get("cooldown", 1))
+	var cond := str(spec.get("condition", "NONE"))
+	for i in range(CUSTOM_SKILL_CONDS.size()):
+		if str(CUSTOM_SKILL_CONDS[i]["code"]) == cond:
+			_sk_cond_opt.select(i)
+			break
+	var eff := str(spec.get("effectType", "DAMAGE_DEBUFF"))
+	for i in range(SKILL_EFFECT_TYPES.size()):
+		if str(SKILL_EFFECT_TYPES[i]["code"]) == eff:
+			_sk_effect_opt.select(i)
+			break
+	var dm := str(spec.get("durationMode", "TURNS"))
+	for i in range(IMMUNE_DURATION_MODES.size()):
+		if str(IMMUNE_DURATION_MODES[i]["code"]) == dm:
+			_sk_dur_mode_opt.select(i)
+			break
+	var st := str(spec.get("status", ""))
+	for i in range(SKILL_STATUS_OPTIONS.size()):
+		if str(SKILL_STATUS_OPTIONS[i]["code"]) == st:
+			_sk_status_opt.select(i)
+			break
+	_sync_custom_skill_ui()
+	if int(spec.get("conditionValue", 0)) > 0:
+		(_sk_cond_val_wrap["spin"] as SpinBox).value = int(spec.get("conditionValue", 70))
+	var tm := str(spec.get("targetMode", "MANUAL_ENEMY"))
+	for i in range(_sk_target_opt.item_count):
+		if str(_sk_target_opt.get_item_metadata(i)) == tm:
+			_sk_target_opt.select(i)
+			break
+	(_sk_hp_wrap["spin"] as SpinBox).value = int(spec.get("hpValue", 0))
+	(_sk_max_hp_wrap["spin"] as SpinBox).value = int(spec.get("maxHpValue", 0)) + int(spec.get("shieldValue", 0))
+	(_sk_atk_wrap["spin"] as SpinBox).value = int(spec.get("atkValue", 0))
+	(_sk_def_wrap["spin"] as SpinBox).value = int(spec.get("defValue", 0))
+	_sk_pierce_chk.button_pressed = bool(spec.get("armorPierce", false))
+	(_sk_turns_wrap["spin"] as SpinBox).value = maxi(1, int(spec.get("turns", 1)))
+	(_sk_charges_wrap["spin"] as SpinBox).value = maxi(1, int(spec.get("charges", 1)))
+	(_sk_status_turns_wrap["spin"] as SpinBox).value = maxi(1, int(spec.get("statusTurns", 2)))
+	(_sk_status_val_wrap["spin"] as SpinBox).value = maxi(1, int(spec.get("statusValue", 3)))
+
+
+func _load_passive_spec_into_ui(spec: Dictionary) -> void:
+	var tr := str(spec.get("trigger", "ON_SUMMON"))
+	for i in range(PASSIVE_TRIGGERS.size()):
+		if str(PASSIVE_TRIGGERS[i]["code"]) == tr:
+			_ps_trigger_opt.select(i)
+			break
+	var eff := str(spec.get("effectType", "BUFF"))
+	for i in range(SKILL_EFFECT_TYPES.size()):
+		if str(SKILL_EFFECT_TYPES[i]["code"]) == eff:
+			_ps_effect_opt.select(i)
+			break
+	var dm := str(IMMUNE_DURATION_MODES[0]["code"])
+	dm = str(spec.get("durationMode", "TURNS"))
+	for i in range(IMMUNE_DURATION_MODES.size()):
+		if str(IMMUNE_DURATION_MODES[i]["code"]) == dm:
+			_ps_dur_mode_opt.select(i)
+			break
+	var st := str(spec.get("status", ""))
+	for i in range(SKILL_STATUS_OPTIONS.size()):
+		if str(SKILL_STATUS_OPTIONS[i]["code"]) == st:
+			_ps_status_opt.select(i)
+			break
+	_sync_custom_passive_ui()
+	var tm := str(spec.get("targetMode", "SELF"))
+	for i in range(_ps_target_opt.item_count):
+		if str(_ps_target_opt.get_item_metadata(i)) == tm:
+			_ps_target_opt.select(i)
+			break
+	(_ps_hp_wrap["spin"] as SpinBox).value = int(spec.get("hpValue", 0))
+	(_ps_max_hp_wrap["spin"] as SpinBox).value = int(spec.get("maxHpValue", 0)) + int(spec.get("shieldValue", 0))
+	(_ps_atk_wrap["spin"] as SpinBox).value = int(spec.get("atkValue", 0))
+	(_ps_def_wrap["spin"] as SpinBox).value = int(spec.get("defValue", 0))
+	_ps_pierce_chk.button_pressed = bool(spec.get("armorPierce", false))
+	(_ps_turns_wrap["spin"] as SpinBox).value = maxi(1, int(spec.get("turns", 1)))
+	(_ps_charges_wrap["spin"] as SpinBox).value = maxi(1, int(spec.get("charges", 1)))
+	(_ps_status_turns_wrap["spin"] as SpinBox).value = maxi(1, int(spec.get("statusTurns", 2)))
+	(_ps_status_val_wrap["spin"] as SpinBox).value = maxi(1, int(spec.get("statusValue", 3)))
+
+
+func _format_spec_summary(spec: Dictionary, is_passive: bool) -> String:
+	if spec.is_empty():
+		return ""
+	var parts := PackedStringArray()
+	if is_passive:
+		var trig := str(spec.get("trigger", "ON_SUMMON"))
+		for t in PASSIVE_TRIGGERS:
+			if str(t["code"]) == trig:
+				parts.append(str(t["label"]))
+				break
+	else:
+		if str(spec.get("usageMode", "COOLDOWN")) == "ONCE_PER_MATCH":
+			parts.append("1 lần/trận")
+		elif int(spec.get("cooldown", 0)) > 0:
+			parts.append("Hồi %d lượt" % int(spec.get("cooldown", 0)))
+		var cond := str(spec.get("condition", "NONE"))
+		var cv := int(spec.get("conditionValue", 0))
+		match cond:
+			"HP_BELOW_PCT": parts.append("HP<%d%%" % cv)
+			"MIN_ALLIES": parts.append("≥%d đồng minh" % cv)
+			"NEED_OPPOSITE_ENEMY": parts.append("có địch đối diện")
+			"FROM_TURN": parts.append("từ lượt %d" % cv)
+	var eff := str(spec.get("effectType", ""))
+	match eff:
+		"DAMAGE_DEBUFF":
+			var d := PackedStringArray()
+			if int(spec.get("hpValue", 0)) > 0:
+				d.append("%d ST%s" % [int(spec["hpValue"]), " xuyên giáp" if bool(spec.get("armorPierce", false)) else ""])
+			if int(spec.get("atkValue", 0)) > 0:
+				d.append("-%d ATK" % int(spec["atkValue"]))
+			if int(spec.get("defValue", 0)) > 0:
+				d.append("-%d DEF" % int(spec["defValue"]))
+			var st := str(spec.get("status", ""))
+			if st == "BURN":
+				d.append("Thiêu đốt %d/%dL" % [int(spec.get("statusValue", 3)), int(spec.get("statusTurns", 2))])
+			elif st == "POISON":
+				d.append("Độc %d/%dL" % [int(spec.get("statusValue", 3)), int(spec.get("statusTurns", 2))])
+			parts.append(", ".join(d))
+		"BUFF":
+			var b := PackedStringArray()
+			if int(spec.get("hpValue", 0)) > 0:
+				b.append("Hồi %d HP" % int(spec["hpValue"]))
+			if int(spec.get("maxHpValue", 0)) > 0:
+				b.append("+%d MaxHP" % int(spec["maxHpValue"]))
+			if int(spec.get("atkValue", 0)) > 0:
+				b.append("+%d ATK" % int(spec["atkValue"]))
+			if int(spec.get("defValue", 0)) > 0:
+				b.append("+%d DEF" % int(spec["defValue"]))
+			parts.append(", ".join(b))
+		"DAMAGE_IMMUNE":
+			parts.append("Miễn ST %d lần" % int(spec.get("charges", 1)))
+		"SPELL_IMMUNE":
+			if str(spec.get("durationMode", "TURNS")) == "HITS":
+				parts.append("Kháng phép %d lần" % int(spec.get("charges", 1)))
+			else:
+				parts.append("Kháng phép %d lượt" % int(spec.get("turns", 1)))
+		"SKILL_LOCK":
+			parts.append("Khóa KN %d lượt" % int(spec.get("turns", 1)))
+	return " • ".join(parts)
+
+
 func _auto_fill_description() -> void:
 	if _type_opt.selected == 0:
-		_desc_edit.text = "NT [%s]: %s | KN [%s]: %s" % [
-			_passive_name_edit.text, _passive_desc_edit.text,
-			_skill_name_edit.text, _skill_desc_edit.text,
-		]
+		var ps_spec := _collect_passive_spec()
+		var sk_spec := _collect_skill_spec()
+		if not ps_spec.is_empty():
+			_passive_desc_edit.text = _format_spec_summary(ps_spec, true)
+		if not sk_spec.is_empty():
+			_skill_desc_edit.text = _format_spec_summary(sk_spec, false)
+		var chunks := PackedStringArray()
+		if not _passive_name_edit.text.strip_edges().is_empty():
+			chunks.append("NT [%s]: %s" % [_passive_name_edit.text, _passive_desc_edit.text])
+		if not _skill_name_edit.text.strip_edges().is_empty():
+			chunks.append("KN [%s]: %s" % [_skill_name_edit.text, _skill_desc_edit.text])
+		_desc_edit.text = " | ".join(chunks)
 	else:
 		var parts: PackedStringArray = PackedStringArray()
 		if int(_power_spin.value) > 0:
 			parts.append("Gây %d ST%s" % [int(_power_spin.value), " xuyên giáp" if _pierce_chk.button_pressed else ""])
 		if int(_heal_spin.value) > 0:
 			parts.append("Hồi %d HP" % int(_heal_spin.value))
-		if int(_shield_spin.value) > 0:
-			parts.append("+%d Giáp" % int(_shield_spin.value))
+		if int(_max_hp_spin.value) > 0:
+			parts.append("+%d HP tối đa" % int(_max_hp_spin.value))
 		if int(_atk_buff_spin.value) > 0:
 			parts.append("+%d ATK" % int(_atk_buff_spin.value))
 		if int(_draw_spin.value) > 0:
@@ -769,33 +1829,219 @@ func _auto_fill_description() -> void:
 	_refresh_preview()
 
 
+func _open_art_picker(target: String) -> void:
+	_file_dialog_target = target
+	if OS.has_feature("web"):
+		_open_web_image_picker()
+	else:
+		_file_dialog.popup_centered_ratio(0.65)
+
+
+func _open_web_image_picker() -> void:
+	if _web_file_js_cb == null:
+		_web_file_js_cb = JavaScriptBridge.create_callback(_on_web_art_file_selected)
+	var win := JavaScriptBridge.get_interface("window")
+	if win != null:
+		win.__cardwarPickImageCb = _web_file_js_cb
+	_status_lbl.text = "Đang mở hộp thoại chọn ảnh từ máy..."
+	JavaScriptBridge.eval("""
+		(function() {
+			var existing = document.getElementById('cardwar-img-picker');
+			if (existing) existing.remove();
+			var input = document.createElement('input');
+			input.id = 'cardwar-img-picker';
+			input.type = 'file';
+			input.accept = 'image/png,image/jpeg,image/webp';
+			input.style.display = 'none';
+			input.onchange = function(ev) {
+				var file = ev.target && ev.target.files && ev.target.files[0];
+				if (!file) { input.remove(); return; }
+				var reader = new FileReader();
+				reader.onload = function() {
+					var res = String(reader.result || '');
+					var idx = res.indexOf('base64,');
+					var b64 = idx >= 0 ? res.slice(idx + 7) : '';
+					if (window.__cardwarPickImageCb && b64) {
+						window.__cardwarPickImageCb(file.name, b64);
+					}
+					input.remove();
+				};
+				reader.onerror = function() { input.remove(); };
+				reader.readAsDataURL(file);
+			};
+			document.body.appendChild(input);
+			input.click();
+		})();
+	""")
+
+
+func _on_web_art_file_selected(args: Array) -> void:
+	if args.size() < 2:
+		_status_lbl.text = "Không nhận được dữ liệu ảnh từ trình duyệt."
+		return
+	var file_name := str(args[0])
+	var b64 := str(args[1])
+	var bytes := Marshalls.base64_to_raw(b64)
+	if bytes.is_empty():
+		_status_lbl.text = "File ảnh rỗng hoặc không hợp lệ: %s" % file_name
+		return
+	var ext := file_name.get_extension().to_lower()
+	var img := _decode_image_from_bytes(bytes, ext)
+	if img == null or img.is_empty():
+		_status_lbl.text = "Không đọc được file ảnh: %s" % file_name
+		return
+	if _file_dialog_target == "MODEL":
+		_apply_model_image(img, file_name)
+	else:
+		if ext not in ["png", "jpg", "jpeg", "webp"]:
+			bytes = img.save_png_to_buffer()
+			ext = "png"
+		if not _apply_card_art_bytes(bytes, ext, file_name):
+			_status_lbl.text = "Không thể lưu ảnh vào bộ nhớ trình duyệt: %s" % file_name
+
+
+func _decode_image_from_bytes(bytes: PackedByteArray, ext: String) -> Image:
+	var img := Image.new()
+	var order: Array[String] = []
+	if ext in ["png", "jpg", "jpeg", "webp"]:
+		order.append("jpg" if ext == "jpeg" else ext)
+	for candidate in ["png", "jpg", "webp"]:
+		if not order.has(candidate):
+			order.append(candidate)
+	for fmt in order:
+		var err := ERR_INVALID_DATA
+		if fmt == "png":
+			err = img.load_png_from_buffer(bytes)
+		elif fmt == "jpg":
+			err = img.load_jpg_from_buffer(bytes)
+		elif fmt == "webp":
+			err = img.load_webp_from_buffer(bytes)
+		if err == OK and not img.is_empty():
+			return img
+	return null
+
+
+func _apply_model_image(raw: Image, orig_name: String) -> void:
+	_raw_model_image = raw
+	_reprocess_raw_model_image(orig_name)
+	if _type_opt.selected == 0 and _sprite_opt != null:
+		_sprite_opt.select(0)
+		_on_sprite_choice_changed(0)
+		_set_preview_mode("MODEL")
+
+
+func _apply_card_art_bytes(bytes: PackedByteArray, ext: String, orig_name: String) -> bool:
+	if bytes.is_empty():
+		return false
+	var decoded := _decode_image_from_bytes(bytes, ext)
+	if decoded != null and not decoded.is_empty():
+		_raw_card_image = decoded
+		_reset_card_art_transform_state()
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(CUSTOM_ART_DIR))
+	var safe_ext := ext if ext in ["png", "jpg", "jpeg", "webp"] else "png"
+	var uid := "card_%d" % Time.get_ticks_msec()
+	var dest_virtual := "%s/%s.%s" % [CUSTOM_ART_DIR, uid, safe_ext]
+	var f := FileAccess.open(ProjectSettings.globalize_path(dest_virtual), FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_buffer(bytes)
+	f.close()
+	CardUI._custom_tex_cache.erase(dest_virtual)
+	_card_art_path_edit.text = dest_virtual
+	_status_lbl.text = "Đã nạp ảnh mặt thẻ: %s" % orig_name
+	_refresh_preview()
+	return true
+
+
+func _reset_card_art_transform_state() -> void:
+	_card_art_flip_h = false
+	_card_art_flip_v = false
+	_card_art_rot_deg = 0
+	_card_art_zoom = 1.0
+	if _card_zoom_slider != null:
+		_card_zoom_slider.set_value_no_signal(1.0)
+	if _card_zoom_lbl != null:
+		_card_zoom_lbl.text = "100%"
+
+
+func _ensure_raw_card_image_loaded() -> bool:
+	if _raw_card_image != null and not _raw_card_image.is_empty():
+		return true
+	var cur_path := _card_art_path_edit.text.strip_edges() if _card_art_path_edit != null else ""
+	if cur_path.is_empty():
+		_status_lbl.text = "Vui lòng chọn ảnh Card trước khi lật, xoay hoặc zoom!"
+		return false
+	var tex := CardUI._load_custom_texture(cur_path)
+	if tex == null:
+		_status_lbl.text = "Không nạp được ảnh Card để chỉnh sửa!"
+		return false
+	var img := tex.get_image()
+	if img == null or img.is_empty():
+		return false
+	_raw_card_image = img
+	return true
+
+
+func _reprocess_card_art_image() -> void:
+	if _raw_card_image == null or _raw_card_image.is_empty():
+		return
+	var img: Image = _raw_card_image.duplicate()
+	if img.get_format() != Image.FORMAT_RGBA8:
+		img.convert(Image.FORMAT_RGBA8)
+	if _card_art_flip_h:
+		img.flip_x()
+	if _card_art_flip_v:
+		img.flip_y()
+	var rot_steps := int((_card_art_rot_deg % 360) / 90)
+	for _i in range(rot_steps):
+		img.rotate_90(CLOCKWISE)
+
+	var w := img.get_width()
+	var h := img.get_height()
+	var z := clampf(_card_art_zoom, 0.50, 2.00)
+	if not is_equal_approx(z, 1.0) and w > 4 and h > 4:
+		var canvas := Image.create(w, h, false, Image.FORMAT_RGBA8)
+		canvas.fill(Color(0.0, 0.0, 0.0, 0.0))
+		if z > 1.0:
+			var crop_w := maxi(4, int(round(float(w) / z)))
+			var crop_h := maxi(4, int(round(float(h) / z)))
+			var crop_x := maxi(0, int((w - crop_w) / 2))
+			var crop_y := maxi(0, int((h - crop_h) / 2))
+			var sub := img.get_region(Rect2i(crop_x, crop_y, crop_w, crop_h))
+			sub.resize(w, h, Image.INTERPOLATE_LANCZOS)
+			img = sub
+		else:
+			var scaled_w := maxi(4, int(round(float(w) * z)))
+			var scaled_h := maxi(4, int(round(float(h) * z)))
+			img.resize(scaled_w, scaled_h, Image.INTERPOLATE_LANCZOS)
+			var dst_x := int((w - scaled_w) / 2)
+			var dst_y := int((h - scaled_h) / 2)
+			canvas.blit_rect(img, Rect2i(0, 0, scaled_w, scaled_h), Vector2i(dst_x, dst_y))
+			img = canvas
+
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(CUSTOM_ART_DIR))
+	var tag := _editing_code if not _editing_code.is_empty() else "preview"
+	var dest_virtual := "%s/%s_card_edit.png" % [CUSTOM_ART_DIR, tag]
+	var dest_abs := ProjectSettings.globalize_path(dest_virtual)
+	if img.save_png(dest_abs) == OK:
+		CardUI._custom_tex_cache.erase(dest_virtual)
+		_card_art_path_edit.text = dest_virtual
+		_status_lbl.text = "Đã chỉnh ảnh Card (Xoay %d°, Zoom %d%%)" % [_card_art_rot_deg, int(round(z * 100.0))]
+	_refresh_preview()
+
+
 func _on_art_file_selected(src_path: String) -> void:
 	if _file_dialog_target == "MODEL":
 		var raw := Image.load_from_file(src_path)
 		if raw == null or raw.is_empty():
 			_status_lbl.text = "Không đọc được file ảnh: %s" % src_path.get_file()
 			return
-		_raw_model_image = raw
-		_reprocess_raw_model_image(src_path.get_file())
-		if _type_opt.selected == 0 and _sprite_opt != null:
-			_sprite_opt.select(0)
-			_on_sprite_choice_changed(0)
-			_set_preview_mode("MODEL")
+		_apply_model_image(raw, src_path.get_file())
 	else:
-		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(CUSTOM_ART_DIR))
 		var ext := src_path.get_extension().to_lower()
-		var uid := "card_%d" % Time.get_ticks_msec()
-		var dest_virtual := "%s/%s.%s" % [CUSTOM_ART_DIR, uid, ext]
 		var bytes := FileAccess.get_file_as_bytes(src_path)
-		if not bytes.is_empty():
-			var f := FileAccess.open(ProjectSettings.globalize_path(dest_virtual), FileAccess.WRITE)
-			if f != null:
-				f.store_buffer(bytes)
-				f.close()
-				_card_art_path_edit.text = dest_virtual
-				_status_lbl.text = "Đã nạp ảnh mặt thẻ: %s" % src_path.get_file()
-				_refresh_preview()
-				return
+		if _apply_card_art_bytes(bytes, ext, src_path.get_file()):
+			return
 		_card_art_path_edit.text = src_path
 		_refresh_preview()
 
@@ -822,10 +2068,22 @@ func _reprocess_raw_model_image(orig_name: String = "") -> void:
 
 func _set_preview_mode(mode: String) -> void:
 	_preview_mode = mode
+	if _pv_test_flow != null:
+		_pv_test_flow.visible = (mode == "MODEL")
 	if _btn_test_atk != null:
 		_btn_test_atk.visible = (mode == "MODEL")
 	if _btn_test_hit != null:
 		_btn_test_hit.visible = (mode == "MODEL")
+	if _btn_test_death != null:
+		_btn_test_death.visible = (mode == "MODEL")
+	if _btn_test_skill_ready != null:
+		_btn_test_skill_ready.visible = (mode == "MODEL")
+	if _btn_test_skill_cast != null:
+		_btn_test_skill_cast.visible = (mode == "MODEL")
+	if _btn_test_summon != null:
+		_btn_test_summon.visible = (mode == "MODEL")
+	if _btn_test_buff != null:
+		_btn_test_buff.visible = (mode == "MODEL")
 	_refresh_preview()
 
 
@@ -870,13 +2128,24 @@ func _build_entry_dict(for_save: bool = false) -> Dictionary:
 				"rarity": rarity,
 				"spriteKey": effective_sprite_key,
 				"artworkPath": effective_model_art,
+				"modelScaleLevel": int(_model_scale_slider.value) if _model_scale_slider != null else CreatureDef.MODEL_SCALE_STEPS,
+				"animIdle": (_anim_idle_opt.selected + 1) if _anim_idle_opt != null else 1,
+				"animAttack": (_anim_attack_opt.selected + 1) if _anim_attack_opt != null else 1,
+				"animHit": (_anim_hit_opt.selected + 1) if _anim_hit_opt != null else 1,
+				"animDeath": (_anim_death_opt.selected + 1) if _anim_death_opt != null else 1,
+				"animSkillReady": (_anim_skill_ready_opt.selected + 1) if _anim_skill_ready_opt != null else 1,
+				"animSkillCast": (_anim_skill_cast_opt.selected + 1) if _anim_skill_cast_opt != null else 1,
+				"animSummon": (_anim_summon_opt.selected + 1) if _anim_summon_opt != null else 1,
+				"animBuff": (_anim_buff_opt.selected + 1) if _anim_buff_opt != null else 1,
 				"passiveCode": passive_code,
 				"passiveName": _passive_name_edit.text.strip_edges(),
 				"passiveDescription": _passive_desc_edit.text.strip_edges(),
+				"passiveSpec": _collect_passive_spec(),
 				"skillCode": skill_code,
 				"skillName": _skill_name_edit.text.strip_edges(),
 				"skillDescription": _skill_desc_edit.text.strip_edges(),
 				"skillCondition": skill_cond,
+				"skillSpec": _collect_skill_spec(),
 			},
 			"card": {
 				"code": code,
@@ -895,8 +2164,8 @@ func _build_entry_dict(for_save: bool = false) -> Dictionary:
 		var eff: Dictionary = {"target": str(SPELL_TARGETS[_target_opt.selected]["code"])}
 		if int(_heal_spin.value) > 0:
 			eff["heal"] = int(_heal_spin.value)
-		if int(_shield_spin.value) > 0:
-			eff["shield"] = int(_shield_spin.value)
+		if int(_max_hp_spin.value) > 0:
+			eff["max_hp_buff"] = int(_max_hp_spin.value)
 		if int(_atk_buff_spin.value) > 0:
 			eff["atk_buff"] = int(_atk_buff_spin.value)
 		if int(_draw_spin.value) > 0:
@@ -941,8 +2210,8 @@ func _refresh_preview() -> void:
 	if _preview_mode == "MODEL" and entry.has("creature"):
 		var cr: Dictionary = entry["creature"]
 		var arena_bg := Panel.new()
-		arena_bg.position = Vector2(-6, 36)
-		arena_bg.size = Vector2(226, 200)
+		arena_bg.position = Vector2(0, 12)
+		arena_bg.size = Vector2(154, 170)
 		var st := StyleBoxFlat.new()
 		st.bg_color = Color(0.20, 0.44, 0.28, 1.0)
 		st.border_width_left = 3
@@ -958,14 +2227,27 @@ func _refresh_preview() -> void:
 		_preview_holder.add_child(arena_bg)
 
 		_preview_model_host = CreatureModelHost.new()
-		_preview_model_host.position = Vector2(113, 100)
-		_preview_model_host.scale = Vector2(1.25, 1.25)
+		var scale_lv := int(cr.get("modelScaleLevel", CreatureDef.MODEL_SCALE_STEPS))
+		var sf := 0.96 * CreatureDef.scale_level_to_factor(scale_lv)
+		var y_drop := (1.0 - CreatureDef.scale_level_to_factor(scale_lv)) * 22.0
+		_preview_model_host.position = Vector2(77, 86 + y_drop)
+		_preview_model_host.scale = Vector2(sf, sf)
 		arena_bg.add_child(_preview_model_host)
 		_preview_model_host.setup(
 			str(cr.get("spriteKey", "")),
 			str(cr.get("faction", "ĐỒNG BẰNG")),
 			1.0,
-			str(cr.get("artworkPath", ""))
+			str(cr.get("artworkPath", "")),
+			{
+				"idle": int(cr.get("animIdle", 1)),
+				"attack": int(cr.get("animAttack", 1)),
+				"hit": int(cr.get("animHit", 1)),
+				"death": int(cr.get("animDeath", 1)),
+				"skill_ready": int(cr.get("animSkillReady", 1)),
+				"skill_cast": int(cr.get("animSkillCast", 1)),
+				"summon": int(cr.get("animSummon", 1)),
+				"buff": int(cr.get("animBuff", 1)),
+			}
 		)
 		return
 
@@ -973,7 +2255,7 @@ func _refresh_preview() -> void:
 	_preview_card = CardUI.new()
 	_preview_holder.add_child(_preview_card)
 	_preview_card.setup(0, card_def, true, false, temp_cat)
-	_preview_card.set_display_scale(1.48, false)
+	_preview_card.set_display_scale(1.0, false)
 
 
 func _on_save_card_pressed() -> void:
@@ -989,10 +2271,32 @@ func _on_save_card_pressed() -> void:
 		if entry.has("creature"):
 			payload["creature"] = entry["creature"].duplicate(true)
 		_save_btn.disabled = true
-		_status_lbl.text = "Đang lưu thẻ lên máy chủ..."
+		_status_lbl.text = "Đang đồng bộ ảnh & lưu thẻ lên máy chủ..."
+
+		var uploaded_cache: Dictionary = {}
+		var card_art := str(payload.get("artworkPath", ""))
+		if card_art.begins_with("user://"):
+			var up_url := await _upload_local_art_if_needed(card_art, uploaded_cache)
+			if up_url.is_empty():
+				_save_btn.disabled = false
+				return
+			payload["artworkPath"] = up_url
+			entry["card"]["artworkPath"] = up_url
+		if payload.has("creature") and payload["creature"] is Dictionary:
+			var cr_art := str(payload["creature"].get("artworkPath", ""))
+			if cr_art.begins_with("user://"):
+				var up_cr_url := await _upload_local_art_if_needed(cr_art, uploaded_cache)
+				if up_cr_url.is_empty():
+					_save_btn.disabled = false
+					return
+				payload["creature"]["artworkPath"] = up_cr_url
+				entry["creature"]["artworkPath"] = up_cr_url
+
 		var res: Dictionary
 		if is_update:
 			res = await _api.update_admin_card(card_code, payload)
+			if not res.get("ok", false) and int(res.get("status", 0)) == 404:
+				res = await _api.create_admin_card(payload)
 		else:
 			res = await _api.create_admin_card(payload)
 		_save_btn.disabled = false
@@ -1037,14 +2341,57 @@ func _on_save_card_pressed() -> void:
 		_status_lbl.text = "Lỗi: không thể lưu file custom_cards.json!"
 
 
+func _upload_local_art_if_needed(local_path: String, uploaded_cache: Dictionary) -> String:
+	if uploaded_cache.has(local_path):
+		return str(uploaded_cache[local_path])
+	var abs_p := ProjectSettings.globalize_path(local_path)
+	if not FileAccess.file_exists(abs_p):
+		_status_lbl.text = "Không tìm thấy file ảnh cục bộ: %s" % local_path.get_file()
+		return ""
+	var bytes := FileAccess.get_file_as_bytes(abs_p)
+	var ext := local_path.get_extension().to_lower()
+	var ct := "image/jpeg" if ext in ["jpg", "jpeg"] else ("image/webp" if ext == "webp" else "image/png")
+	var up_res := await _api.upload_admin_media(local_path.get_file(), ct, bytes)
+	if not up_res.get("ok", false) or not (up_res.get("data", null) is Dictionary):
+		_status_lbl.text = "Lỗi tải ảnh lên máy chủ (%d): %s" % [int(up_res.get("status", 0)), str(up_res.get("error", ""))]
+		return ""
+	var url := str(up_res["data"].get("url", ""))
+	if url.is_empty():
+		_status_lbl.text = "Máy chủ không trả về đường dẫn ảnh!"
+		return ""
+	uploaded_cache[local_path] = url
+	return url
+
+
 func _reset_to_create_mode() -> void:
 	_editing_code = ""
 	_editing_creature_code = ""
 	_raw_model_image = null
+	_raw_card_image = null
+	_reset_card_art_transform_state()
 	_model_art_path_edit.text = ""
 	_card_art_path_edit.text = ""
 	_card_use_model_art_chk.button_pressed = true
 	_name_edit.text = "Thẻ Mới"
+	if _model_scale_slider != null:
+		_model_scale_slider.value = CreatureDef.MODEL_SCALE_STEPS
+		_update_model_scale_label()
+	if _anim_idle_opt != null:
+		_anim_idle_opt.select(0)
+	if _anim_attack_opt != null:
+		_anim_attack_opt.select(0)
+	if _anim_hit_opt != null:
+		_anim_hit_opt.select(0)
+	if _anim_death_opt != null:
+		_anim_death_opt.select(0)
+	if _anim_skill_ready_opt != null:
+		_anim_skill_ready_opt.select(0)
+	if _anim_skill_cast_opt != null:
+		_anim_skill_cast_opt.select(0)
+	if _anim_summon_opt != null:
+		_anim_summon_opt.select(0)
+	if _anim_buff_opt != null:
+		_anim_buff_opt.select(0)
 	_save_btn.text = "Lưu Thẻ Mới"
 	_new_mode_btn.visible = false
 	_status_lbl.text = "Đang ở chế độ Tạo Thẻ Mới (mã tự động sinh)."
@@ -1059,6 +2406,8 @@ func _load_entry_for_edit(entry: Dictionary) -> void:
 	_name_edit.text = str(c.get("name", ""))
 	_desc_edit.text = str(c.get("description", ""))
 	_raw_model_image = null
+	_raw_card_image = null
+	_reset_card_art_transform_state()
 
 	var rarity := str(c.get("rarity", "THƯỜNG"))
 	var r_idx := clampi(CardUI.rarity_to_stars(rarity) - 1, 0, RARITIES.size() - 1)
@@ -1077,17 +2426,48 @@ func _load_entry_for_edit(entry: Dictionary) -> void:
 		_hp_spin.value = int(cr.get("baseHp", 40))
 		_atk_spin.value = int(cr.get("baseAtk", 10))
 		_def_spin.value = int(cr.get("baseDef", 2))
+		if _model_scale_slider != null:
+			_model_scale_slider.value = clampi(int(cr.get("modelScaleLevel", CreatureDef.MODEL_SCALE_STEPS)), 1, CreatureDef.MODEL_SCALE_STEPS)
+			_update_model_scale_label()
+		if _anim_idle_opt != null:
+			_anim_idle_opt.select(clampi(int(cr.get("animIdle", 1)), 1, CreatureDef.ANIM_VARIANT_COUNT) - 1)
+		if _anim_attack_opt != null:
+			_anim_attack_opt.select(clampi(int(cr.get("animAttack", 1)), 1, CreatureDef.ANIM_VARIANT_COUNT) - 1)
+		if _anim_hit_opt != null:
+			_anim_hit_opt.select(clampi(int(cr.get("animHit", 1)), 1, CreatureDef.ANIM_VARIANT_COUNT) - 1)
+		if _anim_death_opt != null:
+			_anim_death_opt.select(clampi(int(cr.get("animDeath", 1)), 1, CreatureDef.ANIM_VARIANT_COUNT) - 1)
+		if _anim_skill_ready_opt != null:
+			_anim_skill_ready_opt.select(clampi(int(cr.get("animSkillReady", 1)), 1, CreatureDef.SKILL_ANIM_VARIANT_COUNT) - 1)
+		if _anim_skill_cast_opt != null:
+			_anim_skill_cast_opt.select(clampi(int(cr.get("animSkillCast", 1)), 1, CreatureDef.SKILL_ANIM_VARIANT_COUNT) - 1)
+		if _anim_summon_opt != null:
+			_anim_summon_opt.select(clampi(int(cr.get("animSummon", 1)), 1, CreatureDef.SUMMON_ANIM_VARIANT_COUNT) - 1)
+		if _anim_buff_opt != null:
+			_anim_buff_opt.select(clampi(int(cr.get("animBuff", 1)), 1, CreatureDef.BUFF_ANIM_VARIANT_COUNT) - 1)
 
-		var p_code := str(cr.get("passiveCode", ""))
+		var p_spec: Dictionary = cr.get("passiveSpec", {}) if cr.get("passiveSpec", {}) is Dictionary else {}
+		var p_code := "CUSTOM_PASSIVE" if (not p_spec.is_empty() and not str(p_spec.get("effectType", "")).is_empty()) else str(cr.get("passiveCode", ""))
 		for i in range(PASSIVES.size()):
 			if str(PASSIVES[i]["code"]) == p_code:
 				_passive_opt.select(i)
 				break
-		var sk_code := str(cr.get("skillCode", ""))
+		if _custom_passive_box != null:
+			_custom_passive_box.visible = (p_code == "CUSTOM_PASSIVE")
+			if p_code == "CUSTOM_PASSIVE":
+				_load_passive_spec_into_ui(p_spec)
+
+		var sk_spec: Dictionary = cr.get("skillSpec", {}) if cr.get("skillSpec", {}) is Dictionary else {}
+		var sk_code := "CUSTOM_SKILL" if (not sk_spec.is_empty() and not str(sk_spec.get("effectType", "")).is_empty()) else str(cr.get("skillCode", ""))
 		for i in range(SKILLS.size()):
 			if str(SKILLS[i]["code"]) == sk_code:
 				_skill_opt.select(i)
 				break
+		if _custom_skill_box != null:
+			_custom_skill_box.visible = (sk_code == "CUSTOM_SKILL")
+			if sk_code == "CUSTOM_SKILL":
+				_load_skill_spec_into_ui(sk_spec)
+
 		var sc_code := str(cr.get("skillCondition", "ALWAYS"))
 		for i in range(SKILL_CONDS.size()):
 			if str(SKILL_CONDS[i]["code"]) == sc_code:
@@ -1122,7 +2502,7 @@ func _load_entry_for_edit(entry: Dictionary) -> void:
 		var eff: Dictionary = c.get("effect", {})
 		_power_spin.value = int(c.get("power", 0))
 		_heal_spin.value = int(eff.get("heal", 0))
-		_shield_spin.value = int(eff.get("shield", 0))
+		_max_hp_spin.value = int(eff.get("max_hp_buff", 0)) + int(eff.get("shield", 0))
 		_atk_buff_spin.value = int(eff.get("atk_buff", 0))
 		_draw_spin.value = int(eff.get("draw", 0))
 		_pierce_chk.button_pressed = bool(eff.get("armor_pierce", false))
@@ -1202,14 +2582,14 @@ func _refresh_saved_list() -> void:
 		_saved_list_box.add_child(row)
 
 		var origin_badge := "[TỰ TẠO]"
-		var lbl_col := Color(0.75, 0.92, 1.0)
+		var lbl_col := CartoonUITheme.ACCENT_GREEN
 		if is_default:
 			if is_modified:
 				origin_badge = "[GỐC•ĐÃ SỬA]"
-				lbl_col = Color(1.0, 0.88, 0.34)
+				lbl_col = CartoonUITheme.ACCENT_AMBER
 			else:
 				origin_badge = "[GỐC]"
-				lbl_col = Color(0.88, 0.90, 0.96)
+				lbl_col = CartoonUITheme.INK_DARK
 
 		var lbl := Label.new()
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1268,5 +2648,5 @@ func _refresh_saved_list() -> void:
 	if shown == 0:
 		var empty_lbl := Label.new()
 		empty_lbl.text = "Chưa có thẻ nào trong nhóm lọc này."
-		empty_lbl.add_theme_color_override("font_color", Color(0.68, 0.72, 0.80))
+		empty_lbl.add_theme_color_override("font_color", CartoonUITheme.INK_MUTED)
 		_saved_list_box.add_child(empty_lbl)

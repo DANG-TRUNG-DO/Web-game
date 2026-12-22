@@ -50,7 +50,8 @@ static func execute_ai_turn(engine: CombatEngine, catalog: CatalogData) -> void:
 		if c != null and c.is_alive():
 			var chk := engine.can_activate_skill(team, c.id)
 			if chk["ok"]:
-				engine.activate_skill(team, c.id)
+				var target_id := _pick_ai_skill_target(state, team, c)
+				engine.activate_skill(team, c.id, target_id)
 
 	# 4. TẤN CÔNG Ô LAND ĐỐI DIỆN (mỗi quái vật 1 lần/lượt)
 	for land_idx in range(GameState.LAND_COUNT):
@@ -101,25 +102,25 @@ static func pick_next_spell(state: GameState, team: String) -> Dictionary:
 				score = float(card.power) + (30.0 if card.power >= weakest.hp + weakest.shield else 10.0)
 		else:
 			var heal_amt := int(card.effect.get("heal", 0))
-			var shield_amt := int(card.effect.get("shield", 0))
+			var max_hp_amt := int(card.effect.get("max_hp_buff", 0)) + int(card.effect.get("shield", 0))
 			var atk_buff := int(card.effect.get("atk_buff", 0))
 			var draw_amt := int(card.effect.get("draw", 0))
 			if mode == "ALL_ALLIES":
 				if allies.is_empty():
 					continue
-				score = 18.0 + float(shield_amt * allies.size())
+				score = 18.0 + float((heal_amt + max_hp_amt) * allies.size())
 			elif mode == "SINGLE_ALLY":
 				if allies.is_empty():
 					continue
 				var wounded := _pick_lowest_hp_ratio(allies)
-				if heal_amt > 0:
+				if max_hp_amt > 0:
+					target_id = wounded.id
+					score = 18.0 + float(max_hp_amt)
+				elif heal_amt > 0:
 					if wounded.hp >= wounded.max_hp:
 						continue
 					target_id = wounded.id
 					score = 24.0 + float(mini(heal_amt, wounded.max_hp - wounded.hp))
-				elif shield_amt > 0:
-					target_id = wounded.id
-					score = 16.0 + float(shield_amt)
 				elif atk_buff > 0:
 					var strongest := _pick_highest_atk(allies)
 					target_id = strongest.id
@@ -133,6 +134,29 @@ static func pick_next_spell(state: GameState, team: String) -> Dictionary:
 			best = {"hand_index": i, "target_id": target_id}
 
 	return best
+
+
+static func _pick_ai_skill_target(state: GameState, team: String, caster: CreatureInstance) -> String:
+	if not caster.def.has_custom_skill_spec():
+		return ""
+	var tm := caster.def.get_skill_target_mode()
+	var eff := str(caster.def.skill_spec.get("effectType", ""))
+	if tm == "MANUAL_ENEMY":
+		var enemies := state.get_alive_creatures(state.get_enemy_team(team))
+		if enemies.is_empty():
+			return ""
+		if eff == "SKILL_LOCK":
+			for e in enemies:
+				var has_skill := (e.def.has_custom_skill_spec() or (not e.def.skill_code.is_empty() and e.def.skill_code != "NONE"))
+				if has_skill and not e.has_status("SKILL_LOCK") and e.skill_cooldown_left <= 0:
+					return e.id
+		return _pick_lowest_hp(enemies).id
+	elif tm == "MANUAL_ALLY":
+		var allies := state.get_alive_creatures(team)
+		if allies.is_empty():
+			return ""
+		return _pick_lowest_hp_ratio(allies).id
+	return ""
 
 
 static func _find_best_monster_in_hand(hand: Array[CardDef], catalog: CatalogData) -> int:

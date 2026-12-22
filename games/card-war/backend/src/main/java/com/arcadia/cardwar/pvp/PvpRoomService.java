@@ -77,7 +77,11 @@ public class PvpRoomService {
             throw new ApiException(HttpStatus.GONE, "Room Expired", "Phòng đã hết hạn");
         }
 
-        // Allow re-joining if the player is already a participant (e.g. page refresh / link re-click)
+        if (existing.getHostPlayerId().equals(guestPlayerId)) {
+            throw new ApiException(HttpStatus.CONFLICT, "Self Join Not Allowed", "Bạn là chủ phòng này — hãy dùng tài khoản khác để tham gia làm khách");
+        }
+
+        // Allow re-joining if the player is already the guest participant (e.g. page refresh / link re-click)
         if (existing.isParticipant(guestPlayerId)) {
             return toRoomView(existing);
         }

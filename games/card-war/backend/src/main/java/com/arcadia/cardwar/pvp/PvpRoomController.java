@@ -1,6 +1,8 @@
 package com.arcadia.cardwar.pvp;
 
+import com.arcadia.cardwar.pvp.ws.PvpMatchCoordinator;
 import com.arcadia.cardwar.security.GamePrincipal;
+import com.arcadia.cardwar.shared.ApiException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -19,9 +21,11 @@ import java.util.UUID;
 public class PvpRoomController {
 
     private final PvpRoomService roomService;
+    private final PvpMatchCoordinator matchCoordinator;
 
-    public PvpRoomController(PvpRoomService roomService) {
+    public PvpRoomController(PvpRoomService roomService, PvpMatchCoordinator matchCoordinator) {
         this.roomService = roomService;
+        this.matchCoordinator = matchCoordinator;
     }
 
     @PostMapping
@@ -30,6 +34,9 @@ public class PvpRoomController {
             @AuthenticationPrincipal GamePrincipal principal,
             @RequestBody(required = false) CreateRoomRequest request
     ) {
+        if (matchCoordinator.isDraining()) {
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Server Draining", "Máy chủ đang bảo trì, không nhận phòng mới");
+        }
         UUID deckId = request != null ? request.deckId() : null;
         return roomService.createRoom(principal.playerId(), deckId);
     }

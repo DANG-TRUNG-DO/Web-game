@@ -4,6 +4,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -27,6 +28,10 @@ public class PlayerProgression {
 
     @Column(nullable = false)
     private int gold;
+
+    @Version
+    @Column(nullable = false)
+    private Long version;
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
@@ -56,6 +61,7 @@ public class PlayerProgression {
     public void setExp(int exp) { this.exp = exp; }
     public int getGold() { return gold; }
     public void setGold(int gold) { this.gold = gold; }
+    public Long getVersion() { return version; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }

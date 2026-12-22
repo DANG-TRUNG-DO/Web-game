@@ -1,13 +1,25 @@
 server:
   port: ${CARDWAR_PORT:8081}
+  shutdown: graceful
 
 spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 60s
   application:
     name: card-war-backend
+  data:
+    redis:
+      host: ${CARDWAR_REDIS_HOST:localhost}
+      port: ${CARDWAR_REDIS_PORT:6379}
   datasource:
     url: ${CARDWAR_DB_URL:jdbc:postgresql://localhost:5433/cardwar_db}
     username: ${CARDWAR_DB_USER:cardwar}
     password: ${CARDWAR_DB_PASSWORD:cardwar_dev}
+    hikari:
+      maximum-pool-size: ${CARDWAR_DB_POOL_MAX:20}
+      minimum-idle: ${CARDWAR_DB_POOL_MIN:5}
+      connection-timeout: 5000
+      idle-timeout: 300000
   jpa:
     open-in-view: false
     hibernate:
@@ -20,7 +32,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,metrics,prometheus
 
 cardwar:
   platform:
@@ -31,3 +43,9 @@ cardwar:
     audience: card-war
     secret: ${CARDWAR_JWT_SECRET:dev-only-change-me-in-production-at-least-32-bytes-key}
     ttl-seconds: 3600
+  pvp:
+    allowed-origins: ${CARDWAR_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:3001,http://localhost:5173,http://localhost:3098,http://127.0.0.1:3001,http://127.0.0.1:5173,http://127.0.0.1:3098}
+    ws-max-message-bytes: ${CARDWAR_WS_MAX_MESSAGE_BYTES:16384}
+    ws-rate-limit-per-sec: ${CARDWAR_WS_RATE_LIMIT_PER_SEC:20}
+    node-id: ${CARDWAR_NODE_ID:}
+    redis-enabled: ${CARDWAR_PVP_REDIS_ENABLED:false}

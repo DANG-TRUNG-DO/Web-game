@@ -87,12 +87,11 @@ public class AdminCatalogService {
         }
 
         applyCardFields(card, request, cardType, savedCreature != null ? savedCreature.getCode() : null);
+        card.setCustom(true);
         card.setUpdatedAt(Instant.now());
         CardDefinition savedCard = cardRepo.save(card);
 
-        if (savedCreature != null) {
-            grantCreatureToAllExistingPlayers(savedCreature.getCode());
-        }
+        grantToAllExistingPlayers(savedCard.getCode(), savedCreature != null ? savedCreature.getCode() : null);
 
         return new AdminCardEntryResponse(
                 CatalogController.CardDto.from(savedCard),
@@ -112,9 +111,9 @@ public class AdminCatalogService {
         CreatureDefinition creature = creatureRepo.findByCode(creatureCode).orElseGet(() -> {
             CreatureDefinition c = new CreatureDefinition();
             c.setCode(creatureCode);
-            c.setCustom(isNewCard);
             return c;
         });
+        creature.setCustom(true);
 
         creature.setName(nonBlankOrDefault(payload.name(), request.name().trim()));
         creature.setFaction(nonBlankOrDefault(payload.faction(), "ĐỒNG BẰNG"));
@@ -130,7 +129,18 @@ public class AdminCatalogService {
         creature.setSkillName(safeString(payload.skillName()));
         creature.setSkillDescription(safeString(payload.skillDescription()));
         creature.setSkillCondition(nonBlankOrDefault(payload.skillCondition(), "ALWAYS"));
+        creature.setSkillSpec(payload.skillSpec() != null ? payload.skillSpec() : Map.of());
+        creature.setPassiveSpec(payload.passiveSpec() != null ? payload.passiveSpec() : Map.of());
         creature.setArtworkPath(safeString(payload.artworkPath()));
+        creature.setModelScaleLevel(payload.modelScaleLevel() != null ? payload.modelScaleLevel() : 10);
+        creature.setAnimIdle(payload.animIdle() != null ? payload.animIdle() : 1);
+        creature.setAnimAttack(payload.animAttack() != null ? payload.animAttack() : 1);
+        creature.setAnimHit(payload.animHit() != null ? payload.animHit() : 1);
+        creature.setAnimDeath(payload.animDeath() != null ? payload.animDeath() : 1);
+        creature.setAnimSkillReady(payload.animSkillReady() != null ? payload.animSkillReady() : 1);
+        creature.setAnimSkillCast(payload.animSkillCast() != null ? payload.animSkillCast() : 1);
+        creature.setAnimSummon(payload.animSummon() != null ? payload.animSummon() : 1);
+        creature.setAnimBuff(payload.animBuff() != null ? payload.animBuff() : 1);
 
         return creatureRepo.save(creature);
     }
@@ -231,7 +241,18 @@ public class AdminCatalogService {
             @Size(max = 100) String skillName,
             @Size(max = 255) String skillDescription,
             @Size(max = 64) String skillCondition,
-            @Size(max = 255) String artworkPath
+            Map<String, Object> skillSpec,
+            Map<String, Object> passiveSpec,
+            @Size(max = 255) String artworkPath,
+            Integer modelScaleLevel,
+            Integer animIdle,
+            Integer animAttack,
+            Integer animHit,
+            Integer animDeath,
+            Integer animSkillReady,
+            Integer animSkillCast,
+            Integer animSummon,
+            Integer animBuff
     ) {}
 
     public record AdminCardEntryResponse(

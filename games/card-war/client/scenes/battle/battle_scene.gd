@@ -1,6 +1,6 @@
 extends Control
 
-const PvpClientScript = preload("res://scripts/platform/pvp_client.gd")
+const PvpPresenterScript = preload("res://scripts/pvp/pvp_battle_presenter.gd")
 
 ## BattleScene 5-Land (không Energy, toàn bộ Tiếng Việt).
 ## Quy trình 1 lượt: Rút bài (tự động) -> Đặt Quái Vật -> Dùng Phép -> Kĩ Năng -> Tấn Công -> Kết Thúc Lượt.
@@ -9,7 +9,7 @@ var _session: GameSession
 var _api: ApiClient
 var _catalog: CatalogData
 var _engine: CombatEngine
-var _pvp_client: PvpClientScript
+var _pvp_presenter: PvpPresenterScript
 var _current_stage_index: int = 0
 var _match_idempotency_key: String = ""
 var _match_start_msec: int = 0
@@ -19,10 +19,13 @@ var _enemy_land_slots: Array[LandSlot] = []
 var _creature_nodes: Dictionary = {} # creature_id -> CreatureNode
 
 var _selected_hand_index: int = -1
+var _pending_skill_caster_id: String = ""
 var _last_attack_land_index: int = 2
 var _anim_queue: Array[Dictionary] = []
 var _is_animating: bool = false
 var _ai_running: bool = false
+var _disp_player_hero_hp: int = 100
+var _disp_enemy_hero_hp: int = 100
 
 # Smooth Drag Physics state
 var _drag_active: bool = false
@@ -48,6 +51,12 @@ var _attack_all_btn: Button
 
 var _hand_container: HBoxContainer
 var _hand_card_uis: Array[CardUI] = []
+var _arena_wrapper: Control
+var _backdrop: _BattlefieldBackdrop
+var _active_map: BattlefieldMapDef
+var _map_back_layer: Control
+var _slots_layer: Control
+var _map_front_layer: Control
 var _fx_layer: Node2D
 var _drag_overlay: _DragArrowOverlay
 var _result_overlay: Control
@@ -73,34 +82,82 @@ func _is_pvp() -> bool:
 
 func _build_layout() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
+	theme = CartoonUITheme.get_theme()
 
-	var backdrop := _BattlefieldBackdrop.new()
-	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
-	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(backdrop)
+	_active_map = _catalog.get_active_map() if _catalog != null else BattlefieldMapDef.new()
 
-	# 1. Thanh HUD trên cùng (co giãn vừa khít chiều ngang cửa sổ)
+	_backdrop = _BattlefieldBackdrop.new()
+	_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_backdrop.map_def = _active_map
+	add_child(_backdrop)
+
+	# Lớp nền phủ hoa văn & vật trang trí phía sau (BACK — phủ toàn màn hình 16:9 khớp 100% với Map Creator)
+	_map_back_layer = Control.new()
+	_map_back_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_map_back_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_map_back_layer)
+
+	# Vùng thả Phép toàn sân (responsive full rect)
+	var arena_drop := _ArenaDropZone.new()
+	arena_drop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	arena_drop.card_dropped_on_arena.connect(_on_card_dropped_on_arena)
+	add_child(arena_drop)
+
+	# Lớp chứa 10 Ô Land (5 Địch, 5 Ta) định vị responsive theo Bản Đồ hiện hành trên toàn màn hình 16:9
+	_slots_layer = Control.new()
+	_slots_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_slots_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_slots_layer)
+
+	_enemy_land_slots.clear()
+	_player_land_slots.clear()
+	for i in range(GameState.LAND_COUNT):
+		var e_slot := LandSlot.new()
+		e_slot.setup(GameState.TEAM_ENEMY, i)
+		e_slot.set_map_slot_style(_active_map.slot_style)
+		e_slot.land_clicked.connect(_on_land_clicked)
+		_slots_layer.add_child(e_slot)
+		_enemy_land_slots.append(e_slot)
+
+		var p_slot := LandSlot.new()
+		p_slot.setup(GameState.TEAM_PLAYER, i)
+		p_slot.set_map_slot_style(_active_map.slot_style)
+		p_slot.creature_card_dropped.connect(_on_creature_card_dropped_on_land)
+		p_slot.land_clicked.connect(_on_land_clicked)
+		p_slot.recall_pressed.connect(_on_recall_pressed)
+		p_slot.skill_pressed.connect(_on_skill_pressed)
+		p_slot.attack_pressed.connect(_on_attack_pressed)
+		_slots_layer.add_child(p_slot)
+		_player_land_slots.append(p_slot)
+
+	# Lớp vật trang trí phía trước (FRONT — không cản thao tác chuột)
+	_map_front_layer = Control.new()
+	_map_front_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_map_front_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_map_front_layer)
+
+	# Khung dọc responsive toàn màn hình: HUD trên -> Khoảng trống chiến trường -> Khay bài ở đáy
+	var main_vbox := VBoxContainer.new()
+	main_vbox.set_anchors_preset(Control.PRESET_FULL_RECT)
+	main_vbox.add_theme_constant_override("separation", 0)
+	main_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(main_vbox)
+
+	# 1. Thanh HUD trên cùng
+	var hud_margin := MarginContainer.new()
+	hud_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hud_margin.add_theme_constant_override("margin_left", 12)
+	hud_margin.add_theme_constant_override("margin_right", 12)
+	hud_margin.add_theme_constant_override("margin_top", 6)
+	hud_margin.add_theme_constant_override("margin_bottom", 4)
+	main_vbox.add_child(hud_margin)
+
 	var hud_bar := PanelContainer.new()
-	hud_bar.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	hud_bar.offset_left = 12
-	hud_bar.offset_top = 8
-	hud_bar.offset_right = -12
-	hud_bar.offset_bottom = 58
-	var hud_style := StyleBoxFlat.new()
-	hud_style.bg_color = Color(0.09, 0.11, 0.18, 0.92)
-	hud_style.border_width_left = 2
-	hud_style.border_width_top = 2
-	hud_style.border_width_right = 2
-	hud_style.border_width_bottom = 2
-	hud_style.border_color = Color(0.28, 0.36, 0.54)
-	hud_style.corner_radius_top_left = 10
-	hud_style.corner_radius_top_right = 10
-	hud_style.corner_radius_bottom_left = 10
-	hud_style.corner_radius_bottom_right = 10
-	hud_style.content_margin_left = 12
-	hud_style.content_margin_right = 12
-	hud_bar.add_theme_stylebox_override("panel", hud_style)
-	add_child(hud_bar)
+	hud_bar.custom_minimum_size = Vector2(0, 50)
+	hud_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hud_bar.add_theme_stylebox_override("panel", CartoonUITheme.make_wood_panel_style(14, 6))
+	hud_margin.add_child(hud_bar)
 
 	var hud_row := HBoxContainer.new()
 	hud_row.add_theme_constant_override("separation", 8)
@@ -108,138 +165,119 @@ func _build_layout() -> void:
 
 	var menu_btn := Button.new()
 	menu_btn.text = "Menu"
-	menu_btn.custom_minimum_size = Vector2(58, 34)
+	menu_btn.custom_minimum_size = Vector2(82, 36)
+	CartoonUITheme.style_small_button(menu_btn, "paper", "home", 15)
 	menu_btn.pressed.connect(func():
-		if _is_pvp():
-			if _engine != null and not _engine.turn_manager.is_game_over():
-				_pvp_client.send_surrender()
-			_pvp_client.close_connection()
-			_session.battle_mode = "PVE"
+		if _is_pvp() and _pvp_presenter != null:
+			if _engine != null and not _engine.turn_manager.is_game_over() and _pvp_presenter.client != null:
+				_pvp_presenter.client.send_surrender()
+			_pvp_presenter.cleanup()
 		get_tree().change_scene_to_file("res://scenes/main_menu/main_menu.tscn")
 	)
 	hud_row.add_child(menu_btn)
 
 	_stage_selector = OptionButton.new()
-	_stage_selector.custom_minimum_size = Vector2(165, 32)
+	_stage_selector.custom_minimum_size = Vector2(165, 34)
 	_stage_selector.clip_text = true
 	for s in _catalog.stages:
 		_stage_selector.add_item("%s [%s]" % [s.display_name, s.difficulty])
 	_stage_selector.item_selected.connect(func(idx: int): _start_stage(idx))
 	hud_row.add_child(_stage_selector)
 
-	_player_hero_label = _make_hud_label("Ta: 100/100", Color(0.36, 0.92, 0.56), 13)
+	_player_hero_label = _make_hud_label("Ta: 100/100", Color(0.76, 1.0, 0.72), 13)
 	hud_row.add_child(_player_hero_label)
 
-	_enemy_hero_label = _make_hud_label("Địch: 100/100", Color(1.0, 0.45, 0.42), 13)
+	_enemy_hero_label = _make_hud_label("Địch: 100/100", Color(1.0, 0.80, 0.76), 13)
 	hud_row.add_child(_enemy_hero_label)
 
-	_turn_label = _make_hud_label("LƯỢT 1", Color(1.0, 0.88, 0.35), 14)
+	_turn_label = _make_hud_label("LƯỢT 1", Color(1.0, 0.94, 0.56), 14)
 	hud_row.add_child(_turn_label)
 
-	_step_label = _make_hud_label("Bước: 1. Đặt Quái Vật", Color(0.42, 0.86, 1.0), 13)
+	_step_label = _make_hud_label("Bước: 1. Đặt Quái Vật", Color(1.0, 0.98, 0.92), 13)
 	_step_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_step_label.clip_text = true
 	hud_row.add_child(_step_label)
 
-	_deck_label = _make_hud_label("Kho: 10 | Bỏ: 0", Color(0.84, 0.88, 0.96), 12)
+	_deck_label = _make_hud_label("Kho: 10 | Bỏ: 0", Color(1.0, 0.95, 0.86), 12)
 	hud_row.add_child(_deck_label)
 
 	_attack_all_btn = Button.new()
 	_attack_all_btn.text = "Đánh Hết"
-	_attack_all_btn.custom_minimum_size = Vector2(90, 34)
+	_attack_all_btn.custom_minimum_size = Vector2(106, 36)
+	CartoonUITheme.style_small_button(_attack_all_btn, "sun", "play", 14)
 	_attack_all_btn.pressed.connect(_on_attack_all_pressed)
 	hud_row.add_child(_attack_all_btn)
 
 	_end_turn_btn = Button.new()
-	_end_turn_btn.text = "Kết Thúc Lượt"
-	_end_turn_btn.custom_minimum_size = Vector2(118, 34)
+	_end_turn_btn.text = "Hết Lượt"
+	_end_turn_btn.custom_minimum_size = Vector2(106, 36)
+	CartoonUITheme.style_small_button(_end_turn_btn, "red", "forward", 14)
 	_end_turn_btn.pressed.connect(_on_end_turn_pressed)
 	hud_row.add_child(_end_turn_btn)
 
-	# 2. Thông báo hành động giữa màn
+	# 2. Vùng đệm giữa HUD và Khay bài (chứa nhãn thông báo & hướng dẫn, xuyên chuột xuống sân đấu phía dưới)
+	_arena_wrapper = Control.new()
+	_arena_wrapper.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_arena_wrapper.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_arena_wrapper.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	main_vbox.add_child(_arena_wrapper)
+
+	if not resized.is_connected(_layout_battlefield_map):
+		resized.connect(_layout_battlefield_map)
+	call_deferred("_layout_battlefield_map")
+
+	# 3. Thông báo hành động neo trên đỉnh chiến trường
 	_banner_label = Label.new()
-	_banner_label.position = Vector2(220, 62)
-	_banner_label.size = Vector2(840, 24)
+	_banner_label.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_banner_label.offset_left = 24
+	_banner_label.offset_right = -24
+	_banner_label.offset_top = 2
+	_banner_label.offset_bottom = 24
 	_banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_banner_label.add_theme_font_size_override("font_size", 16)
+	_banner_label.add_theme_font_size_override("font_size", 15)
 	_banner_label.add_theme_color_override("font_color", Color(1.0, 0.96, 0.82))
 	_banner_label.add_theme_color_override("font_outline_color", Color(0.08, 0.06, 0.12))
 	_banner_label.add_theme_constant_override("outline_size", 4)
 	_banner_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_banner_label)
+	_arena_wrapper.add_child(_banner_label)
 
-	# 3. Vùng thả Phép toàn sân
-	var arena_drop := _ArenaDropZone.new()
-	arena_drop.position = Vector2(40, 84)
-	arena_drop.size = Vector2(1200, 492)
-	arena_drop.card_dropped_on_arena.connect(_on_card_dropped_on_arena)
-	add_child(arena_drop)
-
-	# 4. Hàng 5 Ô Land Địch (Trên) & 5 Ô Land Người Chơi (Dưới) đối diện thẳng cột
-	var enemy_row := HBoxContainer.new()
-	enemy_row.position = Vector2(40, 86)
-	enemy_row.size = Vector2(1200, 236)
-	enemy_row.add_theme_constant_override("separation", 20)
-	enemy_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(enemy_row)
-
-	var player_row := HBoxContainer.new()
-	player_row.position = Vector2(40, 334)
-	player_row.size = Vector2(1200, 236)
-	player_row.add_theme_constant_override("separation", 20)
-	player_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(player_row)
-
-	_enemy_land_slots.clear()
-	_player_land_slots.clear()
-	for i in range(GameState.LAND_COUNT):
-		var e_slot := LandSlot.new()
-		e_slot.setup(GameState.TEAM_ENEMY, i)
-		e_slot.land_clicked.connect(_on_land_clicked)
-		enemy_row.add_child(e_slot)
-		_enemy_land_slots.append(e_slot)
-
-		var p_slot := LandSlot.new()
-		p_slot.setup(GameState.TEAM_PLAYER, i)
-		p_slot.creature_card_dropped.connect(_on_creature_card_dropped_on_land)
-		p_slot.land_clicked.connect(_on_land_clicked)
-		p_slot.recall_pressed.connect(_on_recall_pressed)
-		p_slot.skill_pressed.connect(_on_skill_pressed)
-		p_slot.attack_pressed.connect(_on_attack_pressed)
-		player_row.add_child(p_slot)
-		_player_land_slots.append(p_slot)
-
-	# 5. Dòng hướng dẫn
+	# 4. Dòng hướng dẫn neo sát mép dưới chiến trường (ngay trên khay bài)
 	_hint_label = Label.new()
-	_hint_label.position = Vector2(60, 578)
-	_hint_label.size = Vector2(1160, 22)
+	_hint_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_hint_label.offset_left = 24
+	_hint_label.offset_right = -24
+	_hint_label.offset_top = -22
+	_hint_label.offset_bottom = -2
 	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hint_label.add_theme_font_size_override("font_size", 13)
-	_hint_label.add_theme_color_override("font_color", Color(0.92, 0.96, 1.0))
+	_hint_label.add_theme_color_override("font_color", Color(0.96, 0.98, 1.0))
 	_hint_label.add_theme_color_override("font_outline_color", Color(0.08, 0.06, 0.12))
 	_hint_label.add_theme_constant_override("outline_size", 4)
 	_hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_hint_label)
+	_arena_wrapper.add_child(_hint_label)
 
-	# 6. Khay bài trên tay (thu nhỏ chiều cao gấp đôi để dành không gian cho sân đấu)
-	var hand_bg := Panel.new()
-	hand_bg.position = Vector2(40, 604)
-	hand_bg.size = Vector2(1200, 108)
-	var hand_style := StyleBoxFlat.new()
-	hand_style.bg_color = Color(0.08, 0.10, 0.16, 0.85)
-	hand_style.border_width_top = 3
-	hand_style.border_color = Color(0.28, 0.36, 0.56)
-	hand_style.corner_radius_top_left = 14
-	hand_style.corner_radius_top_right = 14
-	hand_bg.add_theme_stylebox_override("panel", hand_style)
+	# 5. Khay bài trên tay — LUÔN neo sát đáy màn hình
+	var hand_margin := MarginContainer.new()
+	hand_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hand_margin.add_theme_constant_override("margin_left", 24)
+	hand_margin.add_theme_constant_override("margin_right", 24)
+	hand_margin.add_theme_constant_override("margin_top", 0)
+	hand_margin.add_theme_constant_override("margin_bottom", 6)
+	hand_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	main_vbox.add_child(hand_margin)
+
+	var hand_bg := PanelContainer.new()
+	hand_bg.custom_minimum_size = Vector2(0, 110)
+	hand_bg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hand_bg.add_theme_stylebox_override("panel", CartoonUITheme.make_wood_panel_style(14, 8))
 	hand_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(hand_bg)
+	hand_margin.add_child(hand_bg)
 
 	var hand_center := CenterContainer.new()
-	hand_center.position = Vector2(40, 608)
-	hand_center.size = Vector2(1200, 100)
+	hand_center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hand_center.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	hand_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(hand_center)
+	hand_bg.add_child(hand_center)
 
 	_hand_container = HBoxContainer.new()
 	_hand_container.add_theme_constant_override("separation", 10)
@@ -259,6 +297,29 @@ func _build_layout() -> void:
 	_build_result_overlay()
 
 
+func _layout_battlefield_map() -> void:
+	if _active_map == null:
+		return
+	var a_size := size
+	if a_size.x <= 4.0 or a_size.y <= 4.0:
+		return
+	_active_map.ensure_valid_slots()
+	if _backdrop != null:
+		_backdrop.map_def = _active_map
+		_backdrop.queue_redraw()
+	BattlefieldMapRenderer.rebuild_overlay_and_decorations(_map_back_layer, _map_front_layer, _active_map, a_size)
+	for i in range(mini(GameState.LAND_COUNT, _enemy_land_slots.size())):
+		var e_rect := BattlefieldMapRenderer.compute_slot_rect(_active_map.enemy_slots[i], _active_map, a_size)
+		_enemy_land_slots[i].position = e_rect.position
+		_enemy_land_slots[i].size = e_rect.size
+		_enemy_land_slots[i].set_map_slot_style(_active_map.slot_style)
+	for i in range(mini(GameState.LAND_COUNT, _player_land_slots.size())):
+		var p_rect := BattlefieldMapRenderer.compute_slot_rect(_active_map.player_slots[i], _active_map, a_size)
+		_player_land_slots[i].position = p_rect.position
+		_player_land_slots[i].size = p_rect.size
+		_player_land_slots[i].set_map_slot_style(_active_map.slot_style)
+
+
 func _build_result_overlay() -> void:
 	_result_overlay = ColorRect.new()
 	_result_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -272,23 +333,8 @@ func _build_result_overlay() -> void:
 	_result_overlay.add_child(center)
 
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(480, 280)
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.12, 0.15, 0.24, 1.0)
-	style.border_width_left = 4
-	style.border_width_top = 4
-	style.border_width_right = 4
-	style.border_width_bottom = 4
-	style.border_color = Color(0.96, 0.78, 0.25)
-	style.corner_radius_top_left = 18
-	style.corner_radius_top_right = 18
-	style.corner_radius_bottom_left = 18
-	style.corner_radius_bottom_right = 18
-	style.content_margin_left = 28
-	style.content_margin_right = 28
-	style.content_margin_top = 24
-	style.content_margin_bottom = 24
-	card.add_theme_stylebox_override("panel", style)
+	card.custom_minimum_size = Vector2(500, 290)
+	card.add_theme_stylebox_override("panel", CartoonUITheme.make_card_panel_style(30, 26))
 	center.add_child(card)
 
 	var vbox := VBoxContainer.new()
@@ -299,14 +345,14 @@ func _build_result_overlay() -> void:
 	_result_title = Label.new()
 	_result_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_result_title.add_theme_font_size_override("font_size", 36)
-	_result_title.add_theme_color_override("font_outline_color", Color(0.08, 0.06, 0.12))
+	_result_title.add_theme_color_override("font_outline_color", CartoonUITheme.INK_DARK)
 	_result_title.add_theme_constant_override("outline_size", 6)
 	vbox.add_child(_result_title)
 
 	_result_stats = Label.new()
 	_result_stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_result_stats.add_theme_font_size_override("font_size", 16)
-	_result_stats.add_theme_color_override("font_color", Color(0.92, 0.94, 0.98))
+	_result_stats.add_theme_color_override("font_color", CartoonUITheme.INK_DARK)
 	vbox.add_child(_result_stats)
 
 	var btn_row := HBoxContainer.new()
@@ -316,19 +362,22 @@ func _build_result_overlay() -> void:
 
 	var menu_btn := Button.new()
 	menu_btn.text = "Menu Chính"
-	menu_btn.custom_minimum_size = Vector2(130, 42)
+	menu_btn.custom_minimum_size = Vector2(142, 46)
+	CartoonUITheme.style_button(menu_btn, "paper", "home", 17)
 	menu_btn.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/main_menu/main_menu.tscn"))
 	btn_row.add_child(menu_btn)
 
 	var replay_btn := Button.new()
 	replay_btn.text = "Chơi Lại"
-	replay_btn.custom_minimum_size = Vector2(130, 42)
+	replay_btn.custom_minimum_size = Vector2(138, 46)
+	CartoonUITheme.style_button(replay_btn, "sun", "restart", 17)
 	replay_btn.pressed.connect(func(): _start_stage(_current_stage_index))
 	btn_row.add_child(replay_btn)
 
 	var next_btn := Button.new()
-	next_btn.text = "Màn Kế Tiếp"
-	next_btn.custom_minimum_size = Vector2(130, 42)
+	next_btn.text = "Màn Tiếp"
+	next_btn.custom_minimum_size = Vector2(142, 46)
+	CartoonUITheme.style_button(next_btn, "green", "forward", 17)
 	next_btn.pressed.connect(func(): _start_stage((_current_stage_index + 1) % _catalog.stages.size()))
 	btn_row.add_child(next_btn)
 
@@ -388,9 +437,17 @@ func _start_stage(stage_index: int) -> void:
 
 func _on_board_updated() -> void:
 	if _is_animating or _ai_running:
-		_enqueue_anim({"type": "sync_board"})
-	else:
-		_sync_board_slots()
+		return
+	_sync_board_slots()
+
+
+func _capture_creature_post_state(creature_id: String) -> Dictionary:
+	if _engine == null or _engine.state == null:
+		return {}
+	var c := _engine.state.get_creature_by_id(creature_id)
+	if c == null:
+		return {}
+	return CreatureNode.capture_snapshot(c)
 
 
 func _sync_board_slots() -> void:
@@ -437,6 +494,7 @@ func _sync_board_slots() -> void:
 
 func _on_turn_changed(team: String, turn_num: int) -> void:
 	_selected_hand_index = -1
+	_pending_skill_caster_id = ""
 	_banner_label.text = "LƯỢT CỦA BẠN (Lượt %d) — Tự động rút 1 lá!" % turn_num if team == GameState.TEAM_PLAYER else "LƯỢT ĐỐI THỦ (Lượt %d)" % turn_num
 	_refresh_hud()
 	_rebuild_hand()
@@ -451,10 +509,18 @@ func _on_hand_updated(team: String) -> void:
 
 func _on_creature_summoned(team: String, land_idx: int, inst: CreatureInstance) -> void:
 	var who := "Bạn" if team == GameState.TEAM_PLAYER else "Đối thủ"
-	_banner_label.text = "%s đặt %s lên Ô Đất %d (Nội tại: %s)" % [who, inst.def.display_name, land_idx + 1, inst.def.passive_name]
+	var banner_txt := "%s đặt %s lên Ô Đất %d (Nội tại: %s)" % [who, inst.def.display_name, land_idx + 1, inst.def.passive_name]
 	if team == GameState.TEAM_ENEMY:
-		_enqueue_anim({"type": "sync_board"})
+		_enqueue_anim({
+			"type": "summon_enemy",
+			"land_index": land_idx,
+			"creature": inst,
+			"snapshot": CreatureNode.capture_snapshot(inst),
+			"banner": banner_txt,
+		})
 		_enqueue_anim({"type": "pause", "sec": 0.16})
+	else:
+		_banner_label.text = banner_txt
 
 
 func _on_creature_recalled(_team: String, land_idx: int, card: CardDef) -> void:
@@ -489,11 +555,24 @@ func _on_attack_executed(attacker_id: String, target_id: String, target_land: in
 
 
 func _on_creature_damaged(creature_id: String, hp_dmg: int, shield_abs: int, source_type: String) -> void:
-	_enqueue_anim({"type": "hit", "creature_id": creature_id, "hp_dmg": hp_dmg, "shield_abs": shield_abs, "source_type": source_type})
+	_enqueue_anim({
+		"type": "hit",
+		"creature_id": creature_id,
+		"hp_dmg": hp_dmg,
+		"shield_abs": shield_abs,
+		"source_type": source_type,
+		"post_state": _capture_creature_post_state(creature_id),
+	})
 
 
-func _on_hero_damaged(team: String, damage: int, _remaining: int) -> void:
-	_enqueue_anim({"type": "hero_hit", "team": team, "damage": damage, "land_index": _last_attack_land_index})
+func _on_hero_damaged(team: String, damage: int, remaining: int) -> void:
+	_enqueue_anim({
+		"type": "hero_hit",
+		"team": team,
+		"damage": damage,
+		"remaining_hp": remaining,
+		"land_index": _last_attack_land_index,
+	})
 
 
 func _on_creature_healed(creature_id: String, amount: int) -> void:
@@ -503,7 +582,12 @@ func _on_creature_healed(creature_id: String, amount: int) -> void:
 			FloatingText.spawn(_fx_layer, node.get_fx_center() + Vector2(0, -24), "+%d HP" % amount, Color(0.32, 0.96, 0.48))
 			node.refresh_from_instance()
 		return
-	_enqueue_anim({"type": "heal", "creature_id": creature_id, "amount": amount})
+	_enqueue_anim({
+		"type": "heal",
+		"creature_id": creature_id,
+		"amount": amount,
+		"post_state": _capture_creature_post_state(creature_id),
+	})
 
 
 func _on_creature_shielded(creature_id: String, amount: int) -> void:
@@ -513,25 +597,43 @@ func _on_creature_shielded(creature_id: String, amount: int) -> void:
 			FloatingText.spawn(_fx_layer, node.get_fx_center() + Vector2(0, -24), "+%d GIÁP" % amount, Color(0.42, 0.80, 1.0))
 			node.refresh_from_instance()
 		return
-	_enqueue_anim({"type": "shield", "creature_id": creature_id, "amount": amount})
+	_enqueue_anim({
+		"type": "shield",
+		"creature_id": creature_id,
+		"amount": amount,
+		"post_state": _capture_creature_post_state(creature_id),
+	})
 
 
 func _on_creature_buffed(creature_id: String, stat_name: String, amount: int) -> void:
 	if not _ai_running and not _is_animating and _engine.turn_manager.can_summon():
 		if _creature_nodes.has(creature_id) and is_instance_valid(_creature_nodes[creature_id]):
 			var node: CreatureNode = _creature_nodes[creature_id]
-			FloatingText.spawn(_fx_layer, node.get_fx_center() + Vector2(0, -24), "+%d %s" % [amount, stat_name], Color(1.0, 0.86, 0.24))
+			FloatingText.spawn(_fx_layer, node.get_fx_center() + Vector2(0, -24), "+%d %s" % [amount, "HP TỐI ĐA" if stat_name == "MAX_HP" else stat_name], Color(1.0, 0.86, 0.24))
 			node.refresh_from_instance()
 		return
-	_enqueue_anim({"type": "buff", "creature_id": creature_id, "stat_name": stat_name, "amount": amount})
+	_enqueue_anim({
+		"type": "buff",
+		"creature_id": creature_id,
+		"stat_name": stat_name,
+		"amount": amount,
+		"post_state": _capture_creature_post_state(creature_id),
+	})
 
 
-func _on_creature_status_applied(creature_id: String, status_type: String, _turns: int, _value: int) -> void:
-	_enqueue_anim({"type": "status", "creature_id": creature_id, "status_type": status_type})
+func _on_creature_status_applied(creature_id: String, status_type: String, turns: int, value: int) -> void:
+	_enqueue_anim({
+		"type": "status",
+		"creature_id": creature_id,
+		"status_type": status_type,
+		"turns": turns,
+		"value": value,
+		"post_state": _capture_creature_post_state(creature_id),
+	})
 
 
-func _on_creature_immune(creature_id: String, _status_type: String) -> void:
-	_enqueue_anim({"type": "immune", "creature_id": creature_id})
+func _on_creature_immune(creature_id: String, status_type: String) -> void:
+	_enqueue_anim({"type": "immune", "creature_id": creature_id, "status_type": status_type})
 
 
 func _on_creature_died(_team: String, _land_idx: int, creature_id: String) -> void:
@@ -557,6 +659,24 @@ func _process_anim_queue() -> void:
 		match str(ev.get("type", "")):
 			"sync_board":
 				_sync_board_slots()
+			"summon_enemy":
+				var land_idx := int(ev.get("land_index", 0))
+				var inst: CreatureInstance = ev.get("creature", null)
+				var snap: Dictionary = ev.get("snapshot", {})
+				if inst != null and land_idx >= 0 and land_idx < _enemy_land_slots.size():
+					var e_slot := _enemy_land_slots[land_idx]
+					var e_node := e_slot.bind_creature(inst, snap)
+					if e_node != null:
+						if not e_node.creature_clicked.is_connected(_on_creature_clicked):
+							e_node.creature_clicked.connect(_on_creature_clicked)
+						if not e_node.card_dropped_on_creature.is_connected(_on_card_dropped_on_creature):
+							e_node.card_dropped_on_creature.connect(_on_card_dropped_on_creature)
+						_creature_nodes[inst.id] = e_node
+						e_slot.play_summon_drop_anim()
+						FloatingText.spawn(_fx_layer, e_node.get_fx_center() + Vector2(0, -16), "TRIỆU HỒI!", Color(1.0, 0.90, 0.30))
+				var banner_txt := str(ev.get("banner", ""))
+				if not banner_txt.is_empty():
+					_banner_label.text = banner_txt
 			"pause":
 				await get_tree().create_timer(float(ev.get("sec", 0.14))).timeout
 			"banner":
@@ -584,6 +704,8 @@ func _process_anim_queue() -> void:
 							if is_instance_valid(t_node) and t_node.is_inside_tree():
 								target_pos = t_node.get_fx_center()
 						await atk_node.play_attack_anim(target_pos)
+						if is_instance_valid(atk_node):
+							atk_node.apply_display_snapshot({"has_attacked": true})
 			"hit":
 				var cid := str(ev["creature_id"])
 				if _creature_nodes.has(cid):
@@ -592,41 +714,127 @@ func _process_anim_queue() -> void:
 						await h_node.play_hit_anim(
 							int(ev["hp_dmg"]), int(ev["shield_abs"]), str(ev["source_type"]), _fx_layer
 						)
+						if is_instance_valid(h_node):
+							var post_state: Dictionary = ev.get("post_state", {})
+							if not post_state.is_empty():
+								h_node.apply_display_snapshot(post_state)
+							elif ev.has("hp_after"):
+								var pvp_snap := {"hp": int(ev["hp_after"])}
+								if ev.has("shield_after"):
+									pvp_snap["shield"] = int(ev["shield_after"])
+								if _is_pvp() and h_node.creature != null:
+									h_node.creature.hp = int(ev["hp_after"])
+									if ev.has("shield_after"):
+										h_node.creature.shield = int(ev["shield_after"])
+								h_node.apply_display_snapshot(pvp_snap)
+							else:
+								h_node.apply_display_delta({
+									"hp_dmg": int(ev["hp_dmg"]),
+									"shield_abs": int(ev["shield_abs"]),
+								})
 			"hero_hit":
 				var target_team := str(ev["team"])
 				var land_idx := clampi(int(ev.get("land_index", 2)), 0, GameState.LAND_COUNT - 1)
 				var slot_list := _enemy_land_slots if target_team == GameState.TEAM_ENEMY else _player_land_slots
-				var pos := Vector2(640, 120) if target_team == GameState.TEAM_ENEMY else Vector2(640, 440)
+				var arena_rect := _arena_wrapper.get_global_rect() if _arena_wrapper != null else Rect2(Vector2.ZERO, size)
+				var pos := Vector2(arena_rect.position.x + arena_rect.size.x * 0.5, arena_rect.position.y + arena_rect.size.y * (0.22 if target_team == GameState.TEAM_ENEMY else 0.78))
 				if land_idx < slot_list.size() and is_instance_valid(slot_list[land_idx]):
 					pos = slot_list[land_idx].get_global_rect().get_center()
 				CombatVfx.spawn_hit_impact(_fx_layer, pos, "ATTACK", false)
 				FloatingText.spawn(_fx_layer, pos + Vector2(0, -22), "TRỰC DIỆN -%d HP!" % int(ev["damage"]), Color(1.0, 0.25, 0.25))
-				_refresh_hud()
 				await get_tree().create_timer(0.24).timeout
+				if ev.has("remaining_hp") and int(ev["remaining_hp"]) >= 0:
+					if target_team == GameState.TEAM_ENEMY:
+						_disp_enemy_hero_hp = int(ev["remaining_hp"])
+					else:
+						_disp_player_hero_hp = int(ev["remaining_hp"])
+				else:
+					var dmg_val := int(ev.get("damage", 0))
+					if target_team == GameState.TEAM_ENEMY:
+						_disp_enemy_hero_hp = maxi(0, _disp_enemy_hero_hp - dmg_val)
+					else:
+						_disp_player_hero_hp = maxi(0, _disp_player_hero_hp - dmg_val)
+				_update_hero_hp_labels()
 			"heal":
 				var cid := str(ev["creature_id"])
 				if _creature_nodes.has(cid) and is_instance_valid(_creature_nodes[cid]):
-					await (_creature_nodes[cid] as CreatureNode).play_heal_anim(int(ev["amount"]), _fx_layer)
+					var node: CreatureNode = _creature_nodes[cid]
+					await node.play_heal_anim(int(ev["amount"]), _fx_layer)
+					if is_instance_valid(node):
+						var post_state: Dictionary = ev.get("post_state", {})
+						if not post_state.is_empty():
+							node.apply_display_snapshot(post_state)
+						else:
+							node.apply_display_delta({"heal": int(ev["amount"])})
 			"shield":
 				var cid := str(ev["creature_id"])
 				if _creature_nodes.has(cid) and is_instance_valid(_creature_nodes[cid]):
-					await (_creature_nodes[cid] as CreatureNode).play_shield_anim(int(ev["amount"]), _fx_layer)
+					var node: CreatureNode = _creature_nodes[cid]
+					await node.play_shield_anim(int(ev["amount"]), _fx_layer)
+					if is_instance_valid(node):
+						var post_state: Dictionary = ev.get("post_state", {})
+						if not post_state.is_empty():
+							node.apply_display_snapshot(post_state)
+						else:
+							node.apply_display_delta({"shield": int(ev["amount"])})
 			"buff":
 				var cid := str(ev["creature_id"])
 				if _creature_nodes.has(cid) and is_instance_valid(_creature_nodes[cid]):
-					await (_creature_nodes[cid] as CreatureNode).play_buff_anim(str(ev["stat_name"]), int(ev["amount"]), _fx_layer)
+					var node: CreatureNode = _creature_nodes[cid]
+					await node.play_buff_anim(str(ev["stat_name"]), int(ev["amount"]), _fx_layer)
+					if is_instance_valid(node):
+						var post_state: Dictionary = ev.get("post_state", {})
+						if not post_state.is_empty():
+							node.apply_display_snapshot(post_state)
+						else:
+							node.apply_display_delta({"stat_name": str(ev["stat_name"]), "amount": int(ev["amount"])})
 			"status":
 				var cid := str(ev["creature_id"])
 				if _creature_nodes.has(cid) and is_instance_valid(_creature_nodes[cid]):
 					var node: CreatureNode = _creature_nodes[cid]
-					var txt := "THIÊU ĐỐT!" if str(ev["status_type"]) == "BURN" else "TRÚNG ĐỘC!"
-					FloatingText.spawn(_fx_layer, node.get_fx_center() + Vector2(0, -34), txt, Color(1.0, 0.56, 0.18))
-					await get_tree().create_timer(0.12).timeout
+					var st_t := str(ev["status_type"])
+					var txt := "THIÊU ĐỐT!"
+					var st_col := Color(1.0, 0.56, 0.18)
+					match st_t:
+						"BURN":
+							txt = "THIÊU ĐỐT!"
+						"POISON":
+							txt = "TRÚNG ĐỘC!"
+							st_col = Color(0.56, 0.94, 0.34)
+						"DAMAGE_IMMUNE":
+							txt = "MIỄN SÁT THƯƠNG!"
+							st_col = Color(0.50, 0.92, 1.0)
+						"SPELL_IMMUNE":
+							txt = "KHÁNG PHÉP!"
+							st_col = Color(0.76, 0.62, 1.0)
+						"SKILL_LOCK":
+							txt = "KHÓA KĨ NĂNG!"
+							st_col = Color(1.0, 0.36, 0.42)
+						_:
+							txt = st_t
+					FloatingText.spawn(_fx_layer, node.get_fx_center() + Vector2(0, -34), txt, st_col)
+					await get_tree().create_timer(0.16).timeout
+					if is_instance_valid(node):
+						var post_state: Dictionary = ev.get("post_state", {})
+						if not post_state.is_empty():
+							node.apply_display_snapshot(post_state)
+						else:
+							var st_turns := int(ev.get("turns", 0))
+							var st_charges := int(ev.get("value", 0)) if st_turns <= 0 else 0
+							node.apply_display_delta({
+								"add_status": {"type": st_t, "turns": st_turns, "charges": st_charges}
+							})
 			"immune":
 				var cid := str(ev["creature_id"])
 				if _creature_nodes.has(cid) and is_instance_valid(_creature_nodes[cid]):
 					var node: CreatureNode = _creature_nodes[cid]
-					FloatingText.spawn(_fx_layer, node.get_fx_center() + Vector2(0, -34), "MIỄN NHIỄM!", Color(0.50, 0.90, 1.0))
+					var im_t := str(ev.get("status_type", ""))
+					var im_txt := "MIỄN NHIỄM!"
+					if im_t == "DAMAGE_IMMUNE":
+						im_txt = "MIỄN SÁT THƯƠNG!"
+					elif im_t == "SPELL_IMMUNE":
+						im_txt = "KHÁNG PHÉP!"
+					FloatingText.spawn(_fx_layer, node.get_fx_center() + Vector2(0, -34), im_txt, Color(0.50, 0.90, 1.0))
 					await get_tree().create_timer(0.12).timeout
 			"death":
 				var cid := str(ev["creature_id"])
@@ -634,18 +842,104 @@ func _process_anim_queue() -> void:
 					var d_node: CreatureNode = _creature_nodes[cid]
 					if is_instance_valid(d_node) and d_node.is_inside_tree():
 						await d_node.play_death_anim(_fx_layer)
+			"pvp_summon":
+				var team := str(ev.get("team", GameState.TEAM_PLAYER))
+				var land_idx := int(ev.get("land_index", 0))
+				var raw_creature: Variant = ev.get("creature", null)
+				var inst := _pvp_presenter.hydrate_creature(raw_creature, team, land_idx) if _pvp_presenter != null else null
+				if inst != null and _engine != null and _engine.state != null:
+					_engine.state.set_creature_at(team, land_idx, inst)
+					var slot_list := _player_land_slots if team == GameState.TEAM_PLAYER else _enemy_land_slots
+					if land_idx >= 0 and land_idx < slot_list.size():
+						var slot := slot_list[land_idx]
+						var s_node := slot.bind_creature(inst)
+						if s_node != null:
+							if not s_node.creature_clicked.is_connected(_on_creature_clicked):
+								s_node.creature_clicked.connect(_on_creature_clicked)
+							if not s_node.card_dropped_on_creature.is_connected(_on_card_dropped_on_creature):
+								s_node.card_dropped_on_creature.connect(_on_card_dropped_on_creature)
+							_creature_nodes[inst.id] = s_node
+						slot.play_summon_drop_anim()
+						if is_instance_valid(slot.creature_node):
+							FloatingText.spawn(_fx_layer, slot.creature_node.get_fx_center() + Vector2(0, -16), "TRIỆU HỒI!", Color(1.0, 0.90, 0.30))
+					var who := "Bạn" if team == GameState.TEAM_PLAYER else "Đối thủ"
+					_banner_label.text = "%s đặt %s lên Ô Đất %d" % [who, inst.def.display_name, land_idx + 1]
+					await get_tree().create_timer(0.18).timeout
+			"pvp_recall":
+				var team := str(ev.get("team", GameState.TEAM_PLAYER))
+				var land_idx := int(ev.get("land_index", 0))
+				if _engine != null and _engine.state != null:
+					_engine.state.set_creature_at(team, land_idx, null)
+					_sync_board_slots()
+				_banner_label.text = "Đã thu hồi quái vật từ Ô Đất %d." % (land_idx + 1)
+				await get_tree().create_timer(0.10).timeout
 			"match_end":
 				_show_result_overlay(str(ev["winner"]), ev["summary"])
+			"pvp_match_end":
+				_show_pvp_result_overlay(ev["data"])
 
 	_is_animating = false
+	if _is_pvp() and _pvp_presenter != null:
+		if not _pvp_presenter.flush_pending_after_anim():
+			_sync_board_slots()
+			_rebuild_hand()
+			_refresh_highlights()
+			_update_controls_enabled()
+	else:
+		_sync_board_slots()
+		_rebuild_hand()
+		_refresh_highlights()
+		_update_controls_enabled()
+
+
+func is_animating() -> bool:
+	return _is_animating
+
+
+func has_queued_anims() -> bool:
+	return not _anim_queue.is_empty()
+
+
+func _set_banner(text: String) -> void:
+	if _banner_label != null:
+		_banner_label.text = text
+
+
+func _set_turn_text(text: String) -> void:
+	if _turn_label != null:
+		_turn_label.text = text
+
+
+func _on_pvp_ui_state_changed() -> void:
+	_update_controls_enabled()
+	_rebuild_hand()
+	_refresh_highlights()
+
+
+func _sync_all_after_snapshot(is_my_turn: bool) -> void:
 	_sync_board_slots()
+	_refresh_hud()
 	_rebuild_hand()
 	_refresh_highlights()
 	_update_controls_enabled()
+	_banner_label.text = "LƯỢT CỦA BẠN (Phòng %s)" % _session.pvp_room_code if is_my_turn else "LƯỢT ĐỐI THỦ — Đang chờ..."
+
+
+func _can_player_act() -> bool:
+	var pending := _pvp_presenter != null and _pvp_presenter.pending_cmd
+	return not _is_animating and not _ai_running and not pending and _engine != null and _engine.turn_manager.is_player_active()
+
+
+func _send_pvp_command(send_fn: Callable) -> void:
+	_selected_hand_index = -1
+	_pvp_presenter.send_command(send_fn)
+	_update_controls_enabled()
+	_rebuild_hand()
+	_refresh_highlights()
 
 
 func _on_card_clicked(hand_index: int) -> void:
-	if _is_animating or _ai_running or not _engine.turn_manager.is_player_active():
+	if not _can_player_act():
 		return
 	var hand := _engine.state.player_deck.hand
 	if hand_index < 0 or hand_index >= hand.size():
@@ -653,8 +947,8 @@ func _on_card_clicked(hand_index: int) -> void:
 	var card: CardDef = hand[hand_index]
 	if card.is_spell_card() and not card.requires_target():
 		if _is_pvp():
-			_pvp_client.send_cast_spell(hand_index, "")
-			_selected_hand_index = -1
+			var card_iid := _pvp_presenter.hand_instance_id(hand_index)
+			_send_pvp_command(func(): _pvp_presenter.client.send_cast_spell(hand_index, "", card_iid))
 			return
 		if _engine.cast_spell(GameState.TEAM_PLAYER, hand_index, ""):
 			_selected_hand_index = -1
@@ -668,7 +962,7 @@ func _on_card_clicked(hand_index: int) -> void:
 
 
 func _on_card_press_started(hand_index: int, card_global_rect: Rect2) -> void:
-	if _is_animating or _ai_running or not _engine.turn_manager.is_player_active():
+	if not _can_player_act():
 		return
 	if hand_index < 0 or hand_index >= _engine.state.player_deck.hand.size():
 		return
@@ -684,6 +978,9 @@ func _on_card_press_started(hand_index: int, card_global_rect: Rect2) -> void:
 
 
 func _process(delta: float) -> void:
+	if _is_pvp() and _pvp_presenter != null:
+		_pvp_presenter.tick()
+
 	if not _drag_active:
 		return
 	var mouse_pos := get_global_mouse_position()
@@ -777,7 +1074,12 @@ func _finish_floating_card_drag(hand_idx: int, mouse_pos: Vector2) -> void:
 				return
 	elif card_def.is_spell_card():
 		if not card_def.requires_target() and mouse_pos.y < 596.0:
-			await _animate_card_drop_to(Vector2(640, 280))
+			var arena_rect := _arena_wrapper.get_global_rect() if _arena_wrapper != null else Rect2(Vector2.ZERO, size)
+			await _animate_card_drop_to(arena_rect.get_center())
+			if _is_pvp():
+				var card_iid := _pvp_presenter.hand_instance_id(hand_idx)
+				_send_pvp_command(func(): _pvp_presenter.client.send_cast_spell(hand_idx, "", card_iid))
+				return
 			if _engine.cast_spell(GameState.TEAM_PLAYER, hand_idx, ""):
 				_selected_hand_index = -1
 				_rebuild_hand()
@@ -788,6 +1090,10 @@ func _finish_floating_card_drag(hand_idx: int, mouse_pos: Vector2) -> void:
 			if is_instance_valid(node) and node.get_global_rect().has_point(mouse_pos):
 				if bool(_engine.can_cast_spell(GameState.TEAM_PLAYER, hand_idx, cid)["ok"]):
 					await _animate_card_drop_to(node.get_fx_center())
+					if _is_pvp():
+						var card_iid := _pvp_presenter.hand_instance_id(hand_idx)
+						_send_pvp_command(func(): _pvp_presenter.client.send_cast_spell(hand_idx, cid, card_iid))
+						return
 					if _engine.cast_spell(GameState.TEAM_PLAYER, hand_idx, cid):
 						_selected_hand_index = -1
 						_rebuild_hand()
@@ -844,11 +1150,11 @@ func _cleanup_drag_visuals() -> void:
 func _on_creature_card_dropped_on_land(hand_index: int, land_index: int) -> void:
 	if _drag_overlay != null:
 		_drag_overlay.stop_drag()
-	if _is_animating or _ai_running or not _engine.turn_manager.is_player_active():
+	if not _can_player_act():
 		return
 	if _is_pvp():
-		_pvp_client.send_summon(hand_index, land_index)
-		_selected_hand_index = -1
+		var card_iid := _pvp_presenter.hand_instance_id(hand_index)
+		_send_pvp_command(func(): _pvp_presenter.client.send_summon(hand_index, land_index, card_iid))
 		return
 	if _engine.summon_creature(GameState.TEAM_PLAYER, hand_index, land_index, _catalog):
 		_selected_hand_index = -1
@@ -865,7 +1171,7 @@ func _on_creature_card_dropped_on_land(hand_index: int, land_index: int) -> void
 
 
 func _on_land_clicked(land_index: int, team: String) -> void:
-	if _is_animating or _ai_running or not _engine.turn_manager.is_player_active():
+	if not _can_player_act():
 		return
 	if _selected_hand_index < 0 or _selected_hand_index >= _engine.state.player_deck.hand.size():
 		return
@@ -875,7 +1181,20 @@ func _on_land_clicked(land_index: int, team: String) -> void:
 
 
 func _on_creature_clicked(creature_id: String) -> void:
-	if _is_animating or _ai_running or not _engine.turn_manager.is_player_active():
+	if not _can_player_act():
+		return
+	if not _pending_skill_caster_id.is_empty():
+		var caster_id := _pending_skill_caster_id
+		var chk := _engine.can_activate_skill(GameState.TEAM_PLAYER, caster_id, creature_id)
+		if not chk["ok"]:
+			_banner_label.text = str(chk.get("reason", "Mục tiêu không hợp lệ"))
+			return
+		_pending_skill_caster_id = ""
+		_refresh_highlights()
+		if _is_pvp():
+			_send_pvp_command(func(): _pvp_presenter.client.send_activate_skill(caster_id, creature_id))
+			return
+		_engine.activate_skill(GameState.TEAM_PLAYER, caster_id, creature_id)
 		return
 	if _selected_hand_index < 0 or _selected_hand_index >= _engine.state.player_deck.hand.size():
 		return
@@ -888,8 +1207,9 @@ func _on_creature_clicked(creature_id: String) -> void:
 
 	if card.is_spell_card():
 		if _is_pvp():
-			_pvp_client.send_cast_spell(_selected_hand_index, creature_id)
-			_selected_hand_index = -1
+			var idx := _selected_hand_index
+			var card_iid := _pvp_presenter.hand_instance_id(idx)
+			_send_pvp_command(func(): _pvp_presenter.client.send_cast_spell(idx, creature_id, card_iid))
 			return
 		if _engine.cast_spell(GameState.TEAM_PLAYER, _selected_hand_index, creature_id):
 			_selected_hand_index = -1
@@ -898,7 +1218,7 @@ func _on_creature_clicked(creature_id: String) -> void:
 
 
 func _on_card_dropped_on_creature(hand_index: int, creature_id: String) -> void:
-	if _is_animating or _ai_running or not _engine.turn_manager.is_player_active():
+	if not _can_player_act():
 		return
 	if hand_index < 0 or hand_index >= _engine.state.player_deck.hand.size():
 		return
@@ -909,8 +1229,8 @@ func _on_card_dropped_on_creature(hand_index: int, creature_id: String) -> void:
 			_on_creature_card_dropped_on_land(hand_index, c.land_index)
 	elif card.is_spell_card():
 		if _is_pvp():
-			_pvp_client.send_cast_spell(hand_index, creature_id)
-			_selected_hand_index = -1
+			var card_iid := _pvp_presenter.hand_instance_id(hand_index)
+			_send_pvp_command(func(): _pvp_presenter.client.send_cast_spell(hand_index, creature_id, card_iid))
 			return
 		if _engine.cast_spell(GameState.TEAM_PLAYER, hand_index, creature_id):
 			_selected_hand_index = -1
@@ -919,15 +1239,15 @@ func _on_card_dropped_on_creature(hand_index: int, creature_id: String) -> void:
 
 
 func _on_card_dropped_on_arena(hand_index: int) -> void:
-	if _is_animating or _ai_running or not _engine.turn_manager.is_player_active():
+	if not _can_player_act():
 		return
 	if hand_index < 0 or hand_index >= _engine.state.player_deck.hand.size():
 		return
 	var card: CardDef = _engine.state.player_deck.hand[hand_index]
 	if card.is_spell_card() and not card.requires_target():
 		if _is_pvp():
-			_pvp_client.send_cast_spell(hand_index, "")
-			_selected_hand_index = -1
+			var card_iid := _pvp_presenter.hand_instance_id(hand_index)
+			_send_pvp_command(func(): _pvp_presenter.client.send_cast_spell(hand_index, "", card_iid))
 			return
 		if _engine.cast_spell(GameState.TEAM_PLAYER, hand_index, ""):
 			_selected_hand_index = -1
@@ -936,28 +1256,46 @@ func _on_card_dropped_on_arena(hand_index: int) -> void:
 
 
 func _on_recall_pressed(land_index: int) -> void:
-	if _is_animating or _ai_running:
+	if not _can_player_act():
 		return
 	if _is_pvp():
-		_pvp_client.send_recall(land_index)
+		_send_pvp_command(func(): _pvp_presenter.client.send_recall(land_index))
 		return
 	_engine.recall_creature(GameState.TEAM_PLAYER, land_index)
 
 
 func _on_skill_pressed(creature_id: String) -> void:
-	if _is_animating or _ai_running:
+	if not _can_player_act():
 		return
+	var caster := _engine.state.get_creature_by_id(creature_id)
+	if caster != null and caster.def != null and caster.def.requires_manual_skill_target():
+		if _pending_skill_caster_id == creature_id:
+			_pending_skill_caster_id = ""
+			_banner_label.text = "Đã hủy chọn mục tiêu kĩ năng."
+			_refresh_highlights()
+			return
+		var chk := _engine.can_activate_skill(GameState.TEAM_PLAYER, creature_id)
+		if not chk["ok"]:
+			_banner_label.text = str(chk.get("reason", "Không thể dùng kĩ năng"))
+			return
+		_selected_hand_index = -1
+		_pending_skill_caster_id = creature_id
+		var s_name := caster.def.skill_name if not caster.def.skill_name.is_empty() else "Kĩ năng"
+		_banner_label.text = "Chọn mục tiêu sáng màu cho kĩ năng [%s]! (Bấm lại nút Kĩ năng để hủy)" % s_name
+		_refresh_highlights()
+		return
+	_pending_skill_caster_id = ""
 	if _is_pvp():
-		_pvp_client.send_activate_skill(creature_id)
+		_send_pvp_command(func(): _pvp_presenter.client.send_activate_skill(creature_id))
 		return
 	_engine.activate_skill(GameState.TEAM_PLAYER, creature_id)
 
 
 func _on_attack_pressed(creature_id: String) -> void:
-	if _is_animating or _ai_running:
+	if not _can_player_act():
 		return
 	if _is_pvp():
-		_pvp_client.send_attack(creature_id)
+		_send_pvp_command(func(): _pvp_presenter.client.send_attack(creature_id))
 		return
 	if _engine.attack_opposite_land(GameState.TEAM_PLAYER, creature_id):
 		if not _engine.turn_manager.is_game_over() and not _has_any_ready_attacker():
@@ -965,13 +1303,13 @@ func _on_attack_pressed(creature_id: String) -> void:
 
 
 func _on_attack_all_pressed() -> void:
-	if _is_animating or _ai_running or not _engine.turn_manager.is_player_active():
+	if not _can_player_act():
+		return
+	if _engine.is_first_turn_attack_blocked(GameState.TEAM_PLAYER):
+		_banner_label.text = "Người chơi đi trước không được tấn công ở Lượt 1!"
 		return
 	if _is_pvp():
-		for i in range(GameState.LAND_COUNT):
-			var c := _engine.state.get_creature_at(GameState.TEAM_PLAYER, i)
-			if c != null and c.is_alive() and not c.has_attacked_this_turn:
-				_pvp_client.send_attack(c.id)
+		_send_pvp_command(func(): _pvp_presenter.client.send_attack_all())
 		return
 	var attacked := false
 	for i in range(GameState.LAND_COUNT):
@@ -1008,11 +1346,11 @@ func _auto_end_turn_after_attack() -> void:
 
 
 func _on_end_turn_pressed() -> void:
-	if _is_animating or _ai_running or not _engine.turn_manager.is_player_active():
+	if not _can_player_act():
 		return
 	_selected_hand_index = -1
 	if _is_pvp():
-		_pvp_client.send_end_turn()
+		_send_pvp_command(func(): _pvp_presenter.client.send_end_turn())
 		return
 	_engine.end_player_turn()
 	_run_ai_turn_async()
@@ -1038,14 +1376,33 @@ func _run_ai_turn_async() -> void:
 
 
 func _rebuild_hand() -> void:
-	for child in _hand_container.get_children():
-		child.queue_free()
-	_hand_card_uis.clear()
 	if _engine == null or _engine.state == null:
+		for child in _hand_container.get_children():
+			child.queue_free()
+		_hand_card_uis.clear()
 		return
 
 	var hand := _engine.state.player_deck.hand
-	var active := _engine.turn_manager.is_player_active() and not _is_animating and not _ai_running
+	var active := _can_player_act()
+
+	var can_diff := _hand_card_uis.size() == hand.size()
+	if can_diff:
+		for i in range(hand.size()):
+			var ui := _hand_card_uis[i]
+			if not is_instance_valid(ui) or ui.card_def == null or ui.card_def.code != hand[i].code:
+				can_diff = false
+				break
+
+	if can_diff:
+		for i in range(hand.size()):
+			var card: CardDef = hand[i]
+			var playable := _is_hand_card_playable(card, active)
+			_hand_card_uis[i].update_state(i, playable, i == _selected_hand_index)
+		return
+
+	for child in _hand_container.get_children():
+		child.queue_free()
+	_hand_card_uis.clear()
 
 	const HAND_SCALE := 0.50
 	var slot_w := CardUI.CARD_W * HAND_SCALE + 4.0
@@ -1053,12 +1410,7 @@ func _rebuild_hand() -> void:
 
 	for i in range(hand.size()):
 		var card: CardDef = hand[i]
-		var playable := false
-		if active:
-			if card.is_creature_card():
-				playable = _engine.turn_manager.can_summon()
-			elif card.is_spell_card():
-				playable = _engine.turn_manager.can_cast_spell()
+		var playable := _is_hand_card_playable(card, active)
 
 		var slot := Control.new()
 		slot.custom_minimum_size = Vector2(slot_w, slot_h)
@@ -1076,13 +1428,36 @@ func _rebuild_hand() -> void:
 		_hand_card_uis.append(card_ui)
 
 
+func _is_hand_card_playable(card: CardDef, active: bool) -> bool:
+	if not active or card == null:
+		return false
+	if card.is_creature_card():
+		return _engine.turn_manager.can_summon()
+	if card.is_spell_card():
+		return _engine.turn_manager.can_cast_spell()
+	return false
+
+
+func _update_hero_hp_labels() -> void:
+	if _engine == null or _engine.state == null:
+		return
+	var s := _engine.state
+	_player_hero_label.text = "Ta: %d/%d" % [_disp_player_hero_hp, s.player_hero_max_hp]
+	_enemy_hero_label.text = "Địch: %d/%d" % [_disp_enemy_hero_hp, s.enemy_hero_max_hp]
+
+
 func _refresh_hud() -> void:
 	if _engine == null or _engine.state == null:
 		return
 	var s := _engine.state
-	_player_hero_label.text = "Ta: %d/%d" % [s.player_hero_hp, s.player_hero_max_hp]
-	_enemy_hero_label.text = "Địch: %d/%d" % [s.enemy_hero_hp, s.enemy_hero_max_hp]
-	_turn_label.text = "LƯỢT %d" % s.turn_number
+	if not _is_animating and not _ai_running:
+		_disp_player_hero_hp = s.player_hero_hp
+		_disp_enemy_hero_hp = s.enemy_hero_hp
+	_update_hero_hp_labels()
+	if _is_pvp() and _pvp_presenter != null and _pvp_presenter.get_remaining_seconds() >= 0:
+		_turn_label.text = "LƯỢT %d • %ds" % [s.turn_number, _pvp_presenter.get_remaining_seconds()]
+	else:
+		_turn_label.text = "LƯỢT %d" % s.turn_number
 	_step_label.text = "Bước: %s" % TurnManager.step_label(_engine.turn_manager.current_step)
 	_deck_label.text = "Kho: %d | Bỏ: %d" % [s.player_deck.draw_pile.size(), s.player_deck.discard_pile.size()]
 	_update_controls_enabled()
@@ -1105,10 +1480,27 @@ func _refresh_highlights() -> void:
 			if chk["ok"]:
 				p_slot.set_land_highlight(true, Color(0.32, 0.94, 0.50))
 
+	var skill_caster: CreatureInstance = null
+	var skill_target_mode := ""
+	if not _pending_skill_caster_id.is_empty():
+		skill_caster = _engine.state.get_creature_by_id(_pending_skill_caster_id)
+		if skill_caster == null or not skill_caster.is_alive():
+			_pending_skill_caster_id = ""
+			skill_caster = null
+		else:
+			skill_target_mode = skill_caster.def.get_skill_target_mode()
+
 	for cid in _creature_nodes.keys():
 		var node: CreatureNode = _creature_nodes[cid]
 		node.set_highlight(false)
-		if selected_card != null and selected_card.is_spell_card() and node.creature != null and node.creature.is_alive():
+		if skill_caster != null and node.creature != null and node.creature.is_alive():
+			if skill_target_mode == "MANUAL_ENEMY" and node.creature.team == GameState.TEAM_ENEMY:
+				node.set_highlight(true, Color(1.0, 0.34, 0.28))
+			elif skill_target_mode == "MANUAL_ALLY" and node.creature.team == GameState.TEAM_PLAYER:
+				node.set_highlight(true, Color(0.28, 0.92, 0.48))
+			elif skill_target_mode == "MANUAL_ANY":
+				node.set_highlight(true, Color(0.36, 0.88, 1.0))
+		elif selected_card != null and selected_card.is_spell_card() and node.creature != null and node.creature.is_alive():
 			var mode := selected_card.get_target_mode()
 			if mode == "SINGLE_ENEMY" and node.creature.team == GameState.TEAM_ENEMY:
 				node.set_highlight(true, Color(1.0, 0.34, 0.28))
@@ -1119,7 +1511,10 @@ func _refresh_highlights() -> void:
 			elif mode == "ALL_ALLIES" and node.creature.team == GameState.TEAM_PLAYER:
 				node.set_highlight(true, Color(0.28, 0.92, 0.48))
 
-	if selected_card == null:
+	if skill_caster != null:
+		var sn := skill_caster.def.skill_name if not skill_caster.def.skill_name.is_empty() else "Kĩ năng"
+		_hint_label.text = "Đang chọn mục tiêu cho kĩ năng [%s] — Bấm vào quái vật đang phát sáng!" % sn
+	elif selected_card == null:
 		match _engine.turn_manager.current_step:
 			TurnManager.Step.SUMMON:
 				_hint_label.text = "Bước Đặt Quái: Kéo Quái Vật lên Ô Đất trống (hoặc Thu hồi / thay thế nếu đặt nhầm). Sang Phép sẽ khóa bước này!"
@@ -1140,9 +1535,11 @@ func _refresh_highlights() -> void:
 func _update_controls_enabled() -> void:
 	if _end_turn_btn == null or _engine == null:
 		return
-	var active := not _is_animating and not _ai_running and _engine.turn_manager.is_player_active()
+	var active := _can_player_act()
+	var blocked_t1 := _engine.is_first_turn_attack_blocked(GameState.TEAM_PLAYER)
 	_end_turn_btn.disabled = not active
-	_attack_all_btn.disabled = not active
+	_attack_all_btn.disabled = (not active) or blocked_t1
+	_attack_all_btn.tooltip_text = "Người chơi đi trước không được tấn công ở Lượt 1" if blocked_t1 else "Cho tất cả quái vật sẵn sàng đồng loạt tấn công"
 
 
 func _show_result_overlay(winner: String, summary: Dictionary) -> void:
@@ -1166,39 +1563,22 @@ func _show_result_overlay(winner: String, summary: Dictionary) -> void:
 func _init_pvp_match(initial_data: Dictionary) -> void:
 	if _stage_selector != null:
 		_stage_selector.visible = false
-	_pvp_client = _session.pvp_client as PvpClientScript
-	_pvp_client.action_result.connect(_on_pvp_action_result)
-	_pvp_client.state_snapshot.connect(_on_pvp_state_snapshot)
-	_pvp_client.match_ended.connect(_on_pvp_match_ended)
-	_pvp_client.ws_error.connect(_on_pvp_ws_error)
-	_pvp_client.player_disconnected.connect(func(_t, grace):
-		_banner_label.text = "Đối thủ mất kết nối — chờ %d giây để kết nối lại..." % grace
-	)
-	_pvp_client.player_reconnected.connect(func(_t):
-		_banner_label.text = "Đối thủ đã kết nối lại!"
-	)
-
 	_engine = CombatEngine.new()
 	_engine.state = GameState.new()
 	_engine.state.player_deck = DeckManager.new([], null)
 	_engine.state.enemy_deck = DeckManager.new([], null)
 	_result_overlay.visible = false
-	_apply_pvp_snapshot(initial_data.get("snapshot", {}))
+	_pvp_presenter = PvpPresenterScript.new(_session, _catalog, _engine, is_animating, has_queued_anims)
+	_pvp_presenter.banner_changed.connect(_set_banner)
+	_pvp_presenter.turn_text_changed.connect(_set_turn_text)
+	_pvp_presenter.ui_state_changed.connect(_on_pvp_ui_state_changed)
+	_pvp_presenter.snapshot_applied.connect(_sync_all_after_snapshot)
+	_pvp_presenter.anim_enqueued.connect(_enqueue_anim)
+	_pvp_presenter.match_result_ready.connect(_show_pvp_result_overlay)
+	_pvp_presenter.setup(initial_data)
 
 
-func _on_pvp_action_result(data: Dictionary) -> void:
-	_apply_pvp_snapshot(data.get("snapshot", {}))
-
-
-func _on_pvp_state_snapshot(data: Dictionary) -> void:
-	_apply_pvp_snapshot(data.get("snapshot", {}))
-
-
-func _on_pvp_ws_error(_code: String, msg: String) -> void:
-	_banner_label.text = msg
-
-
-func _on_pvp_match_ended(data: Dictionary) -> void:
+func _show_pvp_result_overlay(data: Dictionary) -> void:
 	var winner_team := str(data.get("winnerTeam", ""))
 	var is_win := winner_team == _session.pvp_my_team
 	var reward: Dictionary = data.get("reward", {})
@@ -1218,81 +1598,8 @@ func _on_pvp_match_ended(data: Dictionary) -> void:
 		_session.gold,
 	]
 	_result_overlay.visible = true
-	_pvp_client.close_connection()
-	_session.battle_mode = "PVE"
-
-
-func _apply_pvp_snapshot(snap: Dictionary) -> void:
-	if snap.is_empty():
-		return
-	var st := _engine.state
-	st.turn_number = int(snap.get("turnNumber", 1))
-	var is_my_turn := bool(snap.get("isMyTurn", false))
-	st.active_team = GameState.TEAM_PLAYER if is_my_turn else GameState.TEAM_ENEMY
-	st.player_hero_hp = int(snap.get("myHeroHp", 100))
-	st.player_hero_max_hp = int(snap.get("myHeroMaxHp", 100))
-	st.enemy_hero_hp = int(snap.get("enemyHeroHp", 100))
-	st.enemy_hero_max_hp = int(snap.get("enemyHeroMaxHp", 100))
-	st.cards_played_count = int(snap.get("cardsPlayedCount", 0))
-
-	var step_str := str(snap.get("step", "SUMMON"))
-	if not is_my_turn:
-		_engine.turn_manager.current_step = TurnManager.Step.AI_TURN
-	elif step_str == "SPELL":
-		_engine.turn_manager.current_step = TurnManager.Step.SPELL
-	elif step_str == "SKILL":
-		_engine.turn_manager.current_step = TurnManager.Step.SKILL
-	elif step_str == "ATTACK":
-		_engine.turn_manager.current_step = TurnManager.Step.ATTACK
-	elif step_str == "GAME_OVER":
-		_engine.turn_manager.current_step = TurnManager.Step.GAME_OVER
-	else:
-		_engine.turn_manager.current_step = TurnManager.Step.SUMMON
-
-	st.player_deck.hand.clear()
-	for code in snap.get("myHand", []):
-		var card := _catalog.get_card(str(code))
-		if card != null:
-			st.player_deck.hand.append(card)
-
-	var my_lands: Array = snap.get("myLands", [])
-	var opp_lands: Array = snap.get("enemyLands", [])
-	for i in range(GameState.LAND_COUNT):
-		st.set_creature_at(GameState.TEAM_PLAYER, i, _hydrate_pvp_creature(my_lands[i] if i < my_lands.size() else null, GameState.TEAM_PLAYER, i))
-		st.set_creature_at(GameState.TEAM_ENEMY, i, _hydrate_pvp_creature(opp_lands[i] if i < opp_lands.size() else null, GameState.TEAM_ENEMY, i))
-
-	_sync_board_slots()
-	_refresh_hud()
-	_rebuild_hand()
-	_refresh_highlights()
-	_update_controls_enabled()
-	_banner_label.text = "LƯỢT CỦA BẠN (Phòng %s)" % _session.pvp_room_code if is_my_turn else "LƯỢT ĐỐI THỦ — Đang chờ..."
-
-
-func _hydrate_pvp_creature(raw: Variant, local_team: String, land_idx: int) -> CreatureInstance:
-	if not (raw is Dictionary):
-		return null
-	var d: Dictionary = raw
-	var c_def := _catalog.get_creature(str(d.get("creatureCode", "")))
-	if c_def == null:
-		return null
-	var src_card := _catalog.get_card(str(d.get("sourceCardCode", "")))
-	var inst := CreatureInstance.new(str(d.get("id", "")), local_team, land_idx, c_def, src_card)
-	inst.max_hp = int(d.get("maxHp", c_def.base_hp))
-	inst.hp = int(d.get("hp", c_def.base_hp))
-	inst.atk = int(d.get("atk", c_def.base_atk))
-	inst.defense = int(d.get("defense", c_def.base_def))
-	inst.shield = int(d.get("shield", 0))
-	inst.summoned_this_turn = bool(d.get("summonedThisTurn", false))
-	inst.has_attacked_this_turn = bool(d.get("hasAttackedThisTurn", false))
-	inst.skill_used_this_turn = bool(d.get("skillUsedThisTurn", false))
-	inst.skill_cooldown_left = int(d.get("skillCooldownLeft", 0))
-	inst.skill_used_in_match = bool(d.get("skillUsedInMatch", false))
-	inst.statuses.clear()
-	for s in d.get("statuses", []):
-		if s is Dictionary:
-			inst.statuses.append(s)
-	return inst
+	if _pvp_presenter != null:
+		_pvp_presenter.cleanup()
 
 
 func _submit_match_result_async(summary: Dictionary) -> void:
@@ -1329,16 +1636,16 @@ static func _make_hud_label(text: String, color: Color, font_size: int) -> Label
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	lbl.add_theme_font_size_override("font_size", font_size)
 	lbl.add_theme_color_override("font_color", color)
+	lbl.add_theme_color_override("font_outline_color", Color(0.24, 0.13, 0.06, 0.95))
+	lbl.add_theme_constant_override("outline_size", 3)
 	return lbl
 
 
 class _BattlefieldBackdrop extends Control:
+	var map_def: BattlefieldMapDef = null
+
 	func _draw() -> void:
-		var w := size.x
-		var h := size.y
-		draw_rect(Rect2(0, 0, w, h * 0.46), Color(0.16, 0.28, 0.50))
-		draw_rect(Rect2(0, h * 0.455, w, h * 0.545), Color(0.20, 0.44, 0.28))
-		draw_line(Vector2(36, 328), Vector2(w - 36, 328), Color(0.95, 0.85, 0.45, 0.45), 3.0)
+		BattlefieldMapRenderer.draw_map_backdrop(self, map_def, size.y * 0.5, Rect2(Vector2.ZERO, size), false)
 
 
 class _ArenaDropZone extends Control:

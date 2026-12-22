@@ -1,0 +1,785 @@
+{
+  "title": "Margin Pals",
+  "version": "1.1",
+  "edition": "Free",
+  "icons": 40,
+  "ui": 24,
+  "assets": [
+    {
+      "id": "play",
+      "kind": "icon",
+      "group": "Menu",
+      "svg": "icons/svg/play.svg",
+      "png": "icons/128/play.png",
+      "sizes": {
+        "32": "icons/32/play.png",
+        "64": "icons/64/play.png",
+        "128": "icons/128/play.png",
+        "256": "icons/256/play.png",
+        "512": "icons/512/play.png"
+      }
+    },
+    {
+      "id": "pause",
+      "kind": "icon",
+      "group": "Menu",
+      "svg": "icons/svg/pause.svg",
+      "png": "icons/128/pause.png",
+      "sizes": {
+        "32": "icons/32/pause.png",
+        "64": "icons/64/pause.png",
+        "128": "icons/128/pause.png",
+        "256": "icons/256/pause.png",
+        "512": "icons/512/pause.png"
+      }
+    },
+    {
+      "id": "back",
+      "kind": "icon",
+      "group": "Menu",
+      "svg": "icons/svg/back.svg",
+      "png": "icons/128/back.png",
+      "sizes": {
+        "32": "icons/32/back.png",
+        "64": "icons/64/back.png",
+        "128": "icons/128/back.png",
+        "256": "icons/256/back.png",
+        "512": "icons/512/back.png"
+      }
+    },
+    {
+      "id": "close",
+      "kind": "icon",
+      "group": "Menu",
+      "svg": "icons/svg/close.svg",
+      "png": "icons/128/close.png",
+      "sizes": {
+        "32": "icons/32/close.png",
+        "64": "icons/64/close.png",
+        "128": "icons/128/close.png",
+        "256": "icons/256/close.png",
+        "512": "icons/512/close.png"
+      }
+    },
+    {
+      "id": "check",
+      "kind": "icon",
+      "group": "Menu",
+      "svg": "icons/svg/check.svg",
+      "png": "icons/128/check.png",
+      "sizes": {
+        "32": "icons/32/check.png",
+        "64": "icons/64/check.png",
+        "128": "icons/128/check.png",
+        "256": "icons/256/check.png",
+        "512": "icons/512/check.png"
+      }
+    },
+    {
+      "id": "home",
+      "kind": "icon",
+      "group": "Menu",
+      "svg": "icons/svg/home.svg",
+      "png": "icons/128/home.png",
+      "sizes": {
+        "32": "icons/32/home.png",
+        "64": "icons/64/home.png",
+        "128": "icons/128/home.png",
+        "256": "icons/256/home.png",
+        "512": "icons/512/home.png"
+      }
+    },
+    {
+      "id": "settings",
+      "kind": "icon",
+      "group": "Menu",
+      "svg": "icons/svg/settings.svg",
+      "png": "icons/128/settings.png",
+      "sizes": {
+        "32": "icons/32/settings.png",
+        "64": "icons/64/settings.png",
+        "128": "icons/128/settings.png",
+        "256": "icons/256/settings.png",
+        "512": "icons/512/settings.png"
+      }
+    },
+    {
+      "id": "sound",
+      "kind": "icon",
+      "group": "Menu",
+      "svg": "icons/svg/sound.svg",
+      "png": "icons/128/sound.png",
+      "sizes": {
+        "32": "icons/32/sound.png",
+        "64": "icons/64/sound.png",
+        "128": "icons/128/sound.png",
+        "256": "icons/256/sound.png",
+        "512": "icons/512/sound.png"
+      }
+    },
+    {
+      "id": "muted",
+      "kind": "icon",
+      "group": "Menu",
+      "svg": "icons/svg/muted.svg",
+      "png": "icons/128/muted.png",
+      "sizes": {
+        "32": "icons/32/muted.png",
+        "64": "icons/64/muted.png",
+        "128": "icons/128/muted.png",
+        "256": "icons/256/muted.png",
+        "512": "icons/512/muted.png"
+      }
+    },
+    {
+      "id": "music",
+      "kind": "icon",
+      "group": "Menu",
+      "svg": "icons/svg/music.svg",
+      "png": "icons/128/music.png",
+      "sizes": {
+        "32": "icons/32/music.png",
+        "64": "icons/64/music.png",
+        "128": "icons/128/music.png",
+        "256": "icons/256/music.png",
+        "512": "icons/512/music.png"
+      }
+    },
+    {
+      "id": "restart",
+      "kind": "icon",
+      "group": "Menu",
+      "svg": "icons/svg/restart.svg",
+      "png": "icons/128/restart.png",
+      "sizes": {
+        "32": "icons/32/restart.png",
+        "64": "icons/64/restart.png",
+        "128": "icons/128/restart.png",
+        "256": "icons/256/restart.png",
+        "512": "icons/512/restart.png"
+      }
+    },
+    {
+      "id": "help",
+      "kind": "icon",
+      "group": "Menu",
+      "svg": "icons/svg/help.svg",
+      "png": "icons/128/help.png",
+      "sizes": {
+        "32": "icons/32/help.png",
+        "64": "icons/64/help.png",
+        "128": "icons/128/help.png",
+        "256": "icons/256/help.png",
+        "512": "icons/512/help.png"
+      }
+    },
+    {
+      "id": "bunny",
+      "kind": "icon",
+      "group": "Play",
+      "svg": "icons/svg/bunny.svg",
+      "png": "icons/128/bunny.png",
+      "sizes": {
+        "32": "icons/32/bunny.png",
+        "64": "icons/64/bunny.png",
+        "128": "icons/128/bunny.png",
+        "256": "icons/256/bunny.png",
+        "512": "icons/512/bunny.png"
+      }
+    },
+    {
+      "id": "heart",
+      "kind": "icon",
+      "group": "Play",
+      "svg": "icons/svg/heart.svg",
+      "png": "icons/128/heart.png",
+      "sizes": {
+        "32": "icons/32/heart.png",
+        "64": "icons/64/heart.png",
+        "128": "icons/128/heart.png",
+        "256": "icons/256/heart.png",
+        "512": "icons/512/heart.png"
+      }
+    },
+    {
+      "id": "star",
+      "kind": "icon",
+      "group": "Play",
+      "svg": "icons/svg/star.svg",
+      "png": "icons/128/star.png",
+      "sizes": {
+        "32": "icons/32/star.png",
+        "64": "icons/64/star.png",
+        "128": "icons/128/star.png",
+        "256": "icons/256/star.png",
+        "512": "icons/512/star.png"
+      }
+    },
+    {
+      "id": "coin",
+      "kind": "icon",
+      "group": "Play",
+      "svg": "icons/svg/coin.svg",
+      "png": "icons/128/coin.png",
+      "sizes": {
+        "32": "icons/32/coin.png",
+        "64": "icons/64/coin.png",
+        "128": "icons/128/coin.png",
+        "256": "icons/256/coin.png",
+        "512": "icons/512/coin.png"
+      }
+    },
+    {
+      "id": "gem",
+      "kind": "icon",
+      "group": "Play",
+      "svg": "icons/svg/gem.svg",
+      "png": "icons/128/gem.png",
+      "sizes": {
+        "32": "icons/32/gem.png",
+        "64": "icons/64/gem.png",
+        "128": "icons/128/gem.png",
+        "256": "icons/256/gem.png",
+        "512": "icons/512/gem.png"
+      }
+    },
+    {
+      "id": "trophy",
+      "kind": "icon",
+      "group": "Play",
+      "svg": "icons/svg/trophy.svg",
+      "png": "icons/128/trophy.png",
+      "sizes": {
+        "32": "icons/32/trophy.png",
+        "64": "icons/64/trophy.png",
+        "128": "icons/128/trophy.png",
+        "256": "icons/256/trophy.png",
+        "512": "icons/512/trophy.png"
+      }
+    },
+    {
+      "id": "gift",
+      "kind": "icon",
+      "group": "Play",
+      "svg": "icons/svg/gift.svg",
+      "png": "icons/128/gift.png",
+      "sizes": {
+        "32": "icons/32/gift.png",
+        "64": "icons/64/gift.png",
+        "128": "icons/128/gift.png",
+        "256": "icons/256/gift.png",
+        "512": "icons/512/gift.png"
+      }
+    },
+    {
+      "id": "backpack",
+      "kind": "icon",
+      "group": "Explore",
+      "svg": "icons/svg/backpack.svg",
+      "png": "icons/128/backpack.png",
+      "sizes": {
+        "32": "icons/32/backpack.png",
+        "64": "icons/64/backpack.png",
+        "128": "icons/128/backpack.png",
+        "256": "icons/256/backpack.png",
+        "512": "icons/512/backpack.png"
+      }
+    },
+    {
+      "id": "key",
+      "kind": "icon",
+      "group": "Explore",
+      "svg": "icons/svg/key.svg",
+      "png": "icons/128/key.png",
+      "sizes": {
+        "32": "icons/32/key.png",
+        "64": "icons/64/key.png",
+        "128": "icons/128/key.png",
+        "256": "icons/256/key.png",
+        "512": "icons/512/key.png"
+      }
+    },
+    {
+      "id": "lock",
+      "kind": "icon",
+      "group": "Explore",
+      "svg": "icons/svg/lock.svg",
+      "png": "icons/128/lock.png",
+      "sizes": {
+        "32": "icons/32/lock.png",
+        "64": "icons/64/lock.png",
+        "128": "icons/128/lock.png",
+        "256": "icons/256/lock.png",
+        "512": "icons/512/lock.png"
+      }
+    },
+    {
+      "id": "letter",
+      "kind": "icon",
+      "group": "Tools",
+      "svg": "icons/svg/letter.svg",
+      "png": "icons/128/letter.png",
+      "sizes": {
+        "32": "icons/32/letter.png",
+        "64": "icons/64/letter.png",
+        "128": "icons/128/letter.png",
+        "256": "icons/256/letter.png",
+        "512": "icons/512/letter.png"
+      }
+    },
+    {
+      "id": "chat",
+      "kind": "icon",
+      "group": "Tools",
+      "svg": "icons/svg/chat.svg",
+      "png": "icons/128/chat.png",
+      "sizes": {
+        "32": "icons/32/chat.png",
+        "64": "icons/64/chat.png",
+        "128": "icons/128/chat.png",
+        "256": "icons/256/chat.png",
+        "512": "icons/512/chat.png"
+      }
+    },
+    {
+      "id": "save",
+      "kind": "icon",
+      "group": "Tools",
+      "svg": "icons/svg/save.svg",
+      "png": "icons/128/save.png",
+      "sizes": {
+        "32": "icons/32/save.png",
+        "64": "icons/64/save.png",
+        "128": "icons/128/save.png",
+        "256": "icons/256/save.png",
+        "512": "icons/512/save.png"
+      }
+    },
+    {
+      "id": "search",
+      "kind": "icon",
+      "group": "Tools",
+      "svg": "icons/svg/search.svg",
+      "png": "icons/128/search.png",
+      "sizes": {
+        "32": "icons/32/search.png",
+        "64": "icons/64/search.png",
+        "128": "icons/128/search.png",
+        "256": "icons/256/search.png",
+        "512": "icons/512/search.png"
+      }
+    },
+    {
+      "id": "carrot",
+      "kind": "icon",
+      "group": "Snacks",
+      "svg": "icons/svg/carrot.svg",
+      "png": "icons/128/carrot.png",
+      "sizes": {
+        "32": "icons/32/carrot.png",
+        "64": "icons/64/carrot.png",
+        "128": "icons/128/carrot.png",
+        "256": "icons/256/carrot.png",
+        "512": "icons/512/carrot.png"
+      }
+    },
+    {
+      "id": "apple",
+      "kind": "icon",
+      "group": "Snacks",
+      "svg": "icons/svg/apple.svg",
+      "png": "icons/128/apple.png",
+      "sizes": {
+        "32": "icons/32/apple.png",
+        "64": "icons/64/apple.png",
+        "128": "icons/128/apple.png",
+        "256": "icons/256/apple.png",
+        "512": "icons/512/apple.png"
+      }
+    },
+    {
+      "id": "cat",
+      "kind": "icon",
+      "group": "Outdoors",
+      "svg": "icons/svg/cat.svg",
+      "png": "icons/128/cat.png",
+      "sizes": {
+        "32": "icons/32/cat.png",
+        "64": "icons/64/cat.png",
+        "128": "icons/128/cat.png",
+        "256": "icons/256/cat.png",
+        "512": "icons/512/cat.png"
+      }
+    },
+    {
+      "id": "forward",
+      "kind": "icon",
+      "group": "Navigation",
+      "svg": "icons/svg/forward.svg",
+      "png": "icons/128/forward.png",
+      "sizes": {
+        "32": "icons/32/forward.png",
+        "64": "icons/64/forward.png",
+        "128": "icons/128/forward.png",
+        "256": "icons/256/forward.png",
+        "512": "icons/512/forward.png"
+      }
+    },
+    {
+      "id": "up",
+      "kind": "icon",
+      "group": "Navigation",
+      "svg": "icons/svg/up.svg",
+      "png": "icons/128/up.png",
+      "sizes": {
+        "32": "icons/32/up.png",
+        "64": "icons/64/up.png",
+        "128": "icons/128/up.png",
+        "256": "icons/256/up.png",
+        "512": "icons/512/up.png"
+      }
+    },
+    {
+      "id": "down",
+      "kind": "icon",
+      "group": "Navigation",
+      "svg": "icons/svg/down.svg",
+      "png": "icons/128/down.png",
+      "sizes": {
+        "32": "icons/32/down.png",
+        "64": "icons/64/down.png",
+        "128": "icons/128/down.png",
+        "256": "icons/256/down.png",
+        "512": "icons/512/down.png"
+      }
+    },
+    {
+      "id": "plus",
+      "kind": "icon",
+      "group": "Navigation",
+      "svg": "icons/svg/plus.svg",
+      "png": "icons/128/plus.png",
+      "sizes": {
+        "32": "icons/32/plus.png",
+        "64": "icons/64/plus.png",
+        "128": "icons/128/plus.png",
+        "256": "icons/256/plus.png",
+        "512": "icons/512/plus.png"
+      }
+    },
+    {
+      "id": "minus",
+      "kind": "icon",
+      "group": "Navigation",
+      "svg": "icons/svg/minus.svg",
+      "png": "icons/128/minus.png",
+      "sizes": {
+        "32": "icons/32/minus.png",
+        "64": "icons/64/minus.png",
+        "128": "icons/128/minus.png",
+        "256": "icons/256/minus.png",
+        "512": "icons/512/minus.png"
+      }
+    },
+    {
+      "id": "info",
+      "kind": "icon",
+      "group": "Navigation",
+      "svg": "icons/svg/info.svg",
+      "png": "icons/128/info.png",
+      "sizes": {
+        "32": "icons/32/info.png",
+        "64": "icons/64/info.png",
+        "128": "icons/128/info.png",
+        "256": "icons/256/info.png",
+        "512": "icons/512/info.png"
+      }
+    },
+    {
+      "id": "expand",
+      "kind": "icon",
+      "group": "Navigation",
+      "svg": "icons/svg/expand.svg",
+      "png": "icons/128/expand.png",
+      "sizes": {
+        "32": "icons/32/expand.png",
+        "64": "icons/64/expand.png",
+        "128": "icons/128/expand.png",
+        "256": "icons/256/expand.png",
+        "512": "icons/512/expand.png"
+      }
+    },
+    {
+      "id": "exit",
+      "kind": "icon",
+      "group": "Navigation",
+      "svg": "icons/svg/exit.svg",
+      "png": "icons/128/exit.png",
+      "sizes": {
+        "32": "icons/32/exit.png",
+        "64": "icons/64/exit.png",
+        "128": "icons/128/exit.png",
+        "256": "icons/256/exit.png",
+        "512": "icons/512/exit.png"
+      }
+    },
+    {
+      "id": "list",
+      "kind": "icon",
+      "group": "Navigation",
+      "svg": "icons/svg/list.svg",
+      "png": "icons/128/list.png",
+      "sizes": {
+        "32": "icons/32/list.png",
+        "64": "icons/64/list.png",
+        "128": "icons/128/list.png",
+        "256": "icons/256/list.png",
+        "512": "icons/512/list.png"
+      }
+    },
+    {
+      "id": "folder",
+      "kind": "icon",
+      "group": "Workspace",
+      "svg": "icons/svg/folder.svg",
+      "png": "icons/128/folder.png",
+      "sizes": {
+        "32": "icons/32/folder.png",
+        "64": "icons/64/folder.png",
+        "128": "icons/128/folder.png",
+        "256": "icons/256/folder.png",
+        "512": "icons/512/folder.png"
+      }
+    },
+    {
+      "id": "frog",
+      "kind": "icon",
+      "group": "Pals",
+      "svg": "icons/svg/frog.svg",
+      "png": "icons/128/frog.png",
+      "sizes": {
+        "32": "icons/32/frog.png",
+        "64": "icons/64/frog.png",
+        "128": "icons/128/frog.png",
+        "256": "icons/256/frog.png",
+        "512": "icons/512/frog.png"
+      }
+    },
+    {
+      "id": "sun-normal",
+      "kind": "ui",
+      "group": "buttons",
+      "svg": "ui/buttons/sun-normal.svg",
+      "png": "ui/buttons/sun-normal.png",
+      "width": 520,
+      "height": 168
+    },
+    {
+      "id": "sun-hover",
+      "kind": "ui",
+      "group": "buttons",
+      "svg": "ui/buttons/sun-hover.svg",
+      "png": "ui/buttons/sun-hover.png",
+      "width": 520,
+      "height": 168
+    },
+    {
+      "id": "sun-pressed",
+      "kind": "ui",
+      "group": "buttons",
+      "svg": "ui/buttons/sun-pressed.svg",
+      "png": "ui/buttons/sun-pressed.png",
+      "width": 520,
+      "height": 168
+    },
+    {
+      "id": "sun-disabled",
+      "kind": "ui",
+      "group": "buttons",
+      "svg": "ui/buttons/sun-disabled.svg",
+      "png": "ui/buttons/sun-disabled.png",
+      "width": 520,
+      "height": 168
+    },
+    {
+      "id": "paper-normal",
+      "kind": "ui",
+      "group": "buttons",
+      "svg": "ui/buttons/paper-normal.svg",
+      "png": "ui/buttons/paper-normal.png",
+      "width": 520,
+      "height": 168
+    },
+    {
+      "id": "paper-hover",
+      "kind": "ui",
+      "group": "buttons",
+      "svg": "ui/buttons/paper-hover.svg",
+      "png": "ui/buttons/paper-hover.png",
+      "width": 520,
+      "height": 168
+    },
+    {
+      "id": "paper-pressed",
+      "kind": "ui",
+      "group": "buttons",
+      "svg": "ui/buttons/paper-pressed.svg",
+      "png": "ui/buttons/paper-pressed.png",
+      "width": 520,
+      "height": 168
+    },
+    {
+      "id": "paper-disabled",
+      "kind": "ui",
+      "group": "buttons",
+      "svg": "ui/buttons/paper-disabled.svg",
+      "png": "ui/buttons/paper-disabled.png",
+      "width": 520,
+      "height": 168
+    },
+    {
+      "id": "notebook",
+      "kind": "ui",
+      "group": "panels",
+      "svg": "ui/panels/notebook.svg",
+      "png": "ui/panels/notebook.png",
+      "width": 840,
+      "height": 828
+    },
+    {
+      "id": "card",
+      "kind": "ui",
+      "group": "panels",
+      "svg": "ui/panels/card.svg",
+      "png": "ui/panels/card.png",
+      "width": 840,
+      "height": 628
+    },
+    {
+      "id": "check-off",
+      "kind": "ui",
+      "group": "controls",
+      "svg": "ui/controls/check-off.svg",
+      "png": "ui/controls/check-off.png",
+      "width": 136,
+      "height": 136
+    },
+    {
+      "id": "switch-off",
+      "kind": "ui",
+      "group": "controls",
+      "svg": "ui/controls/switch-off.svg",
+      "png": "ui/controls/switch-off.png",
+      "width": 216,
+      "height": 122
+    },
+    {
+      "id": "check-on",
+      "kind": "ui",
+      "group": "controls",
+      "svg": "ui/controls/check-on.svg",
+      "png": "ui/controls/check-on.png",
+      "width": 136,
+      "height": 136
+    },
+    {
+      "id": "switch-on",
+      "kind": "ui",
+      "group": "controls",
+      "svg": "ui/controls/switch-on.svg",
+      "png": "ui/controls/switch-on.png",
+      "width": 216,
+      "height": 122
+    },
+    {
+      "id": "slider-track",
+      "kind": "ui",
+      "group": "controls",
+      "svg": "ui/controls/slider-track.svg",
+      "png": "ui/controls/slider-track.png",
+      "width": 600,
+      "height": 76
+    },
+    {
+      "id": "slider-knob",
+      "kind": "ui",
+      "group": "controls",
+      "svg": "ui/controls/slider-knob.svg",
+      "png": "ui/controls/slider-knob.png",
+      "width": 124,
+      "height": 124
+    },
+    {
+      "id": "meter-empty",
+      "kind": "ui",
+      "group": "meters",
+      "svg": "ui/meters/meter-empty.svg",
+      "png": "ui/meters/meter-empty.png",
+      "width": 632,
+      "height": 104
+    },
+    {
+      "id": "fill-life",
+      "kind": "ui",
+      "group": "meters",
+      "svg": "ui/meters/fill-life.svg",
+      "png": "ui/meters/fill-life.png",
+      "width": 580,
+      "height": 52
+    },
+    {
+      "id": "peek",
+      "kind": "ui",
+      "group": "decor",
+      "svg": "ui/decor/peek.svg",
+      "png": "ui/decor/peek.png",
+      "width": 232,
+      "height": 208
+    },
+    {
+      "id": "twinkles",
+      "kind": "ui",
+      "group": "decor",
+      "svg": "ui/decor/twinkles.svg",
+      "png": "ui/decor/twinkles.png",
+      "width": 216,
+      "height": 156
+    },
+    {
+      "id": "tape",
+      "kind": "ui",
+      "group": "decor",
+      "svg": "ui/decor/tape.svg",
+      "png": "ui/decor/tape.png",
+      "width": 352,
+      "height": 92
+    },
+    {
+      "id": "banner",
+      "kind": "ui",
+      "group": "decor",
+      "svg": "ui/decor/banner.svg",
+      "png": "ui/decor/banner.png",
+      "width": 680,
+      "height": 172
+    },
+    {
+      "id": "rays",
+      "kind": "ui",
+      "group": "decor",
+      "svg": "ui/decor/rays.svg",
+      "png": "ui/decor/rays.png",
+      "width": 180,
+      "height": 144
+    },
+    {
+      "id": "grid",
+      "kind": "ui",
+      "group": "paper",
+      "svg": "ui/paper/grid.svg",
+      "png": "ui/paper/grid.png",
+      "width": 512,
+      "height": 512
+    }
+  ]
+}

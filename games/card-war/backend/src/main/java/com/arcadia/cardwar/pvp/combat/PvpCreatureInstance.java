@@ -13,15 +13,21 @@ public class PvpCreatureInstance {
         public final String type;
         public int turns;
         public int value;
+        public int charges;
 
         public StatusEffect(String type, int turns, int value) {
+            this(type, turns, value, 0);
+        }
+
+        public StatusEffect(String type, int turns, int value, int charges) {
             this.type = type;
             this.turns = turns;
             this.value = value;
+            this.charges = charges;
         }
 
         public Map<String, Object> toMap() {
-            return Map.of("type", type, "turns", turns, "value", value);
+            return Map.of("type", type, "turns", turns, "value", value, "charges", charges);
         }
     }
 
@@ -33,7 +39,7 @@ public class PvpCreatureInstance {
     private final CreatureDefinition def;
     private final String sourceCardCode;
 
-    private final int maxHp;
+    private int maxHp;
     private int hp;
     private int atk;
     private int defense;
@@ -46,6 +52,7 @@ public class PvpCreatureInstance {
     private int skillCooldownLeft = 0;
     private boolean skillUsedInMatch = false;
     private int tempAtkBonusThisTurn = 0;
+    private boolean pendingSummonPassive = false;
     private final List<GrantedBuff> grantedAllyAtkBuffs = new ArrayList<>();
 
     public PvpCreatureInstance(String id, String team, int landIndex, CreatureDefinition def, String sourceCardCode) {
@@ -64,6 +71,15 @@ public class PvpCreatureInstance {
     public boolean isAlive() { return hp > 0; }
     public double hpRatio() { return maxHp <= 0 ? 0.0 : (double) hp / maxHp; }
     public int getEffectiveAtk() { return Math.max(1, atk + tempAtkBonusThisTurn); }
+
+    public boolean hasStatus(String statusType) {
+        for (StatusEffect s : statuses) {
+            if (s.type.equals(statusType)) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     public boolean isImmuneTo(String statusType) {
         return switch (def.getPassiveCode()) {
@@ -103,6 +119,7 @@ public class PvpCreatureInstance {
     public CreatureDefinition getDef() { return def; }
     public String getSourceCardCode() { return sourceCardCode; }
     public int getMaxHp() { return maxHp; }
+    public void setMaxHp(int maxHp) { this.maxHp = Math.max(1, maxHp); }
     public int getHp() { return hp; }
     public void setHp(int hp) { this.hp = hp; }
     public int getAtk() { return atk; }
@@ -124,5 +141,7 @@ public class PvpCreatureInstance {
     public void setSkillUsedInMatch(boolean skillUsedInMatch) { this.skillUsedInMatch = skillUsedInMatch; }
     public int getTempAtkBonusThisTurn() { return tempAtkBonusThisTurn; }
     public void setTempAtkBonusThisTurn(int tempAtkBonusThisTurn) { this.tempAtkBonusThisTurn = tempAtkBonusThisTurn; }
+    public boolean isPendingSummonPassive() { return pendingSummonPassive; }
+    public void setPendingSummonPassive(boolean pendingSummonPassive) { this.pendingSummonPassive = pendingSummonPassive; }
     public List<GrantedBuff> getGrantedAllyAtkBuffs() { return grantedAllyAtkBuffs; }
 }

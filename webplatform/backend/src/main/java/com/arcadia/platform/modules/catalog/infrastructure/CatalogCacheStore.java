@@ -26,20 +26,26 @@ public class CatalogCacheStore {
     private final ObjectMapper objectMapper;
     private final MeterRegistry meterRegistry;
     private final Duration ttl;
+    private final boolean enabled;
 
     public CatalogCacheStore(
             StringRedisTemplate redisTemplate,
             ObjectMapper objectMapper,
             MeterRegistry meterRegistry,
-            @Value("${arcadia.cache.catalog-ttl-seconds:300}") long ttlSeconds
+            @Value("${arcadia.cache.catalog-ttl-seconds:300}") long ttlSeconds,
+            @Value("${arcadia.cache.enabled:true}") boolean enabled
     ) {
         this.redisTemplate = redisTemplate;
         this.objectMapper = objectMapper;
         this.meterRegistry = meterRegistry;
         this.ttl = Duration.ofSeconds(Math.max(1L, ttlSeconds));
+        this.enabled = enabled;
     }
 
     public Optional<GameListResponse> getList(String genre, String q, String cursor, int limit) {
+        if (!enabled) {
+            return Optional.empty();
+        }
         try {
             String key = buildListKey(genre, q, cursor, limit);
             String cachedJson = redisTemplate.opsForValue().get(key);
@@ -58,6 +64,9 @@ public class CatalogCacheStore {
     }
 
     public void putList(String genre, String q, String cursor, int limit, GameListResponse response) {
+        if (!enabled) {
+            return;
+        }
         try {
             String key = buildListKey(genre, q, cursor, limit);
             String json = objectMapper.writeValueAsString(response);
@@ -68,6 +77,9 @@ public class CatalogCacheStore {
     }
 
     public Optional<GameResponse> getBySlug(String slug) {
+        if (!enabled) {
+            return Optional.empty();
+        }
         try {
             String cachedJson = redisTemplate.opsForValue().get(SLUG_KEY_PREFIX + slug);
             if (cachedJson == null) {
@@ -85,6 +97,9 @@ public class CatalogCacheStore {
     }
 
     public void putBySlug(String slug, GameResponse response) {
+        if (!enabled) {
+            return;
+        }
         try {
             String json = objectMapper.writeValueAsString(response);
             redisTemplate.opsForValue().set(SLUG_KEY_PREFIX + slug, json, ttl);

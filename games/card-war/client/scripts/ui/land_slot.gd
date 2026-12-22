@@ -24,16 +24,29 @@ var _attack_btn: Button
 var creature_node: CreatureNode
 var is_skill_ready: bool = false
 var _drag_hovering: bool = false
+var _last_skill_ready_visual: int = -1 # -1 unset, 0 false, 1 true
+var _map_slot_style: StyleBox = null
+
+static var _cached_transparent_style: StyleBoxFlat = null
+static var _cached_skill_norm: StyleBoxFlat = null
+static var _cached_skill_hover: StyleBoxFlat = null
+static var _cached_skill_press: StyleBoxFlat = null
+static var _cached_border_styles: Dictionary = {}
 
 
 func setup(p_team: String, p_land_index: int) -> void:
 	team = p_team
 	land_index = p_land_index
-	custom_minimum_size = Vector2(224, 236)
+	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	size_flags_vertical = Control.SIZE_EXPAND_FILL
+	custom_minimum_size = Vector2(120, 140)
 	pivot_offset = Vector2(112, 118)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	mouse_exited.connect(_on_mouse_exited)
+	if not resized.is_connected(_update_responsive_layout):
+		resized.connect(_update_responsive_layout)
 	_build_ui()
+	_update_responsive_layout()
 
 
 func _build_ui() -> void:
@@ -58,24 +71,25 @@ func _build_ui() -> void:
 
 	if team == GameState.TEAM_PLAYER:
 		_action_bar = HBoxContainer.new()
-		_action_bar.position = Vector2(6, 204)
-		_action_bar.size = Vector2(212, 28)
-		_action_bar.add_theme_constant_override("separation", 4)
+		_action_bar.add_theme_constant_override("separation", 3)
 		_action_bar.alignment = BoxContainer.ALIGNMENT_CENTER
 		_action_bar.mouse_filter = Control.MOUSE_FILTER_PASS
 		add_child(_action_bar)
 
 		_recall_btn = Button.new()
 		_recall_btn.text = "Thu hồi"
-		_recall_btn.custom_minimum_size = Vector2(64, 26)
-		_recall_btn.add_theme_font_size_override("font_size", 11)
+		_recall_btn.tooltip_text = "Thu hồi quái vật vừa đặt về tay (chỉ dùng trong bước Đặt Quái)"
+		_recall_btn.custom_minimum_size = Vector2(52, 26)
+		_recall_btn.add_theme_font_size_override("font_size", 10)
+		CartoonUITheme.style_small_button(_recall_btn, "paper")
 		_recall_btn.pressed.connect(func(): recall_pressed.emit(land_index))
 		_action_bar.add_child(_recall_btn)
 
 		_skill_btn = Button.new()
 		_skill_btn.text = "Kĩ năng"
-		_skill_btn.custom_minimum_size = Vector2(72, 26)
-		_skill_btn.add_theme_font_size_override("font_size", 11)
+		_skill_btn.custom_minimum_size = Vector2(62, 26)
+		_skill_btn.add_theme_font_size_override("font_size", 10)
+		CartoonUITheme.style_small_button(_skill_btn, "paper")
 		_skill_btn.pressed.connect(func():
 			if creature_node != null and creature_node.creature != null:
 				skill_pressed.emit(creature_node.creature.id)
@@ -90,8 +104,10 @@ func _build_ui() -> void:
 
 		_attack_btn = Button.new()
 		_attack_btn.text = "Đánh"
-		_attack_btn.custom_minimum_size = Vector2(62, 26)
-		_attack_btn.add_theme_font_size_override("font_size", 11)
+		_attack_btn.tooltip_text = "Tấn công quái địch ở ô đối diện (hoặc đánh thẳng vào tướng địch nếu trống)"
+		_attack_btn.custom_minimum_size = Vector2(48, 26)
+		_attack_btn.add_theme_font_size_override("font_size", 10)
+		CartoonUITheme.style_small_button(_attack_btn, "red")
 		_attack_btn.pressed.connect(func():
 			if creature_node != null and creature_node.creature != null:
 				attack_pressed.emit(creature_node.creature.id)
@@ -100,24 +116,57 @@ func _build_ui() -> void:
 		_action_bar.visible = false
 
 
-func bind_creature(inst: CreatureInstance) -> CreatureNode:
-	if inst == null or not inst.is_alive():
+func _update_responsive_layout() -> void:
+	if size.x <= 1.0 or size.y <= 1.0:
+		return
+	pivot_offset = size * 0.5
+	# Chừa khoảng action_h giống hệt nhau cho cả Địch và Ta để kích thước model 2 bên bằng nhau tuyệt đối
+	const ACTION_H := 30.0
+	var holder_h := maxf(40.0, size.y - ACTION_H - 4.0)
+	if _creature_holder != null:
+		var holder_y := 2.0 if team == GameState.TEAM_PLAYER else (ACTION_H * 0.5 + 2.0)
+		_creature_holder.position = Vector2(4.0, holder_y)
+		_creature_holder.size = Vector2(maxf(40.0, size.x - 8.0), holder_h)
+	_center_action_bar()
+
+
+func _center_action_bar() -> void:
+	if _action_bar == null or size.x <= 1.0 or size.y <= 1.0:
+		return
+	const ACTION_H := 30.0
+	var bar_min := _action_bar.get_combined_minimum_size()
+	var bar_w := maxf(bar_min.x, 1.0)
+	var bar_h := maxf(bar_min.y, 26.0)
+	_action_bar.size = Vector2(bar_w, bar_h)
+	# Luôn căn giữa tuyệt đối theo tâm X của ô đặt thẻ (và tâm model), kể cả khi ô ở kích thước nhỏ nhất
+	_action_bar.position = Vector2((size.x - bar_w) * 0.5, maxf(0.0, size.y - ACTION_H + (ACTION_H - bar_h) * 0.5))
+
+
+func bind_creature(inst: CreatureInstance, display_snapshot: Dictionary = {}) -> CreatureNode:
+	if inst == null or (display_snapshot.is_empty() and not inst.is_alive()):
 		clear_creature()
 		return null
 	if is_instance_valid(creature_node) and creature_node.creature != null and creature_node.creature.id == inst.id:
+		creature_node.creature = inst
 		_empty_label.visible = false
-		creature_node.refresh_from_instance()
-		if team == GameState.TEAM_PLAYER:
+		if display_snapshot.is_empty():
+			creature_node.refresh_from_instance()
+		else:
+			creature_node.apply_display_snapshot(display_snapshot)
+		if team == GameState.TEAM_PLAYER and _action_bar != null:
 			_action_bar.visible = true
+			_center_action_bar()
 		return creature_node
 
 	clear_creature()
 	_empty_label.visible = false
 	creature_node = CreatureNode.new()
+	creature_node.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_creature_holder.add_child(creature_node)
-	creature_node.setup(inst)
-	if team == GameState.TEAM_PLAYER:
+	creature_node.setup(inst, display_snapshot)
+	if team == GameState.TEAM_PLAYER and _action_bar != null:
 		_action_bar.visible = true
+		_center_action_bar()
 	return creature_node
 
 
@@ -160,6 +209,7 @@ func update_action_buttons(
 	]
 	_apply_skill_button_visual(can_skill, creature_node.creature)
 	_attack_btn.disabled = not can_attack
+	_center_action_bar()
 
 
 func _apply_skill_button_visual(ready: bool, inst: CreatureInstance) -> void:
@@ -170,32 +220,11 @@ func _apply_skill_button_visual(ready: bool, inst: CreatureInstance) -> void:
 
 	if ready:
 		_skill_btn.text = "✦ Kĩ năng"
-		var st_norm := StyleBoxFlat.new()
-		st_norm.bg_color = Color(0.76, 0.46, 0.08, 0.98)
-		st_norm.border_width_left = 2
-		st_norm.border_width_top = 2
-		st_norm.border_width_right = 2
-		st_norm.border_width_bottom = 2
-		st_norm.border_color = Color(1.0, 0.92, 0.36)
-		st_norm.corner_radius_top_left = 6
-		st_norm.corner_radius_top_right = 6
-		st_norm.corner_radius_bottom_left = 6
-		st_norm.corner_radius_bottom_right = 6
-
-		var st_hover := st_norm.duplicate() as StyleBoxFlat
-		st_hover.bg_color = Color(0.90, 0.58, 0.12, 1.0)
-		st_hover.border_color = Color(1.0, 0.98, 0.68)
-
-		var st_press := st_norm.duplicate() as StyleBoxFlat
-		st_press.bg_color = Color(0.62, 0.36, 0.06, 1.0)
-
-		_skill_btn.add_theme_stylebox_override("normal", st_norm)
-		_skill_btn.add_theme_stylebox_override("hover", st_hover)
-		_skill_btn.add_theme_stylebox_override("pressed", st_press)
-		_skill_btn.add_theme_color_override("font_color", Color(1.0, 0.98, 0.85))
-		_skill_btn.add_theme_color_override("font_hover_color", Color.WHITE)
-		_skill_btn.add_theme_color_override("font_outline_color", Color(0.12, 0.08, 0.04))
-		_skill_btn.add_theme_constant_override("outline_size", 3)
+		if _last_skill_ready_visual != 1:
+			_last_skill_ready_visual = 1
+			CartoonUITheme.style_small_button(_skill_btn, "sun")
+			_skill_btn.add_theme_color_override("font_outline_color", Color(1.0, 0.96, 0.80, 0.7))
+			_skill_btn.add_theme_constant_override("outline_size", 1)
 	else:
 		if inst != null and inst.skill_cooldown_left > 0:
 			_skill_btn.text = "Hồi (%dL)" % inst.skill_cooldown_left
@@ -203,55 +232,94 @@ func _apply_skill_button_visual(ready: bool, inst: CreatureInstance) -> void:
 			_skill_btn.text = "Đã dùng"
 		else:
 			_skill_btn.text = "Kĩ năng"
-		_skill_btn.remove_theme_stylebox_override("normal")
-		_skill_btn.remove_theme_stylebox_override("hover")
-		_skill_btn.remove_theme_stylebox_override("pressed")
-		_skill_btn.remove_theme_color_override("font_color")
-		_skill_btn.remove_theme_color_override("font_hover_color")
-		_skill_btn.remove_theme_color_override("font_outline_color")
-		_skill_btn.remove_theme_constant_override("outline_size")
+		if _last_skill_ready_visual != 0:
+			_last_skill_ready_visual = 0
+			CartoonUITheme.style_small_button(_skill_btn, "paper")
+			_skill_btn.remove_theme_color_override("font_outline_color")
+			_skill_btn.remove_theme_constant_override("outline_size")
+
+
+static func _ensure_skill_styles() -> void:
+	if _cached_skill_norm != null:
+		return
+	var st_norm := StyleBoxFlat.new()
+	st_norm.bg_color = Color(0.76, 0.46, 0.08, 0.98)
+	st_norm.border_width_left = 2
+	st_norm.border_width_top = 2
+	st_norm.border_width_right = 2
+	st_norm.border_width_bottom = 2
+	st_norm.border_color = Color(1.0, 0.92, 0.36)
+	st_norm.corner_radius_top_left = 6
+	st_norm.corner_radius_top_right = 6
+	st_norm.corner_radius_bottom_left = 6
+	st_norm.corner_radius_bottom_right = 6
+
+	var st_hover := st_norm.duplicate() as StyleBoxFlat
+	st_hover.bg_color = Color(0.90, 0.58, 0.12, 1.0)
+	st_hover.border_color = Color(1.0, 0.98, 0.68)
+
+	var st_press := st_norm.duplicate() as StyleBoxFlat
+	st_press.bg_color = Color(0.62, 0.36, 0.06, 1.0)
+
+	_cached_skill_norm = st_norm
+	_cached_skill_hover = st_hover
+	_cached_skill_press = st_press
+
+
+func set_map_slot_style(style_code: String) -> void:
+	if style_code.is_empty() or style_code == "none":
+		_map_slot_style = null
+	else:
+		_map_slot_style = BattlefieldMapRenderer.build_slot_style(style_code, team == GameState.TEAM_PLAYER)
+	if _bg_panel != null:
+		_set_transparent_style()
 
 
 func set_land_highlight(active: bool, color: Color = Color(0.32, 0.92, 0.50)) -> void:
 	if active:
-		_set_border_style(color, 2, Color(color.r, color.g, color.b, 0.16))
+		# Chỉ hiển thị khung ô đặt thẻ khi người chơi đang chọn / kéo thả thẻ bài xuống sân
+		if _map_slot_style != null:
+			_bg_panel.add_theme_stylebox_override("panel", _map_slot_style)
+		else:
+			_set_border_style(color, 2, Color(color.r, color.g, color.b, 0.16))
 	else:
 		_set_transparent_style()
 
 
 func _set_transparent_style() -> void:
-	var st := StyleBoxFlat.new()
-	st.bg_color = Color(0, 0, 0, 0)
-	st.border_width_left = 0
-	st.border_width_top = 0
-	st.border_width_right = 0
-	st.border_width_bottom = 0
-	_bg_panel.add_theme_stylebox_override("panel", st)
+	if _cached_transparent_style == null:
+		var st := StyleBoxFlat.new()
+		st.bg_color = Color(0, 0, 0, 0)
+		st.border_width_left = 0
+		st.border_width_top = 0
+		st.border_width_right = 0
+		st.border_width_bottom = 0
+		_cached_transparent_style = st
+	_bg_panel.add_theme_stylebox_override("panel", _cached_transparent_style)
 
 
 func _set_border_style(col: Color, width: int = 2, fill_col: Color = Color(0.10, 0.14, 0.22, 0.18)) -> void:
-	var st := StyleBoxFlat.new()
-	st.bg_color = fill_col
-	st.border_width_left = width
-	st.border_width_top = width
-	st.border_width_right = width
-	st.border_width_bottom = width
-	st.border_color = Color(col.r, col.g, col.b, 0.72)
-	st.corner_radius_top_left = 10
-	st.corner_radius_top_right = 10
-	st.corner_radius_bottom_left = 10
-	st.corner_radius_bottom_right = 10
-	_bg_panel.add_theme_stylebox_override("panel", st)
+	var key := "%s|%d|%s" % [col.to_html(), width, fill_col.to_html()]
+	if not _cached_border_styles.has(key):
+		var st := StyleBoxFlat.new()
+		st.bg_color = fill_col
+		st.border_width_left = width
+		st.border_width_top = width
+		st.border_width_right = width
+		st.border_width_bottom = width
+		st.border_color = Color(col.r, col.g, col.b, 0.72)
+		st.corner_radius_top_left = 10
+		st.corner_radius_top_right = 10
+		st.corner_radius_bottom_left = 10
+		st.corner_radius_bottom_right = 10
+		_cached_border_styles[key] = st
+	_bg_panel.add_theme_stylebox_override("panel", _cached_border_styles[key])
 
 
 func play_summon_drop_anim() -> void:
 	if not is_instance_valid(creature_node) or not is_inside_tree():
 		return
-	creature_node.pivot_offset = creature_node.size * 0.5
-	creature_node.scale = Vector2(1.32, 1.32)
-	var tw := create_tween()
-	tw.tween_property(creature_node, "scale", Vector2(0.94, 0.94), 0.12).set_ease(Tween.EASE_OUT)
-	tw.tween_property(creature_node, "scale", Vector2.ONE, 0.10).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+	creature_node.play_summon_anim()
 
 
 func _on_mouse_exited() -> void:

@@ -1,0 +1,76 @@
+MARGIN PALS FREE - ASSET LICENSE
+============================================================
+
+This license applies to the assets and accompanying data
+provided in the Margin Pals asset pack (the "Assets").
+By using the Assets, you agree to the following terms.
+
+1. LICENSE GRANT
+
+The party licensing the Assets (the "Licensor") grants you
+a non-exclusive, worldwide, perpetual, royalty-free license,
+subject to these terms, to use, reproduce, modify and
+incorporate the Assets into your own projects. A single
+lawfully acquired copy may be used in multiple projects.
+
+2. PERMITTED USE
+
+You may:
+- Use the Assets in personal, educational, non-commercial
+  and commercial projects, including games, applications,
+  websites, videos and other creative works.
+- Edit, recolor, resize, crop, animate and combine the Assets.
+- Sell, publish and distribute finished projects containing
+  the Assets, without additional royalties to the Licensor.
+- Share the necessary working files privately with team
+  members or contractors solely for collaboration on your
+  licensed projects. They may not reuse those files for
+  unrelated projects without their own license.
+
+3. RESTRICTIONS
+
+You may not:
+- Resell, give away, upload or otherwise redistribute the
+  Assets, in original or modified form, as standalone assets,
+  asset packs, stock graphics or reusable asset libraries.
+- Distribute the Assets in a product or template whose main
+  purpose is to provide reusable access to the Assets.
+- Sublicense or transfer the Assets as an independent asset
+  license, except for the limited project collaboration
+  and finished-project distribution allowed above.
+- Claim authorship of the original Assets or imply that the
+  Licensor endorses your project.
+
+You may include the Assets in your finished projects in the
+form reasonably necessary for those projects to function.
+Do not offer the source Assets separately for download.
+
+4. ATTRIBUTION
+
+Attribution is appreciated but not required.
+You may credit the pack as "Margin Pals - Icons & UI Asset Pack."
+
+5. OWNERSHIP
+
+This license grants permission to use the Assets. It does
+not transfer ownership or any intellectual property rights
+in the original Assets. All rights not expressly granted
+under this license remain with their respective holders.
+You retain your rights in your own original project content.
+
+6. WARRANTY AND LIABILITY
+
+The Assets are provided "as is", without warranties, to
+the extent permitted by applicable law. To the extent
+permitted by applicable law, the Licensor is not liable
+for losses or damages arising from use of the Assets.
+Nothing in this license limits rights or remedies that
+cannot lawfully be excluded or restricted.
+
+7. TERMINATION
+
+The permissions granted by this license terminate if you
+breach its terms. You must then stop using and distributing
+the Assets unless the Licensor restores your license.
+
+============================================================

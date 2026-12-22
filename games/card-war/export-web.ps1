@@ -11,6 +11,48 @@ if (-not (Test-Path $tplDir)) {
     exit 1
 }
 
+$presetFile = Join-Path $projectDir "export_presets.cfg"
+if (-not (Test-Path $presetFile)) {
+    Write-Host "Creating default Single-Threaded Web export_presets.cfg ..."
+    @'
+[preset.0]
+
+name="Web"
+platform="Web"
+runnable=true
+advanced_options=false
+dedicated_server=false
+custom_features=""
+export_filter="all_resources"
+include_filter=""
+exclude_filter=""
+export_path="../web-export/index.html"
+patches=PackedStringArray()
+encryption_include_filters=""
+encryption_exclude_filters=""
+seed=0
+encrypt_pck=false
+encrypt_directory=false
+script_export_mode=2
+
+[preset.0.options]
+
+custom_template/debug=""
+custom_template/release=""
+variant/extensions_support=false
+variant/thread_support=false
+vram_texture_compression/for_desktop=true
+vram_texture_compression/for_mobile=false
+html/export_icon=true
+html/custom_html_shell=""
+html/head_include=""
+html/canvas_resize_policy=2
+html/focus_canvas_on_start=true
+html/experimental_virtual_keyboard=false
+progressive_web_app/enabled=false
+'@ | Set-Content -Path $presetFile -Encoding UTF8
+}
+
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 Write-Host "Exporting Card War HTML5 (Single-Threaded) -> $outHtml ..."
 & $godot --headless --path $projectDir --export-release "Web" $outHtml
