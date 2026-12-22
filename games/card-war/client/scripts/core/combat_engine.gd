@@ -111,6 +111,9 @@ func can_summon_creature(team: String, hand_index: int, land_index: int) -> Dict
 	if existing != null and existing.is_alive():
 		if not existing.summoned_this_turn:
 			return {"ok": false, "reason": "Ô Land này đã có quái vật từ lượt trước"}
+		if existing.is_blocked(StatusRegistry.BLOCK_RECALL):
+			var block_reason := "Quái vật đang bị Choáng, không thể thay thế!" if existing.has_status(StatusRegistry.STUN) else "Quái vật đang bị Trói chân, không thể thay thế!"
+			return {"ok": false, "reason": block_reason}
 		# Cho phép kéo thả thay thế quái vật vừa đặt trong lượt (nếu tay không bị kẹt)
 
 	return {"ok": true, "reason": ""}
@@ -154,6 +157,8 @@ func can_recall_creature(team: String, land_index: int) -> bool:
 		return false
 	var inst := state.get_creature_at(team, land_index)
 	if inst == null or not inst.is_alive() or not inst.summoned_this_turn:
+		return false
+	if inst.is_blocked(StatusRegistry.BLOCK_RECALL):
 		return false
 	return true
 
@@ -265,8 +270,9 @@ func can_activate_skill(team: String, creature_id: String, target_id: String = "
 	var has_custom := c.def.has_custom_skill_spec()
 	if (c.def.skill_code.is_empty() or c.def.skill_code == "NONE") and not has_custom:
 		return {"ok": false, "reason": "Quái vật không có kĩ năng đặc biệt"}
-	if c.has_status("SKILL_LOCK"):
-		return {"ok": false, "reason": "Kĩ năng đang bị khóa!"}
+	if c.is_blocked(StatusRegistry.BLOCK_SKILL):
+		var reason := "Quái vật đang bị Choáng!" if c.has_status(StatusRegistry.STUN) else "Kĩ năng đang bị khóa!"
+		return {"ok": false, "reason": reason}
 	if c.skill_used_this_turn:
 		return {"ok": false, "reason": "Đã dùng kĩ năng trong lượt này"}
 	if c.has_attacked_this_turn:
@@ -423,6 +429,9 @@ func can_attack_with_creature(team: String, creature_id: String) -> Dictionary:
 		return {"ok": false, "reason": "Quái vật không hợp lệ"}
 	if c.has_attacked_this_turn:
 		return {"ok": false, "reason": "Quái vật này đã tấn công trong lượt rồi"}
+	if c.is_blocked(StatusRegistry.BLOCK_ATTACK):
+		var reason := "Quái vật đang bị Choáng, không thể tấn công!" if c.has_status(StatusRegistry.STUN) else "Quái vật đang bị cấm tấn công!"
+		return {"ok": false, "reason": reason}
 
 	return {"ok": true, "reason": ""}
 
@@ -446,11 +455,12 @@ func attack_opposite_land(team: String, creature_id: String) -> bool:
 	if target != null and target.is_alive():
 		attack_executed.emit(attacker.id, target.id, attacker.land_index, false)
 		_trigger_passive_event(attacker, "ON_ATTACK", target.id)
+		var target_silenced := target.is_blocked(StatusRegistry.BLOCK_PASSIVE)
 		_apply_damage_with_event(target, dmg, false, "ATTACK")
 		# Nội tại phản độc VENOM_SKIN hoặc passive_spec ON_HIT
 		if target.is_alive():
 			_trigger_passive_event(target, "ON_HIT", attacker.id)
-		if target.def.passive_code == "VENOM_SKIN" and attacker.is_alive():
+		if target.def.passive_code == "VENOM_SKIN" and not target_silenced and attacker.is_alive():
 			_apply_status_with_event(attacker, "POISON", 2, 3)
 	else:
 		# Land đối diện trống -> đánh trực tiếp vào Máu Chủ Tướng đối phương!
@@ -525,9 +535,12 @@ func _begin_turn(team: String) -> void:
 
 		var tick_events := EffectResolver.tick_statuses(c)
 		for ev in tick_events:
-			creature_damaged.emit(c.id, int(ev["hp_damage"]), int(ev["shield_absorbed"]), str(ev["status_type"]))
-			if bool(ev["died"]):
-				_handle_creature_death(c)
+			if str(ev.get("kind", "DAMAGE")) == "HEAL":
+				creature_healed.emit(c.id, int(ev.get("amount", 0)))
+			else:
+				creature_damaged.emit(c.id, int(ev["hp_damage"]), int(ev["shield_absorbed"]), str(ev["status_type"]))
+				if bool(ev["died"]):
+					_handle_creature_death(c, bool(ev.get("was_silenced", false)))
 		if c.is_alive():
 			_trigger_passive_event(c, "ON_TURN_START", "")
 
@@ -550,7 +563,7 @@ func _lock_summoned_creatures(team: String) -> void:
 		c.summoned_this_turn = false
 		if c.pending_summon_passive:
 			c.pending_summon_passive = false
-			if c.def.has_custom_passive_spec() and str(c.def.passive_spec.get("trigger", "ON_SUMMON")) == "ON_SUMMON":
+			if not c.is_blocked(StatusRegistry.BLOCK_PASSIVE) and c.def.has_custom_passive_spec() and str(c.def.passive_spec.get("trigger", "ON_SUMMON")) == "ON_SUMMON":
 				_execute_skill_spec(c, c.def.passive_spec, "", false)
 
 
@@ -587,6 +600,8 @@ func _apply_passive_on_summon(c: CreatureInstance) -> void:
 
 func _trigger_passive_event(c: CreatureInstance, trigger_name: String, context_target_id: String = "") -> void:
 	if c == null or not c.def.has_custom_passive_spec():
+		return
+	if c.is_blocked(StatusRegistry.BLOCK_PASSIVE):
 		return
 	if str(c.def.passive_spec.get("trigger", "ON_SUMMON")) != trigger_name:
 		return
@@ -696,7 +711,7 @@ func _stat_value(c: CreatureInstance, stat: String) -> int:
 		"ATK":
 			return c.get_effective_atk()
 		"DEF":
-			return c.defense
+			return c.get_effective_defense()
 		_:
 			return c.hp
 
@@ -827,28 +842,35 @@ func _execute_spell_effects(team: String, card: CardDef, targets: Array[Creature
 
 
 func _apply_damage_with_event(target: CreatureInstance, raw_dmg: int, armor_pierce: bool, source_type: String) -> void:
-	var res := EffectResolver.apply_damage(target, raw_dmg, armor_pierce)
+	var res := EffectResolver.apply_damage(target, raw_dmg, armor_pierce, EffectResolver.normalize_channel(source_type))
 	if bool(res.get("immune", false)):
-		creature_immune.emit(target.id, str(res.get("immune_type", "DAMAGE_IMMUNE")))
+		creature_immune.emit(target.id, str(res.get("immune_type", StatusRegistry.DAMAGE_IMMUNE)))
 		return
 	creature_damaged.emit(target.id, int(res["hp_damage"]), int(res["shield_absorbed"]), source_type)
 	if bool(res["died"]):
-		_handle_creature_death(target)
+		_handle_creature_death(target, bool(res.get("was_silenced", false)))
 
 
 func _apply_status_with_event(target: CreatureInstance, status_type: String, turns: int, value: int, charges: int = 0) -> void:
-	var res := EffectResolver.apply_status(target, status_type, turns, value, charges)
+	var norm_type := status_type.to_upper()
+	var res := EffectResolver.apply_status(target, norm_type, turns, value, charges)
 	if bool(res["immune"]):
-		creature_immune.emit(target.id, status_type)
+		creature_immune.emit(target.id, norm_type)
 	elif bool(res["applied"]):
-		creature_status_applied.emit(target.id, status_type, turns, value if charges <= 0 else charges)
+		var eff_val := value
+		if eff_val <= 0:
+			var def_val := StatusRegistry.get_default_value(norm_type)
+			if def_val > 0:
+				eff_val = def_val
+		creature_status_applied.emit(target.id, norm_type, turns, eff_val if charges <= 0 else charges)
 
 
-func _handle_creature_death(c: CreatureInstance) -> void:
+func _handle_creature_death(c: CreatureInstance, was_silenced: bool = false) -> void:
 	var dead_land := c.land_index
 	var dead_team := c.team
 	state.set_creature_at(dead_team, dead_land, null)
-	_trigger_passive_event(c, "ON_DEATH", "")
+	if not was_silenced:
+		_trigger_passive_event(c, "ON_DEATH", "")
 	creature_died.emit(dead_team, dead_land, c.id)
 
 

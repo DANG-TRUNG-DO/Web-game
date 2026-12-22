@@ -793,25 +793,8 @@ func _process_anim_queue() -> void:
 				if _creature_nodes.has(cid) and is_instance_valid(_creature_nodes[cid]):
 					var node: CreatureNode = _creature_nodes[cid]
 					var st_t := str(ev["status_type"])
-					var txt := "THIÊU ĐỐT!"
-					var st_col := Color(1.0, 0.56, 0.18)
-					match st_t:
-						"BURN":
-							txt = "THIÊU ĐỐT!"
-						"POISON":
-							txt = "TRÚNG ĐỘC!"
-							st_col = Color(0.56, 0.94, 0.34)
-						"DAMAGE_IMMUNE":
-							txt = "MIỄN SÁT THƯƠNG!"
-							st_col = Color(0.50, 0.92, 1.0)
-						"SPELL_IMMUNE":
-							txt = "KHÁNG PHÉP!"
-							st_col = Color(0.76, 0.62, 1.0)
-						"SKILL_LOCK":
-							txt = "KHÓA KĨ NĂNG!"
-							st_col = Color(1.0, 0.36, 0.42)
-						_:
-							txt = st_t
+					var txt := StatusRegistry.get_floating_text(st_t)
+					var st_col := StatusRegistry.get_color(st_t)
 					FloatingText.spawn(_fx_layer, node.get_fx_center() + Vector2(0, -34), txt, st_col)
 					await get_tree().create_timer(0.16).timeout
 					if is_instance_valid(node):
@@ -830,10 +813,12 @@ func _process_anim_queue() -> void:
 					var node: CreatureNode = _creature_nodes[cid]
 					var im_t := str(ev.get("status_type", ""))
 					var im_txt := "MIỄN NHIỄM!"
-					if im_t == "DAMAGE_IMMUNE":
+					if im_t == StatusRegistry.DAMAGE_IMMUNE:
 						im_txt = "MIỄN SÁT THƯƠNG!"
-					elif im_t == "SPELL_IMMUNE":
+					elif im_t == StatusRegistry.SPELL_IMMUNE:
 						im_txt = "KHÁNG PHÉP!"
+					elif StatusRegistry.is_known(im_t):
+						im_txt = "MIỄN %s!" % StatusRegistry.get_label(im_t)
 					FloatingText.spawn(_fx_layer, node.get_fx_center() + Vector2(0, -34), im_txt, Color(0.50, 0.90, 1.0))
 					await get_tree().create_timer(0.12).timeout
 			"death":
@@ -1316,7 +1301,7 @@ func _on_attack_all_pressed() -> void:
 		if _engine.turn_manager.is_game_over():
 			break
 		var c := _engine.state.get_creature_at(GameState.TEAM_PLAYER, i)
-		if c != null and c.is_alive() and not c.has_attacked_this_turn:
+		if c != null and c.is_alive() and bool(_engine.can_attack_with_creature(GameState.TEAM_PLAYER, c.id)["ok"]):
 			if _engine.attack_opposite_land(GameState.TEAM_PLAYER, c.id):
 				attacked = true
 	if attacked and not _engine.turn_manager.is_game_over():
@@ -1326,7 +1311,7 @@ func _on_attack_all_pressed() -> void:
 func _has_any_ready_attacker() -> bool:
 	for i in range(GameState.LAND_COUNT):
 		var c := _engine.state.get_creature_at(GameState.TEAM_PLAYER, i)
-		if c != null and c.is_alive() and not c.has_attacked_this_turn:
+		if c != null and c.is_alive() and bool(_engine.can_attack_with_creature(GameState.TEAM_PLAYER, c.id)["ok"]):
 			return true
 	return false
 
@@ -1537,9 +1522,15 @@ func _update_controls_enabled() -> void:
 		return
 	var active := _can_player_act()
 	var blocked_t1 := _engine.is_first_turn_attack_blocked(GameState.TEAM_PLAYER)
+	var has_ready := (not blocked_t1) and _has_any_ready_attacker()
 	_end_turn_btn.disabled = not active
-	_attack_all_btn.disabled = (not active) or blocked_t1
-	_attack_all_btn.tooltip_text = "Người chơi đi trước không được tấn công ở Lượt 1" if blocked_t1 else "Cho tất cả quái vật sẵn sàng đồng loạt tấn công"
+	_attack_all_btn.disabled = (not active) or blocked_t1 or (not has_ready)
+	if blocked_t1:
+		_attack_all_btn.tooltip_text = "Người chơi đi trước không được tấn công ở Lượt 1"
+	elif not has_ready:
+		_attack_all_btn.tooltip_text = "Không có quái vật nào sẵn sàng tấn công"
+	else:
+		_attack_all_btn.tooltip_text = "Cho tất cả quái vật sẵn sàng đồng loạt tấn công"
 
 
 func _show_result_overlay(winner: String, summary: Dictionary) -> void:

@@ -89,8 +89,15 @@ public class PvpCombatEngine {
         if (cDef == null) return fail("Không tìm thấy dữ liệu quái vật: " + creatureCode);
 
         PvpCreatureInstance existing = getCreatureAt(team, landIndex);
-        if (existing != null && existing.isAlive() && !existing.isSummonedThisTurn()) {
-            return fail("Ô Land này đã có quái vật từ lượt trước");
+        if (existing != null && existing.isAlive()) {
+            if (!existing.isSummonedThisTurn()) {
+                return fail("Ô Land này đã có quái vật từ lượt trước");
+            }
+            if (existing.isBlocked(PvpStatusRegistry.BLOCK_RECALL)) {
+                return fail(existing.hasStatus(PvpStatusRegistry.STUN)
+                        ? "Quái vật đang bị Choáng, không thể thay thế!"
+                        : "Quái vật đang bị Trói chân, không thể thay thế!");
+            }
         }
 
         List<Map<String, Object>> events = new ArrayList<>();
@@ -119,6 +126,11 @@ public class PvpCombatEngine {
         PvpCreatureInstance inst = getCreatureAt(team, landIndex);
         if (inst == null || !inst.isAlive() || !inst.isSummonedThisTurn()) {
             return fail("Không thể thu hồi quái vật này");
+        }
+        if (inst.isBlocked(PvpStatusRegistry.BLOCK_RECALL)) {
+            return fail(inst.hasStatus(PvpStatusRegistry.STUN)
+                    ? "Quái vật đang bị Choáng, không thể thu hồi!"
+                    : "Quái vật đang bị Trói chân, không thể thu hồi!");
         }
         if (getDeck(team).getHand().size() >= PvpDeckManager.HAND_LIMIT) {
             return fail("Tay đã đầy");
@@ -221,7 +233,11 @@ public class PvpCombatEngine {
         if ((skillCode == null || skillCode.isBlank() || "NONE".equals(skillCode)) && !hasCustomSpec) {
             return fail("Quái vật không có kĩ năng đặc biệt");
         }
-        if (c.hasStatus("SKILL_LOCK")) return fail("Kĩ năng đang bị khóa!");
+        if (c.isBlocked(PvpStatusRegistry.BLOCK_SKILL)) {
+            return fail(c.hasStatus(PvpStatusRegistry.STUN)
+                    ? "Quái vật đang bị Choáng!"
+                    : "Kĩ năng đang bị khóa!");
+        }
         if (c.isSkillUsedThisTurn()) return fail("Đã dùng kĩ năng trong lượt này");
         if (c.isHasAttackedThisTurn()) return fail("Chỉ được dùng kĩ năng trước khi tấn công");
         String usageMode = hasCustomSpec ? str(skillSpec.get("usageMode")) : "COOLDOWN";
@@ -370,6 +386,11 @@ public class PvpCombatEngine {
         if (attacker.isHasAttackedThisTurn()) {
             return fail("Quái vật này đã tấn công trong lượt rồi");
         }
+        if (attacker.isBlocked(PvpStatusRegistry.BLOCK_ATTACK)) {
+            return fail(attacker.hasStatus(PvpStatusRegistry.STUN)
+                    ? "Quái vật đang bị Choáng, không thể tấn công!"
+                    : "Quái vật đang bị cấm tấn công!");
+        }
 
         List<Map<String, Object>> events = new ArrayList<>();
         lockSummonedCreatures(team, events);
@@ -389,11 +410,12 @@ public class PvpCombatEngine {
                     "hitHero", false
             ));
             triggerPassiveEvent(attacker, "ON_ATTACK", target.getId(), events);
+            boolean targetSilenced = target.isBlocked(PvpStatusRegistry.BLOCK_PASSIVE);
             applyDamageWithEvent(target, dmg, false, "ATTACK", events);
             if (target.isAlive()) {
                 triggerPassiveEvent(target, "ON_HIT", attacker.getId(), events);
             }
-            if ("VENOM_SKIN".equals(target.getDef().getPassiveCode()) && attacker.isAlive()) {
+            if ("VENOM_SKIN".equals(target.getDef().getPassiveCode()) && !targetSilenced && attacker.isAlive()) {
                 applyStatusWithEvent(attacker, "POISON", 2, 3, events);
             }
         } else {
@@ -429,7 +451,9 @@ public class PvpCombatEngine {
         for (int i = 0; i < LAND_COUNT; i++) {
             if (isGameOver()) break;
             PvpCreatureInstance attacker = getCreatureAt(team, i);
-            if (attacker != null && attacker.isAlive() && !attacker.isHasAttackedThisTurn()) {
+            if (attacker != null && attacker.isAlive()
+                    && !attacker.isHasAttackedThisTurn()
+                    && !attacker.isBlocked(PvpStatusRegistry.BLOCK_ATTACK)) {
                 ActionOutcome stepOutcome = attackWithCreature(team, attacker.getId());
                 if (stepOutcome.ok()) {
                     anyAttacked = true;
@@ -488,17 +512,25 @@ public class PvpCombatEngine {
                 c.setSkillCooldownLeft(c.getSkillCooldownLeft() - 1);
             }
             for (PvpEffectResolver.StatusTickEvent tick : PvpEffectResolver.tickStatuses(c)) {
-                events.add(Map.of(
-                        "event", "CREATURE_DAMAGED",
-                        "creatureId", c.getId(),
-                        "hpDamage", tick.hpDamage(),
-                        "shieldAbsorbed", tick.shieldAbsorbed(),
-                        "hpAfter", c.getHp(),
-                        "shieldAfter", c.getShield(),
-                        "sourceType", tick.statusType()
-                ));
-                if (tick.died()) {
-                    handleCreatureDeath(c, events);
+                if ("HEAL".equals(tick.kind())) {
+                    events.add(Map.of(
+                            "event", "CREATURE_HEALED",
+                            "creatureId", c.getId(),
+                            "amount", tick.healAmount()
+                    ));
+                } else {
+                    events.add(Map.of(
+                            "event", "CREATURE_DAMAGED",
+                            "creatureId", c.getId(),
+                            "hpDamage", tick.hpDamage(),
+                            "shieldAbsorbed", tick.shieldAbsorbed(),
+                            "hpAfter", c.getHp(),
+                            "shieldAfter", c.getShield(),
+                            "sourceType", tick.statusType()
+                    ));
+                    if (tick.died()) {
+                        handleCreatureDeath(c, tick.wasSilenced(), events);
+                    }
                 }
             }
             if (c.isAlive()) {
@@ -556,6 +588,7 @@ public class PvpCombatEngine {
 
     private void triggerPassiveEvent(PvpCreatureInstance c, String triggerName, String contextTargetId, List<Map<String, Object>> events) {
         if (c == null) return;
+        if (c.isBlocked(PvpStatusRegistry.BLOCK_PASSIVE)) return;
         Map<String, Object> pSpec = c.getDef().getPassiveSpec();
         if (pSpec == null || str(pSpec.get("effectType")).isEmpty()) return;
         String trig = str(pSpec.get("trigger"));
@@ -635,7 +668,7 @@ public class PvpCombatEngine {
     private int statValue(PvpCreatureInstance c, String stat) {
         return switch (stat) {
             case "ATK" -> c.getEffectiveAtk();
-            case "DEF" -> c.getDefense();
+            case "DEF" -> c.getEffectiveDefense();
             default -> c.getHp();
         };
     }
@@ -799,7 +832,8 @@ public class PvpCombatEngine {
     }
 
     private void applyDamageWithEvent(PvpCreatureInstance target, int rawDmg, boolean armorPierce, String sourceType, List<Map<String, Object>> events) {
-        PvpEffectResolver.DamageResult res = PvpEffectResolver.applyDamage(target, rawDmg, armorPierce);
+        PvpEffectResolver.DamageResult res = PvpEffectResolver.applyDamage(
+                target, rawDmg, armorPierce, PvpEffectResolver.normalizeChannel(sourceType));
         if (res.immune()) {
             events.add(Map.of("event", "CREATURE_IMMUNE", "creatureId", target.getId(), "statusType", res.immuneType()));
             return;
@@ -814,7 +848,7 @@ public class PvpCombatEngine {
                 "sourceType", sourceType
         ));
         if (res.died()) {
-            handleCreatureDeath(target, events);
+            handleCreatureDeath(target, res.wasSilenced(), events);
         }
     }
 
@@ -823,17 +857,27 @@ public class PvpCombatEngine {
     }
 
     private void applyStatusWithEvent(PvpCreatureInstance target, String statusType, int turns, int value, int charges, List<Map<String, Object>> events) {
-        PvpEffectResolver.StatusApplyResult res = PvpEffectResolver.applyStatus(target, statusType, turns, value, charges);
+        String normType = statusType == null ? "" : statusType.toUpperCase(java.util.Locale.ROOT);
+        PvpEffectResolver.StatusApplyResult res = PvpEffectResolver.applyStatus(target, normType, turns, value, charges);
         if (res.immune()) {
-            events.add(Map.of("event", "CREATURE_IMMUNE", "creatureId", target.getId(), "statusType", statusType));
+            events.add(Map.of("event", "CREATURE_IMMUNE", "creatureId", target.getId(), "statusType", normType));
         } else if (res.applied()) {
-            events.add(Map.of("event", "CREATURE_STATUS_APPLIED", "creatureId", target.getId(), "statusType", statusType, "turns", turns, "value", charges > 0 ? charges : value));
+            int effVal = value;
+            if (effVal <= 0) {
+                int defVal = PvpStatusRegistry.getDefaultValue(normType);
+                if (defVal > 0) {
+                    effVal = defVal;
+                }
+            }
+            events.add(Map.of("event", "CREATURE_STATUS_APPLIED", "creatureId", target.getId(), "statusType", normType, "turns", turns, "value", charges > 0 ? charges : effVal));
         }
     }
 
-    private void handleCreatureDeath(PvpCreatureInstance c, List<Map<String, Object>> events) {
+    private void handleCreatureDeath(PvpCreatureInstance c, boolean wasSilenced, List<Map<String, Object>> events) {
         setCreatureAt(c.getTeam(), c.getLandIndex(), null);
-        triggerPassiveEvent(c, "ON_DEATH", "", events);
+        if (!wasSilenced) {
+            triggerPassiveEvent(c, "ON_DEATH", "", events);
+        }
         events.add(Map.of("event", "CREATURE_DIED", "team", c.getTeam(), "landIndex", c.getLandIndex(), "creatureId", c.getId()));
     }
 
@@ -946,7 +990,8 @@ public class PvpCombatEngine {
         if (c == null) {
             sb.append("|_");
         } else {
-            sb.append('|').append(c.getId()).append(':').append(c.getHp()).append(':').append(c.getShield()).append(':').append(c.getAtk());
+            sb.append('|').append(c.getId()).append(':').append(c.getHp()).append(':').append(c.getShield())
+                    .append(':').append(c.getEffectiveAtk()).append(':').append(c.getEffectiveDefense());
         }
     }
 
@@ -1018,6 +1063,9 @@ public class PvpCombatEngine {
             c.setSummonedThisTurn(false);
             if (c.isPendingSummonPassive()) {
                 c.setPendingSummonPassive(false);
+                if (c.isBlocked(PvpStatusRegistry.BLOCK_PASSIVE)) {
+                    continue;
+                }
                 Map<String, Object> pSpec = c.getDef().getPassiveSpec();
                 if (pSpec != null && !str(pSpec.get("effectType")).isEmpty()) {
                     String trig = str(pSpec.get("trigger"));

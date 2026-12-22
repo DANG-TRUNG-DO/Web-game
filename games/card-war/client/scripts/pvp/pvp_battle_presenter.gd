@@ -303,10 +303,10 @@ func compute_local_state_hash(server_active_team: String, server_step: String) -
 	])
 	for i in range(GameState.LAND_COUNT):
 		var c := st.get_creature_at(GameState.TEAM_PLAYER, i)
-		parts.append("_" if c == null else "%s:%d:%d:%d" % [c.id, c.hp, c.shield, c.atk])
+		parts.append("_" if c == null else "%s:%d:%d:%d:%d" % [c.id, c.hp, c.shield, c.get_effective_atk(), c.get_effective_defense()])
 	for i in range(GameState.LAND_COUNT):
 		var c := st.get_creature_at(GameState.TEAM_ENEMY, i)
-		parts.append("_" if c == null else "%s:%d:%d:%d" % [c.id, c.hp, c.shield, c.atk])
+		parts.append("_" if c == null else "%s:%d:%d:%d:%d" % [c.id, c.hp, c.shield, c.get_effective_atk(), c.get_effective_defense()])
 	parts.append(",".join(PackedStringArray(_hand_instance_ids)))
 	parts.append(str(_enemy_hand_count))
 	var canonical := "|".join(parts)
@@ -330,6 +330,7 @@ func hydrate_creature(raw: Variant, local_team: String, land_idx: int) -> Creatu
 	inst.hp = int(d.get("hp", c_def.base_hp))
 	inst.atk = int(d.get("atk", c_def.base_atk))
 	inst.defense = int(d.get("defense", c_def.base_def))
+	inst.temp_atk_bonus_this_turn = int(d.get("tempAtkBonusThisTurn", 0))
 	inst.shield = int(d.get("shield", 0))
 	inst.summoned_this_turn = bool(d.get("summonedThisTurn", false))
 	inst.has_attacked_this_turn = bool(d.get("hasAttackedThisTurn", false))
@@ -337,9 +338,29 @@ func hydrate_creature(raw: Variant, local_team: String, land_idx: int) -> Creatu
 	inst.skill_cooldown_left = int(d.get("skillCooldownLeft", 0))
 	inst.skill_used_in_match = bool(d.get("skillUsedInMatch", false))
 	inst.statuses.clear()
-	for s in d.get("statuses", []):
-		if s is Dictionary:
-			inst.statuses.append(s)
+	var raw_statuses: Variant = d.get("statuses", [])
+	if raw_statuses is Array:
+		for s in raw_statuses:
+			if s is Dictionary:
+				inst.statuses.append(s.duplicate(true))
+	inst.stat_modifiers.clear()
+	var raw_mods: Variant = d.get("statModifiers", [])
+	if raw_mods is Array:
+		for m in raw_mods:
+			if m is Dictionary:
+				var m_stat := str(m.get("stat", "ATK")).to_upper()
+				var m_op := str(m.get("op", "ADD")).to_upper()
+				var m_val := int(m.get("value", 0))
+				var default_timing := StatusRegistry.TICK_TURN_START if (m_stat == "DEF" and m_op == "ADD" and m_val > 0) else StatusRegistry.TICK_TURN_END
+				inst.stat_modifiers.append({
+					"id": str(m.get("id", "")),
+					"stat": m_stat,
+					"op": m_op,
+					"value": m_val,
+					"turns": int(m.get("turns", 0)),
+					"tick_timing": str(m.get("tickTiming", m.get("tick_timing", default_timing))).to_upper(),
+					"source": str(m.get("source", "")),
+				})
 	return inst
 
 

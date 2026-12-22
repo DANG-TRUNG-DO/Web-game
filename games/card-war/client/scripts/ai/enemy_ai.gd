@@ -58,7 +58,7 @@ static func execute_ai_turn(engine: CombatEngine, catalog: CatalogData) -> void:
 		if engine.turn_manager.is_game_over():
 			break
 		var c := state.get_creature_at(team, land_idx)
-		if c != null and c.is_alive() and not c.has_attacked_this_turn:
+		if c != null and c.is_alive() and bool(engine.can_attack_with_creature(team, c.id)["ok"]):
 			engine.attack_opposite_land(team, c.id)
 
 
@@ -117,7 +117,7 @@ static func pick_next_spell(state: GameState, team: String) -> Dictionary:
 					target_id = wounded.id
 					score = 18.0 + float(max_hp_amt)
 				elif heal_amt > 0:
-					if wounded.hp >= wounded.max_hp:
+					if wounded.hp >= wounded.max_hp or wounded.is_blocked(StatusRegistry.BLOCK_HEAL):
 						continue
 					target_id = wounded.id
 					score = 24.0 + float(mini(heal_amt, wounded.max_hp - wounded.hp))
@@ -148,7 +148,7 @@ static func _pick_ai_skill_target(state: GameState, team: String, caster: Creatu
 		if eff == "SKILL_LOCK":
 			for e in enemies:
 				var has_skill := (e.def.has_custom_skill_spec() or (not e.def.skill_code.is_empty() and e.def.skill_code != "NONE"))
-				if has_skill and not e.has_status("SKILL_LOCK") and e.skill_cooldown_left <= 0:
+				if has_skill and not e.is_blocked(StatusRegistry.BLOCK_SKILL) and e.skill_cooldown_left <= 0:
 					return e.id
 		return _pick_lowest_hp(enemies).id
 	elif tm == "MANUAL_ALLY":
@@ -191,7 +191,7 @@ static func _pick_best_land_to_summon(state: GameState, team: String, empty_land
 static func _pick_highest_atk(creatures: Array[CreatureInstance]) -> CreatureInstance:
 	var best := creatures[0]
 	for c in creatures:
-		if c.atk > best.atk:
+		if c.get_effective_atk() > best.get_effective_atk():
 			best = c
 	return best
 

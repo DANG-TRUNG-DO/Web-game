@@ -241,7 +241,7 @@ static func capture_snapshot(inst: CreatureInstance) -> Dictionary:
 		"hp": inst.hp,
 		"max_hp": inst.max_hp,
 		"atk": inst.get_effective_atk(),
-		"defense": inst.defense,
+		"defense": inst.get_effective_defense(),
 		"shield": inst.shield,
 		"statuses": cloned_statuses,
 		"has_attacked": inst.has_attacked_this_turn,
@@ -269,7 +269,7 @@ func apply_display_snapshot(snap: Dictionary) -> void:
 		_disp_hp = creature.hp
 		_disp_max_hp = creature.max_hp
 		_disp_atk = creature.get_effective_atk()
-		_disp_defense = creature.defense
+		_disp_defense = creature.get_effective_defense()
 		_disp_shield = creature.shield
 		_disp_statuses = []
 		for s in creature.statuses:
@@ -366,20 +366,7 @@ func _apply_display_ui() -> void:
 			var st_turns := int(s.get("turns", 0))
 			var st_charges := int(s.get("charges", 0))
 			var suffix := "(%dL)" % st_turns if st_turns > 0 else ("(%d lần)" % st_charges if st_charges > 0 else "")
-			var label := "TRẠNG THÁI"
-			match st_type:
-				"BURN":
-					label = "THIÊU ĐỐT"
-				"POISON":
-					label = "ĐỘC"
-				"DAMAGE_IMMUNE":
-					label = "MIỄN ST"
-				"SPELL_IMMUNE":
-					label = "KHÁNG PHÉP"
-				"SKILL_LOCK":
-					label = "KHÓA KN"
-				_:
-					label = st_type
+			var label := StatusRegistry.get_label(st_type)
 			chips.append("%s%s" % [label, suffix])
 		_status_label.text = " ".join(chips)
 
