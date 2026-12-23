@@ -55,6 +55,10 @@ var _grave_title_lbl: Label
 var _grave_list_box: VBoxContainer
 var _pending_revive_hand_index: int = -1
 var _pending_revive_grave_id: String = ""
+var _pending_tribute_hand_index: int = -1
+var _pending_tribute_land_index: int = -1
+var _pending_tribute_lands: Array[int] = []
+var _recent_player_sacrifice_ids: PackedStringArray = PackedStringArray()
 
 var _hand_container: HBoxContainer
 var _hand_card_uis: Array[CardUI] = []
@@ -550,6 +554,7 @@ func _start_stage(stage_index: int) -> void:
 	)
 	_engine.hand_updated.connect(_on_hand_updated)
 	_engine.creature_summoned.connect(_on_creature_summoned)
+	_engine.creature_sacrificed.connect(_on_creature_sacrificed)
 	_engine.creature_recalled.connect(_on_creature_recalled)
 	_engine.spell_cast.connect(_on_spell_cast)
 	_engine.skill_activated.connect(_on_skill_activated)
@@ -646,6 +651,9 @@ func _on_turn_changed(team: String, turn_num: int) -> void:
 	_selected_hand_index = -1
 	_pending_skill_caster_id = ""
 	_pending_spell_targets = PackedStringArray()
+	_pending_tribute_hand_index = -1
+	_pending_tribute_land_index = -1
+	_pending_tribute_lands.clear()
 	_banner_label.text = "LƯỢT CỦA BẠN (Lượt %d) — Tự động rút 1 lá!" % turn_num if team == GameState.TEAM_PLAYER else "LƯỢT ĐỐI THỦ (Lượt %d)" % turn_num
 	_refresh_hud()
 	_rebuild_hand()
@@ -656,6 +664,23 @@ func _on_hand_updated(team: String) -> void:
 	if team == GameState.TEAM_PLAYER and not _is_animating and not _ai_running:
 		_rebuild_hand()
 		_refresh_hud()
+
+
+func _on_creature_sacrificed(team: String, land_idx: int, creature_id: String, stars: int) -> void:
+	if team == GameState.TEAM_ENEMY:
+		_enqueue_anim({
+			"type": "sacrifice",
+			"team": team,
+			"land_index": land_idx,
+			"creature_id": creature_id,
+			"stars": stars,
+		})
+	else:
+		_recent_player_sacrifice_ids.append(creature_id)
+		if land_idx >= 0 and land_idx < _player_land_slots.size():
+			var slot := _player_land_slots[land_idx]
+			var center := slot.get_global_rect().get_center()
+			FloatingText.spawn(_fx_layer, center + Vector2(0, -18), "HI SINH! (-%d★)" % stars, Color(1.0, 0.56, 0.16))
 
 
 func _on_creature_summoned(team: String, land_idx: int, inst: CreatureInstance) -> void:
@@ -841,6 +866,10 @@ func _on_creature_immune(creature_id: String, status_type: String) -> void:
 
 
 func _on_creature_died(_team: String, _land_idx: int, creature_id: String) -> void:
+	var rec_idx := _recent_player_sacrifice_ids.find(creature_id)
+	if rec_idx >= 0:
+		_recent_player_sacrifice_ids.remove_at(rec_idx)
+		return
 	_enqueue_anim({"type": "death", "creature_id": creature_id})
 
 
@@ -1096,6 +1125,23 @@ func _process_anim_queue() -> void:
 						im_txt = "MIỄN %s!" % StatusRegistry.get_label(im_t)
 					FloatingText.spawn(_fx_layer, node.get_fx_center() + Vector2(0, -34), im_txt, Color(0.50, 0.90, 1.0))
 					await get_tree().create_timer(0.12).timeout
+			"sacrifice":
+				var sac_team := str(ev.get("team", GameState.TEAM_ENEMY))
+				var sac_land := int(ev.get("land_index", 0))
+				var sac_cid := str(ev.get("creature_id", ""))
+				var sac_stars := int(ev.get("stars", 1))
+				var sac_pos := Vector2.ZERO
+				if _creature_nodes.has(sac_cid) and is_instance_valid(_creature_nodes[sac_cid]):
+					sac_pos = (_creature_nodes[sac_cid] as CreatureNode).get_fx_center()
+				else:
+					var sac_slots := _player_land_slots if sac_team == GameState.TEAM_PLAYER else _enemy_land_slots
+					if sac_land >= 0 and sac_land < sac_slots.size():
+						sac_pos = sac_slots[sac_land].get_global_rect().get_center()
+				if sac_pos != Vector2.ZERO:
+					FloatingText.spawn(_fx_layer, sac_pos + Vector2(0, -18), "HI SINH! (-%d★)" % sac_stars, Color(1.0, 0.56, 0.16))
+				var sac_who := "Bạn" if sac_team == GameState.TEAM_PLAYER else "Đối thủ"
+				_banner_label.text = "%s hi sinh quái vật (%d★) tại Ô Đất %d!" % [sac_who, sac_stars, sac_land + 1]
+				await get_tree().create_timer(0.22).timeout
 			"death":
 				var cid := str(ev["creature_id"])
 				if _creature_nodes.has(cid):
@@ -1456,7 +1502,130 @@ func _handle_spell_land_pick(hand_index: int, land_team: String, land_index: int
 func _clear_spell_selection() -> void:
 	_selected_hand_index = -1
 	_pending_spell_targets = PackedStringArray()
+	_pending_tribute_hand_index = -1
+	_pending_tribute_land_index = -1
+	_pending_tribute_lands.clear()
 	_rebuild_hand()
+	_refresh_highlights()
+
+
+func _is_pending_tribute_active() -> bool:
+	return _engine != null and _engine.state != null and _pending_tribute_hand_index >= 0 and _pending_tribute_hand_index < _engine.state.player_deck.hand.size()
+
+
+func _get_pending_tribute_stars() -> int:
+	if _engine == null or _engine.state == null:
+		return 0
+	var total := 0
+	for l_idx in _pending_tribute_lands:
+		var c := _engine.state.get_creature_at(GameState.TEAM_PLAYER, l_idx)
+		if c != null and c.is_alive():
+			total += c.get_star_level()
+	return total
+
+
+func _start_tribute_mode(hand_index: int, preselected_land: int = -1, preselected_tribute: int = -1) -> bool:
+	var afford := _engine.can_afford_tribute(GameState.TEAM_PLAYER, hand_index)
+	if not bool(afford["ok"]):
+		_banner_label.text = str(afford.get("reason", "Không đủ sao hi sinh để triệu hồi!"))
+		return false
+	var card: CardDef = _engine.state.player_deck.hand[hand_index]
+	var req := card.get_required_tribute_stars()
+	_selected_hand_index = hand_index
+	_pending_spell_targets = PackedStringArray()
+	_pending_tribute_hand_index = hand_index
+	_pending_tribute_land_index = preselected_land
+	_pending_tribute_lands.clear()
+	if preselected_tribute >= 0:
+		var t_c := _engine.state.get_creature_at(GameState.TEAM_PLAYER, preselected_tribute)
+		if t_c != null and t_c.is_alive():
+			_pending_tribute_lands.append(preselected_tribute)
+	var cur_stars := _get_pending_tribute_stars()
+	if _pending_tribute_land_index >= 0 and cur_stars >= req:
+		var chk := _engine.can_summon_creature(GameState.TEAM_PLAYER, hand_index, _pending_tribute_land_index, _pending_tribute_lands)
+		if bool(chk["ok"]):
+			_execute_creature_summon(hand_index, _pending_tribute_land_index, _pending_tribute_lands.duplicate())
+			return true
+		_banner_label.text = str(chk.get("reason", "Không thể triệu hồi tại Ô Đất này"))
+		_clear_spell_selection()
+		return false
+	if cur_stars >= req:
+		_banner_label.text = "Triệu hồi %s (%d★) — Đã đủ %d/%d★ hi sinh! Chọn Ô Đất xanh để đặt (Chuột phải/ESC để hủy)." % [
+			card.display_name, card.get_star_level(), cur_stars, req
+		]
+	elif _pending_tribute_land_index >= 0:
+		_banner_label.text = "Triệu hồi %s (%d★) lên Ô %d — Chọn quái phe ta để hi sinh (%d/%d★). Chuột phải/ESC để hủy." % [
+			card.display_name, card.get_star_level(), _pending_tribute_land_index + 1, cur_stars, req
+		]
+	else:
+		_banner_label.text = "Triệu hồi %s (%d★) — Chọn quái phe ta để hi sinh (%d/%d★). Chuột phải/ESC để hủy." % [
+			card.display_name, card.get_star_level(), cur_stars, req
+		]
+	_rebuild_hand()
+	_refresh_highlights()
+	return true
+
+
+func _handle_tribute_land_or_ally_click(land_index: int) -> void:
+	if not _is_pending_tribute_active():
+		return
+	var card: CardDef = _engine.state.player_deck.hand[_pending_tribute_hand_index]
+	var req := card.get_required_tribute_stars()
+	var cur_stars := _get_pending_tribute_stars()
+
+	# Nếu đã đủ sao hi sinh và chưa khóa ô đích -> click ô Land hợp lệ sẽ triệu hồi luôn!
+	if cur_stars >= req and _pending_tribute_land_index < 0:
+		var s_chk := _engine.can_summon_creature(GameState.TEAM_PLAYER, _pending_tribute_hand_index, land_index, _pending_tribute_lands)
+		if bool(s_chk["ok"]):
+			_execute_creature_summon(_pending_tribute_hand_index, land_index, _pending_tribute_lands.duplicate())
+		else:
+			_banner_label.text = str(s_chk.get("reason", "Không thể đặt lên Ô Đất này!"))
+		return
+
+	# Đang chọn quái vật hi sinh
+	var ally := _engine.state.get_creature_at(GameState.TEAM_PLAYER, land_index)
+	if ally == null or not ally.is_alive():
+		_banner_label.text = "Hãy chọn quái vật phe ta trên sân để hi sinh (%d/%d★)!" % [cur_stars, req]
+		return
+
+	if _pending_tribute_lands.has(land_index):
+		_pending_tribute_lands.erase(land_index)
+		var next_stars := _get_pending_tribute_stars()
+		_banner_label.text = "Triệu hồi %s (%d★) — Đã chọn hi sinh %d/%d★. Chuột phải/ESC để hủy." % [
+			card.display_name, card.get_star_level(), next_stars, req
+		]
+		_refresh_highlights()
+		return
+
+	var candidate_tributes: Array[int] = []
+	for prev_idx in _pending_tribute_lands:
+		candidate_tributes.append(prev_idx)
+	candidate_tributes.append(land_index)
+	var new_stars := cur_stars + ally.get_star_level()
+	if new_stars >= req:
+		var v_chk := _engine.validate_tribute_selection(GameState.TEAM_PLAYER, req, candidate_tributes)
+		if not bool(v_chk["ok"]):
+			_banner_label.text = str(v_chk.get("reason", "Chọn thừa sao hi sinh! Hãy bỏ chọn quái cũ trước."))
+			return
+		_pending_tribute_lands = candidate_tributes
+		if _pending_tribute_land_index >= 0:
+			var sum_chk := _engine.can_summon_creature(GameState.TEAM_PLAYER, _pending_tribute_hand_index, _pending_tribute_land_index, _pending_tribute_lands)
+			if bool(sum_chk["ok"]):
+				_execute_creature_summon(_pending_tribute_hand_index, _pending_tribute_land_index, _pending_tribute_lands.duplicate())
+				return
+			_banner_label.text = str(sum_chk.get("reason", "Không thể đặt lên Ô Đất đã chọn! Hãy chọn Ô Đất xanh lá."))
+			_pending_tribute_land_index = -1
+		else:
+			_banner_label.text = "Đã đủ %d/%d★ hi sinh! Hãy chọn Ô Đất sáng xanh để triệu hồi %s (Chuột phải/ESC để hủy)." % [
+				new_stars, req, card.display_name
+			]
+		_refresh_highlights()
+		return
+
+	_pending_tribute_lands = candidate_tributes
+	_banner_label.text = "Triệu hồi %s (%d★) — Đã chọn hi sinh %d/%d★. Chọn thêm quái để hi sinh!" % [
+		card.display_name, card.get_star_level(), new_stars, req
+	]
 	_refresh_highlights()
 
 
@@ -1469,6 +1638,9 @@ func _on_card_clicked(hand_index: int) -> void:
 	_pending_skill_caster_id = ""
 	var card: CardDef = hand[hand_index]
 	if card.is_spell_card():
+		_pending_tribute_hand_index = -1
+		_pending_tribute_land_index = -1
+		_pending_tribute_lands.clear()
 		var rev_pool := _get_revive_pool_for_card(card)
 		if not rev_pool.is_empty():
 			var rv_chk := _engine.can_start_cast_spell(GameState.TEAM_PLAYER, hand_index)
@@ -1496,8 +1668,18 @@ func _on_card_clicked(hand_index: int) -> void:
 		_refresh_highlights()
 		return
 
+	if _selected_hand_index == hand_index:
+		_clear_spell_selection()
+		return
+	if card.get_required_tribute_stars() > 0:
+		_start_tribute_mode(hand_index, -1, -1)
+		return
+
 	_pending_spell_targets = PackedStringArray()
-	_selected_hand_index = -1 if _selected_hand_index == hand_index else hand_index
+	_pending_tribute_hand_index = -1
+	_pending_tribute_land_index = -1
+	_pending_tribute_lands.clear()
+	_selected_hand_index = hand_index
 	_rebuild_hand()
 	_refresh_highlights()
 
@@ -1544,7 +1726,7 @@ func _process(delta: float) -> void:
 func _input(event: InputEvent) -> void:
 	if not _drag_active:
 		if (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT) or (event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE):
-			if _selected_hand_index >= 0 or not _pending_spell_targets.is_empty() or not _pending_skill_caster_id.is_empty():
+			if _selected_hand_index >= 0 or not _pending_spell_targets.is_empty() or not _pending_skill_caster_id.is_empty() or _pending_tribute_hand_index >= 0:
 				_pending_skill_caster_id = ""
 				_clear_spell_selection()
 				_banner_label.text = "Đã hủy chọn."
@@ -1570,6 +1752,9 @@ func _begin_floating_card_drag() -> void:
 	_drag_moved = true
 	_selected_hand_index = _drag_hand_index
 	_pending_spell_targets = PackedStringArray()
+	_pending_tribute_hand_index = -1
+	_pending_tribute_land_index = -1
+	_pending_tribute_lands.clear()
 	if is_instance_valid(_drag_source_card):
 		_drag_source_card.set_dragging_hidden(true)
 
@@ -1585,7 +1770,7 @@ func _begin_floating_card_drag() -> void:
 		_drag_floating_card.scale = Vector2(1.06, 1.06)
 
 		if _drag_overlay != null:
-			var col := Color(0.36, 0.96, 0.56) if card_def.is_creature_card() else Color(0.86, 0.56, 1.0)
+			var col := Color(1.0, 0.72, 0.24) if (card_def.is_creature_card() and card_def.get_required_tribute_stars() > 0) else (Color(0.36, 0.96, 0.56) if card_def.is_creature_card() else Color(0.86, 0.56, 1.0))
 			_drag_overlay.start_drag(_drag_origin_pos, col)
 	_refresh_highlights()
 
@@ -1595,9 +1780,18 @@ func _update_drag_hover_targets(mouse_pos: Vector2) -> void:
 		return
 	var card_def: CardDef = _engine.state.player_deck.hand[_drag_hand_index]
 	if card_def.is_creature_card():
+		var req_stars := card_def.get_required_tribute_stars()
+		var can_tribute := req_stars > 0 and bool(_engine.can_afford_tribute(GameState.TEAM_PLAYER, _drag_hand_index)["ok"])
 		for i in range(_player_land_slots.size()):
 			var slot := _player_land_slots[i]
-			var hovered := slot.get_global_rect().has_point(mouse_pos) and bool(_engine.can_summon_creature(GameState.TEAM_PLAYER, _drag_hand_index, i)["ok"])
+			var in_rect := slot.get_global_rect().has_point(mouse_pos)
+			var hovered := false
+			if in_rect:
+				if req_stars > 0:
+					var ls := _engine.state.get_land_state(GameState.TEAM_PLAYER, i)
+					hovered = can_tribute and (ls == null or not ls.is_sealed())
+				else:
+					hovered = bool(_engine.can_summon_creature(GameState.TEAM_PLAYER, _drag_hand_index, i)["ok"])
 			slot.set_drag_hover(hovered)
 		for slot in _enemy_land_slots:
 			slot.set_drag_hover(false)
@@ -1630,9 +1824,28 @@ func _finish_floating_card_drag(hand_idx: int, mouse_pos: Vector2) -> void:
 	var card_def: CardDef = _engine.state.player_deck.hand[hand_idx]
 
 	if card_def.is_creature_card():
+		var req_stars := card_def.get_required_tribute_stars()
 		for i in range(_player_land_slots.size()):
 			var slot := _player_land_slots[i]
 			if slot.get_global_rect().has_point(mouse_pos):
+				if req_stars > 0:
+					var ls := _engine.state.get_land_state(GameState.TEAM_PLAYER, i)
+					if ls != null and ls.is_sealed():
+						_banner_label.text = "Ô Đất này đang bị Phong Ấn, không thể triệu hồi!"
+						break
+					var afford := _engine.can_afford_tribute(GameState.TEAM_PLAYER, hand_idx)
+					if not bool(afford["ok"]):
+						_banner_label.text = str(afford.get("reason", "Không đủ sao hi sinh để triệu hồi!"))
+						break
+					var occ := _engine.state.get_creature_at(GameState.TEAM_PLAYER, i)
+					if occ != null and occ.is_alive() and occ.get_star_level() >= req_stars:
+						await _animate_card_drop_to(slot.get_global_rect().get_center())
+						_execute_creature_summon(hand_idx, i, [i])
+						return
+					_cleanup_drag_visuals()
+					var pre_trib := i if (occ != null and occ.is_alive()) else -1
+					_start_tribute_mode(hand_idx, i, pre_trib)
+					return
 				var s_chk := _engine.can_summon_creature(GameState.TEAM_PLAYER, hand_idx, i)
 				if bool(s_chk["ok"]):
 					await _animate_card_drop_to(slot.get_global_rect().get_center())
@@ -1757,17 +1970,26 @@ func _cleanup_drag_visuals() -> void:
 	_drag_source_card = null
 
 
-func _on_creature_card_dropped_on_land(hand_index: int, land_index: int) -> void:
+func _execute_creature_summon(hand_index: int, land_index: int, tribute_lands: Array = []) -> void:
 	if _drag_overlay != null:
 		_drag_overlay.stop_drag()
 	if not _can_player_act():
 		return
 	if _is_pvp():
 		var card_iid := _pvp_presenter.hand_instance_id(hand_index)
-		_send_pvp_command(func(): _pvp_presenter.client.send_summon(hand_index, land_index, card_iid))
-		return
-	if _engine.summon_creature(GameState.TEAM_PLAYER, hand_index, land_index, _catalog):
 		_selected_hand_index = -1
+		_pending_tribute_hand_index = -1
+		_pending_tribute_land_index = -1
+		_pending_tribute_lands.clear()
+		_rebuild_hand()
+		_refresh_highlights()
+		_send_pvp_command(func(): _pvp_presenter.client.send_summon(hand_index, land_index, card_iid, tribute_lands))
+		return
+	if _engine.summon_creature(GameState.TEAM_PLAYER, hand_index, land_index, _catalog, tribute_lands):
+		_selected_hand_index = -1
+		_pending_tribute_hand_index = -1
+		_pending_tribute_land_index = -1
+		_pending_tribute_lands.clear()
 		_rebuild_hand()
 		_refresh_highlights()
 		if land_index >= 0 and land_index < _player_land_slots.size():
@@ -1776,8 +1998,23 @@ func _on_creature_card_dropped_on_land(hand_index: int, land_index: int) -> void
 			if is_instance_valid(slot.creature_node):
 				FloatingText.spawn(_fx_layer, slot.creature_node.get_fx_center() + Vector2(0, -16), "TRIỆU HỒI!", Color(1.0, 0.90, 0.30))
 	else:
-		var chk := _engine.can_summon_creature(GameState.TEAM_PLAYER, hand_index, land_index)
+		var chk := _engine.can_summon_creature(GameState.TEAM_PLAYER, hand_index, land_index, tribute_lands)
 		_banner_label.text = str(chk.get("reason", "Không thể đặt lên Ô Đất này"))
+
+
+func _on_creature_card_dropped_on_land(hand_index: int, land_index: int) -> void:
+	if _drag_overlay != null:
+		_drag_overlay.stop_drag()
+	if not _can_player_act():
+		return
+	if hand_index >= 0 and hand_index < _engine.state.player_deck.hand.size():
+		var card: CardDef = _engine.state.player_deck.hand[hand_index]
+		if card.is_creature_card() and card.get_required_tribute_stars() > 0:
+			var occ := _engine.state.get_creature_at(GameState.TEAM_PLAYER, land_index)
+			var pre_trib := land_index if (occ != null and occ.is_alive()) else -1
+			_start_tribute_mode(hand_index, land_index, pre_trib)
+			return
+	_execute_creature_summon(hand_index, land_index, [])
 
 
 func _on_land_clicked(land_index: int, team: String) -> void:
@@ -1793,6 +2030,12 @@ func _on_land_clicked(land_index: int, team: String) -> void:
 			_pending_revive_hand_index = -1
 			_pending_revive_grave_id = ""
 			_refresh_highlights()
+		return
+	if _is_pending_tribute_active():
+		if team != GameState.TEAM_PLAYER:
+			_banner_label.text = "Chỉ có thể chọn quái vật / Ô Đất phe ta để hi sinh triệu hồi!"
+			return
+		_handle_tribute_land_or_ally_click(land_index)
 		return
 	if _selected_hand_index < 0 or _selected_hand_index >= _engine.state.player_deck.hand.size():
 		return
@@ -1830,6 +2073,13 @@ func _on_creature_clicked(creature_id: String) -> void:
 			_send_pvp_command(func(): _pvp_presenter.client.send_activate_skill(caster_id, creature_id))
 			return
 		_engine.activate_skill(GameState.TEAM_PLAYER, caster_id, creature_id)
+		return
+	if _is_pending_tribute_active():
+		var c_t := _engine.state.get_creature_by_id(creature_id)
+		if c_t != null and c_t.team == GameState.TEAM_PLAYER:
+			_handle_tribute_land_or_ally_click(c_t.land_index)
+		else:
+			_banner_label.text = "Chỉ có thể chọn quái vật phe ta để hi sinh!"
 		return
 	if _selected_hand_index < 0 or _selected_hand_index >= _engine.state.player_deck.hand.size():
 		return
@@ -2178,9 +2428,23 @@ func _refresh_highlights() -> void:
 				p_slot.set_land_highlight(true, Color(0.42, 1.0, 0.64))
 			continue
 		if selected_card != null and selected_card.is_creature_card():
-			var chk := _engine.can_summon_creature(GameState.TEAM_PLAYER, _selected_hand_index, i)
-			if chk["ok"]:
-				p_slot.set_land_highlight(true, Color(0.32, 0.94, 0.50))
+			var req_s := selected_card.get_required_tribute_stars()
+			if req_s > 0:
+				var cur_t_stars := _get_pending_tribute_stars()
+				if _is_pending_tribute_active() and cur_t_stars >= req_s:
+					var t_chk := _engine.can_summon_creature(GameState.TEAM_PLAYER, _pending_tribute_hand_index, i, _pending_tribute_lands)
+					if bool(t_chk["ok"]):
+						p_slot.set_land_highlight(true, Color(0.32, 0.94, 0.50))
+				elif _is_pending_tribute_active() and _pending_tribute_land_index == i:
+					p_slot.set_land_highlight(true, Color(0.36, 0.88, 1.0))
+				elif _drag_active and bool(_engine.can_afford_tribute(GameState.TEAM_PLAYER, _selected_hand_index)["ok"]):
+					var ls := _engine.state.get_land_state(GameState.TEAM_PLAYER, i)
+					if ls == null or not ls.is_sealed():
+						p_slot.set_land_highlight(true, Color(1.0, 0.72, 0.24))
+			else:
+				var chk := _engine.can_summon_creature(GameState.TEAM_PLAYER, _selected_hand_index, i)
+				if chk["ok"]:
+					p_slot.set_land_highlight(true, Color(0.32, 0.94, 0.50))
 		elif selected_card != null and selected_card.is_spell_card():
 			var l_slots := selected_card.get_target_slots()
 			if not l_slots.is_empty():
@@ -2229,6 +2493,14 @@ func _refresh_highlights() -> void:
 				node.set_highlight(true, Color(0.28, 0.92, 0.48))
 			elif skill_target_mode == "MANUAL_ANY":
 				node.set_highlight(true, Color(0.36, 0.88, 1.0))
+		elif _is_pending_tribute_active() and node.creature != null and node.creature.is_alive() and node.creature.team == GameState.TEAM_PLAYER:
+			var t_card: CardDef = _engine.state.player_deck.hand[_pending_tribute_hand_index]
+			var t_req := t_card.get_required_tribute_stars()
+			var t_cur := _get_pending_tribute_stars()
+			if _pending_tribute_lands.has(node.creature.land_index):
+				node.set_highlight(true, Color(1.0, 0.30, 0.22))
+			elif t_cur < t_req:
+				node.set_highlight(true, Color(1.0, 0.78, 0.20))
 		elif selected_card != null and selected_card.is_spell_card() and node.creature != null and node.creature.is_alive():
 			var slots := selected_card.get_target_slots()
 			if not slots.is_empty():
@@ -2259,7 +2531,7 @@ func _refresh_highlights() -> void:
 	elif selected_card == null:
 		match _engine.turn_manager.current_step:
 			TurnManager.Step.SUMMON:
-				_hint_label.text = "Bước Đặt Quái: Kéo Quái Vật lên Ô Đất trống (hoặc Thu hồi / thay thế nếu đặt nhầm). Sang Phép sẽ khóa bước này!"
+				_hint_label.text = "Bước Đặt Quái: 1★ đặt trực tiếp; 2★–5★ cần hi sinh ít nhất (Sao - 1)★ trên sân. Sang Phép sẽ khóa bước này!"
 			TurnManager.Step.SPELL:
 				_hint_label.text = "Bước Dùng Phép: Dùng bài Phép trên tay, hoặc bấm Kĩ năng / Đánh trên quái vật để sang bước tiếp!"
 			TurnManager.Step.SKILL:
@@ -2269,7 +2541,15 @@ func _refresh_highlights() -> void:
 			_:
 				_hint_label.text = "Đang xử lý lượt đối thủ..."
 	elif selected_card.is_creature_card():
-		_hint_label.text = "Đang chọn [%s] — Kéo thả hoặc bấm vào Ô Đất sáng màu xanh để đặt!" % selected_card.display_name
+		var req_hint := selected_card.get_required_tribute_stars()
+		if req_hint > 0:
+			var cur_hint := _get_pending_tribute_stars()
+			if cur_hint >= req_hint:
+				_hint_label.text = "Đã đủ %d/%d★ hi sinh cho [%s] — Bấm Ô Đất sáng xanh để triệu hồi! (Chuột phải/ESC hủy)" % [cur_hint, req_hint, selected_card.display_name]
+			else:
+				_hint_label.text = "Triệu hồi [%s] (%d★) — Chọn quái phe ta sáng vàng để hi sinh (%d/%d★). (Chuột phải/ESC hủy)" % [selected_card.display_name, selected_card.get_star_level(), cur_hint, req_hint]
+		else:
+			_hint_label.text = "Đang chọn [%s] — Kéo thả hoặc bấm vào Ô Đất sáng màu xanh để đặt!" % selected_card.display_name
 	else:
 		var slots := selected_card.get_target_slots()
 		if not slots.is_empty():

@@ -21,6 +21,7 @@ var _next_mod_uid: int = 1
 
 ## Trạng thái trong lượt & kĩ năng
 var summoned_this_turn: bool = false
+var summoned_by_tribute: bool = false
 var has_attacked_this_turn: bool = false
 var skill_used_this_turn: bool = false
 var skill_cooldown_left: int = 0
@@ -46,10 +47,19 @@ func _init(p_id: String, p_team: String, p_land: int, p_def: CreatureDef, p_card
 	stat_modifiers = []
 	_next_mod_uid = 1
 	summoned_this_turn = true
+	summoned_by_tribute = false
 
 
 func is_alive() -> bool:
 	return hp > 0
+
+
+func get_star_level() -> int:
+	if source_card != null and not source_card.rarity.strip_edges().is_empty():
+		return source_card.get_star_level()
+	if def != null:
+		return def.get_star_level()
+	return 1
 
 
 func hp_ratio() -> float:

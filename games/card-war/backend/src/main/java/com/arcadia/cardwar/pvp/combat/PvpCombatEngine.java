@@ -96,11 +96,49 @@ public class PvpCombatEngine {
         return events;
     }
 
+    public static int rarityToStars(String rarity) {
+        if (rarity == null) return 1;
+        return switch (rarity.trim().toUpperCase(java.util.Locale.ROOT)) {
+            case "THƯỜNG", "NORMAL", "COMMON", "1", "1*" -> 1;
+            case "HIẾM", "RARE", "2", "2*" -> 2;
+            case "SỬ THI", "EPIC", "3", "3*" -> 3;
+            case "HUYỀN THOẠI", "LEGENDARY", "4", "4*" -> 4;
+            case "THẦN THOẠI", "MYTHIC", "5", "5*" -> 5;
+            default -> 1;
+        };
+    }
+
+    public static int requiredTributeStarsForRarity(String rarity) {
+        return Math.max(0, rarityToStars(rarity) - 1);
+    }
+
+    private int getCreatureStarLevel(PvpCreatureInstance c) {
+        if (c == null) return 1;
+        CardDefinition src = c.getSourceCardCode() != null ? cardCatalog.get(c.getSourceCardCode()) : null;
+        if (src != null && src.getRarity() != null && !src.getRarity().isBlank()) {
+            return rarityToStars(src.getRarity());
+        }
+        if (c.getDef() != null) {
+            return rarityToStars(c.getDef().getRarity());
+        }
+        return 1;
+    }
+
     public ActionOutcome summonCreature(String team, int handIndex, int landIndex) {
-        return summonCreature(team, handIndex, null, landIndex);
+        return summonCreature(team, handIndex, null, landIndex, List.of());
     }
 
     public ActionOutcome summonCreature(String team, int handIndex, String cardInstanceId, int landIndex) {
+        return summonCreature(team, handIndex, cardInstanceId, landIndex, List.of());
+    }
+
+    public ActionOutcome summonCreature(
+            String team,
+            int handIndex,
+            String cardInstanceId,
+            int landIndex,
+            List<Integer> tributeLandIndices
+    ) {
         if (isGameOver()) return fail("Trận đấu đã kết thúc");
         if (!activeTeam.equals(team)) return fail("Chưa tới lượt của bạn");
         if (currentStep.ordinal() > Step.SUMMON.ordinal()) return fail("Đã qua bước Đặt Quái Vật trong lượt này");
@@ -120,10 +158,55 @@ public class PvpCombatEngine {
         CreatureDefinition cDef = creatureCatalog.get(creatureCode);
         if (cDef == null) return fail("Không tìm thấy dữ liệu quái vật: " + creatureCode);
 
+        // Kiểm tra điều kiện hi sinh theo độ hiếm sao (1★: 0, 2★: ≥1, 3★: ≥2, 4★: ≥3, 5★: ≥4)
+        String effRarity = (card.getRarity() != null && !card.getRarity().isBlank()) ? card.getRarity() : cDef.getRarity();
+        int requiredStars = requiredTributeStarsForRarity(effRarity);
+        List<Integer> normTributes = new ArrayList<>();
+        if (tributeLandIndices != null) {
+            for (Integer rawIdx : tributeLandIndices) {
+                if (rawIdx == null || rawIdx < 0 || rawIdx >= LAND_COUNT) {
+                    return fail("Ô Đất hi sinh không hợp lệ!");
+                }
+                if (normTributes.contains(rawIdx)) {
+                    return fail("Không thể chọn trùng 1 quái vật để hi sinh!");
+                }
+                normTributes.add(rawIdx);
+            }
+        }
+        if (requiredStars <= 0) {
+            if (!normTributes.isEmpty()) {
+                return fail("Quái vật 1★ không cần hi sinh!");
+            }
+        } else {
+            if (normTributes.isEmpty()) {
+                return fail("Cần chọn quái vật trên sân để hi sinh ít nhất " + requiredStars + "★!");
+            }
+            int totalStars = 0;
+            int minStar = Integer.MAX_VALUE;
+            for (int tIdx : normTributes) {
+                PvpCreatureInstance sac = getCreatureAt(team, tIdx);
+                if (sac == null || !sac.isAlive()) {
+                    return fail("Ô Đất " + (tIdx + 1) + " không có quái vật phe ta để hi sinh!");
+                }
+                int st = getCreatureStarLevel(sac);
+                totalStars += st;
+                if (st < minStar) minStar = st;
+            }
+            if (totalStars < requiredStars) {
+                return fail("Tổng sao hi sinh chưa đủ (" + totalStars + "/" + requiredStars + "★)!");
+            }
+            if (totalStars - minStar >= requiredStars) {
+                return fail("Đang chọn thừa quái vật hi sinh (đã đủ " + requiredStars + "★ mà không cần hi sinh thêm)!");
+            }
+        }
+
         PvpCreatureInstance existing = getCreatureAt(team, landIndex);
-        if (existing != null && existing.isAlive()) {
+        if (existing != null && existing.isAlive() && !normTributes.contains(landIndex)) {
             if (!existing.isSummonedThisTurn()) {
                 return fail("Ô Land này đã có quái vật từ lượt trước");
+            }
+            if (existing.isSummonedByTribute()) {
+                return fail("Không thể thay thế quái vật đã hi sinh để triệu hồi!");
             }
             if (existing.isBlocked(PvpStatusRegistry.BLOCK_RECALL)) {
                 return fail(existing.hasStatus(PvpStatusRegistry.STUN)
@@ -134,12 +217,36 @@ public class PvpCombatEngine {
 
         List<Map<String, Object>> events = new ArrayList<>();
         deck.removeFromHand(resolvedIndex);
-        if (existing != null && existing.isAlive() && existing.isSummonedThisTurn()) {
+
+        // Thực hiện hi sinh các quái vật đã chọn (đưa vào Mộ bài, không kích hoạt ON_DEATH)
+        for (int tIdx : normTributes) {
+            PvpCreatureInstance sac = getCreatureAt(team, tIdx);
+            if (sac != null && sac.isAlive()) {
+                int sacStars = getCreatureStarLevel(sac);
+                sac.removeStatModifiersBySourcePrefix(PvpLandState.AURA_SOURCE_PREFIX);
+                sac.setHp(0);
+                sac.setShield(0);
+                sac.getStatuses().clear();
+                sac.getStatModifiers().clear();
+                events.add(Map.of(
+                        "event", "CREATURE_SACRIFICED",
+                        "team", team,
+                        "landIndex", tIdx,
+                        "creatureId", sac.getId(),
+                        "stars", sacStars
+                ));
+                handleCreatureDeath(sac, true, events);
+            }
+        }
+
+        existing = getCreatureAt(team, landIndex);
+        if (existing != null && existing.isAlive() && existing.isSummonedThisTurn() && !existing.isSummonedByTribute()) {
             recallInternal(team, landIndex, events);
         }
 
         String uid = (TEAM_HOST.equals(team) ? "H_" : "G_") + (nextUid++);
         PvpCreatureInstance inst = new PvpCreatureInstance(uid, team, landIndex, cDef, card.getCode());
+        inst.setSummonedByTribute(requiredStars > 0);
         setCreatureAt(team, landIndex, inst);
         syncLandAurasForLand(team, landIndex);
         events.add(Map.of(
@@ -160,6 +267,9 @@ public class PvpCombatEngine {
         PvpCreatureInstance inst = getCreatureAt(team, landIndex);
         if (inst == null || !inst.isAlive() || !inst.isSummonedThisTurn()) {
             return fail("Không thể thu hồi quái vật này");
+        }
+        if (inst.isSummonedByTribute()) {
+            return fail("Không thể thu hồi quái vật đã hi sinh để triệu hồi!");
         }
         if (inst.isBlocked(PvpStatusRegistry.BLOCK_RECALL)) {
             return fail(inst.hasStatus(PvpStatusRegistry.STUN)

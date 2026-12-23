@@ -81,6 +81,7 @@ public class PvpCreatureInstance {
     private int nextModUid = 1;
 
     private boolean summonedThisTurn = true;
+    private boolean summonedByTribute = false;
     private boolean hasAttackedThisTurn = false;
     private boolean skillUsedThisTurn = false;
     private int skillCooldownLeft = 0;
@@ -289,6 +290,7 @@ public class PvpCreatureInstance {
         map.put("tempAtkBonusThisTurn", tempAtkBonusThisTurn);
         map.put("shield", shield);
         map.put("summonedThisTurn", summonedThisTurn);
+        map.put("summonedByTribute", summonedByTribute);
         map.put("hasAttackedThisTurn", hasAttackedThisTurn);
         map.put("skillUsedThisTurn", skillUsedThisTurn);
         map.put("skillCooldownLeft", skillCooldownLeft);
@@ -318,6 +320,8 @@ public class PvpCreatureInstance {
     public List<StatModifier> getStatModifiers() { return statModifiers; }
     public boolean isSummonedThisTurn() { return summonedThisTurn; }
     public void setSummonedThisTurn(boolean summonedThisTurn) { this.summonedThisTurn = summonedThisTurn; }
+    public boolean isSummonedByTribute() { return summonedByTribute; }
+    public void setSummonedByTribute(boolean summonedByTribute) { this.summonedByTribute = summonedByTribute; }
     public boolean isHasAttackedThisTurn() { return hasAttackedThisTurn; }
     public void setHasAttackedThisTurn(boolean hasAttackedThisTurn) { this.hasAttackedThisTurn = hasAttackedThisTurn; }
     public boolean isSkillUsedThisTurn() { return skillUsedThisTurn; }

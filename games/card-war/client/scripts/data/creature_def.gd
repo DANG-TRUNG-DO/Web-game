@@ -210,3 +210,11 @@ static func scale_level_to_factor(level: int) -> float:
 
 func get_model_scale_factor() -> float:
 	return scale_level_to_factor(model_scale_level)
+
+
+func get_star_level() -> int:
+	return CardDef.rarity_to_stars(rarity)
+
+
+func get_required_tribute_stars() -> int:
+	return CardDef.required_tribute_stars_for_rarity(rarity)

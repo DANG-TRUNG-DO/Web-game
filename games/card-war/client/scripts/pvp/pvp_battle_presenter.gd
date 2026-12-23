@@ -380,6 +380,7 @@ func hydrate_creature(raw: Variant, local_team: String, land_idx: int) -> Creatu
 	inst.temp_atk_bonus_this_turn = int(d.get("tempAtkBonusThisTurn", 0))
 	inst.shield = int(d.get("shield", 0))
 	inst.summoned_this_turn = bool(d.get("summonedThisTurn", false))
+	inst.summoned_by_tribute = bool(d.get("summonedByTribute", false))
 	inst.has_attacked_this_turn = bool(d.get("hasAttackedThisTurn", false))
 	inst.skill_used_this_turn = bool(d.get("skillUsedThisTurn", false))
 	inst.skill_cooldown_left = int(d.get("skillCooldownLeft", 0))
@@ -422,6 +423,14 @@ func enqueue_events(events: Array) -> void:
 		var ev: Dictionary = raw_ev
 		var ev_type := str(ev.get("event", ""))
 		match ev_type:
+			"CREATURE_SACRIFICED":
+				anim_enqueued.emit({
+					"type": "sacrifice",
+					"team": team_to_local(str(ev.get("team", ""))),
+					"land_index": int(ev.get("landIndex", 0)),
+					"creature_id": str(ev.get("creatureId", "")),
+					"stars": int(ev.get("stars", 1)),
+				})
 			"CREATURE_SUMMONED":
 				anim_enqueued.emit({
 					"type": "pvp_summon",

@@ -231,10 +231,20 @@ func _next_cmd_id() -> String:
 	return "cmd_%d_%d" % [Time.get_ticks_msec(), _cmd_seq]
 
 
-func send_summon(hand_index: int, land_index: int, card_instance_id: String = "") -> void:
+func send_summon(
+	hand_index: int,
+	land_index: int,
+	card_instance_id: String = "",
+	tribute_land_indices: Array = []
+) -> void:
 	var payload := {"type": "SUMMON_CREATURE", "cmdId": _next_cmd_id(), "handIndex": hand_index, "landIndex": land_index}
 	if not card_instance_id.is_empty():
 		payload["cardInstanceId"] = card_instance_id
+	if not tribute_land_indices.is_empty():
+		var t_list: Array = []
+		for idx in tribute_land_indices:
+			t_list.append(int(idx))
+		payload["tributeLandIndices"] = t_list
 	_send_combat_dict(payload)
 
 

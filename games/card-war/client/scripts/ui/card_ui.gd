@@ -490,19 +490,7 @@ static func _primary_spell_number(card: CardDef) -> int:
 
 
 static func rarity_to_stars(rarity: String) -> int:
-	match rarity.strip_edges().to_upper():
-		"THƯỜNG", "NORMAL", "COMMON", "1", "1*":
-			return 1
-		"HIẾM", "RARE", "2", "2*":
-			return 2
-		"SỬ THI", "EPIC", "3", "3*":
-			return 3
-		"HUYỀN THOẠI", "LEGENDARY", "4", "4*":
-			return 4
-		"THẦN THOẠI", "MYTHIC", "5", "5*":
-			return 5
-		_:
-			return 1
+	return CardDef.rarity_to_stars(rarity)
 
 
 static func rarity_stars_text(rarity: String) -> String:
@@ -581,8 +569,11 @@ static func _palette_for_attribute(attr_key: String) -> Dictionary:
 static func _build_tooltip_text(card: CardDef, cdef: CreatureDef, attr_key: String) -> String:
 	var stars := rarity_stars_text(card.rarity)
 	if card.is_creature_card() and cdef != null:
-		return "%s [%s] — %s (%s)\nHP: %d  |  ATK: %d  |  DEF: %d\n• Nội tại [%s]: %s\n• Kĩ năng [%s]: %s" % [
+		var req_stars := card.get_required_tribute_stars()
+		var tribute_line := "Miễn phí (1★)" if req_stars <= 0 else "Hi sinh ít nhất %d★ trên sân" % req_stars
+		return "%s [%s] — %s (%s)\nTriệu hồi: %s\nHP: %d  |  ATK: %d  |  DEF: %d\n• Nội tại [%s]: %s\n• Kĩ năng [%s]: %s" % [
 			card.display_name, attr_key, card.rarity, stars,
+			tribute_line,
 			cdef.base_hp, cdef.base_atk, cdef.base_def,
 			cdef.passive_name, cdef.passive_description,
 			cdef.skill_name, cdef.skill_description,

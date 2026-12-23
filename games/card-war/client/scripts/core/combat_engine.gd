@@ -13,6 +13,7 @@ signal step_changed(step: int)
 signal board_updated()
 signal hand_updated(team: String)
 signal creature_summoned(team: String, land_index: int, creature: CreatureInstance)
+signal creature_sacrificed(team: String, land_index: int, creature_id: String, stars: int)
 signal creature_recalled(team: String, land_index: int, card: CardDef)
 signal spell_cast(team: String, card: CardDef, target_ids: PackedStringArray)
 signal skill_activated(team: String, creature_id: String, skill_name: String)
@@ -72,7 +73,7 @@ func start_match(
 	state.player_deck = DeckManager.new(player_deck_defs, _rng)
 	state.enemy_deck = DeckManager.new(enemy_deck_defs, _rng)
 
-	# Rút 5 lá mở đầu (đảm bảo có ít nhất 2 lá quái vật trên tay để mở màn mượt mà)
+	# Rút 5 lá mở đầu (ưu tiên đảm bảo có ít nhất 2 quái vật 1★ trên tay để mở màn mượt mà)
 	_draw_opening_hand(state.player_deck)
 	_draw_opening_hand(state.enemy_deck)
 
@@ -84,15 +85,26 @@ func start_match(
 
 
 func _draw_opening_hand(deck: DeckManager) -> void:
-	# Đưa 2 quái vật lên đầu rút nếu có để người chơi luôn đặt được bài lượt 1
-	var monster_indices: Array[int] = []
+	# Ưu tiên đưa tối đa 2 quái vật 1★ lên đầu rút để người chơi luôn đặt được bài lượt 1
+	var star1_indices: Array[int] = []
+	var other_monster_indices: Array[int] = []
 	for i in range(deck.draw_pile.size()):
-		if deck.draw_pile[i].is_creature_card():
-			monster_indices.append(i)
-	if monster_indices.size() >= 2:
+		var c: CardDef = deck.draw_pile[i]
+		if c.is_creature_card():
+			if c.get_required_tribute_stars() == 0:
+				star1_indices.append(i)
+			else:
+				other_monster_indices.append(i)
+	var chosen_indices: Array[int] = []
+	while chosen_indices.size() < 2 and not star1_indices.is_empty():
+		chosen_indices.append(star1_indices.pop_back())
+	while chosen_indices.size() < 2 and not other_monster_indices.is_empty():
+		chosen_indices.append(other_monster_indices.pop_back())
+	if chosen_indices.size() >= 1:
+		chosen_indices.sort()
 		var picked: Array[CardDef] = []
-		for _k in range(2):
-			var idx: int = monster_indices.pop_back()
+		for k in range(chosen_indices.size() - 1, -1, -1):
+			var idx: int = chosen_indices[k]
 			picked.append(deck.draw_pile[idx])
 			deck.draw_pile.remove_at(idx)
 		for p in picked:
@@ -101,10 +113,114 @@ func _draw_opening_hand(deck: DeckManager) -> void:
 
 
 # ==============================================================================
-# BƯỚC 2: ĐẶT / THU HỒI / THAY THẾ QUÁI VẬT LÊN 5 LAND
+# BƯỚC 2: ĐẶT / HI SINH TRIỆU HỒI / THU HỒI QUÁI VẬT LÊN 5 LAND
 # ==============================================================================
 
-func can_summon_creature(team: String, hand_index: int, land_index: int) -> Dictionary:
+func get_total_board_stars(team: String) -> int:
+	if state == null:
+		return 0
+	var total := 0
+	for c in state.get_alive_creatures(team):
+		total += c.get_star_level()
+	return total
+
+
+func can_afford_tribute(team: String, hand_index: int) -> Dictionary:
+	if state == null or turn_manager.is_game_over():
+		return {"ok": false, "reason": "Trận đấu đã kết thúc", "required_stars": 0, "board_stars": 0}
+	if state.active_team != team:
+		return {"ok": false, "reason": "Chưa tới lượt của bạn", "required_stars": 0, "board_stars": 0}
+	if team == GameState.TEAM_PLAYER and not turn_manager.can_summon():
+		return {"ok": false, "reason": "Đã qua bước Đặt Quái Vật trong lượt này!", "required_stars": 0, "board_stars": 0}
+	var deck := state.get_deck(team)
+	if hand_index < 0 or hand_index >= deck.hand.size():
+		return {"ok": false, "reason": "Lá bài không hợp lệ", "required_stars": 0, "board_stars": 0}
+	var card: CardDef = deck.hand[hand_index]
+	if not card.is_creature_card():
+		return {"ok": false, "reason": "Đây không phải lá bài quái vật", "required_stars": 0, "board_stars": 0}
+	var req := card.get_required_tribute_stars()
+	var board_stars := get_total_board_stars(team)
+	if req > 0 and board_stars < req:
+		return {
+			"ok": false,
+			"reason": "Cần hi sinh ít nhất %d★ trên sân để triệu hồi %s (hiện có %d★)!" % [req, card.display_name, board_stars],
+			"required_stars": req,
+			"board_stars": board_stars,
+		}
+	# Kiểm tra xem có ít nhất 1 ô Land hợp lệ không (không bị Phong Ấn)
+	var has_valid_land := false
+	for i in range(GameState.LAND_COUNT):
+		var ls := state.get_land_state(team, i)
+		if ls != null and ls.is_sealed():
+			continue
+		var occ := state.get_creature_at(team, i)
+		if occ == null or not occ.is_alive():
+			has_valid_land = true
+			break
+		if req > 0:
+			# Có thể đặt lên chính ô của quái vật bị hi sinh
+			has_valid_land = true
+			break
+		if occ.summoned_this_turn and not occ.summoned_by_tribute and not occ.is_blocked(StatusRegistry.BLOCK_RECALL):
+			has_valid_land = true
+			break
+	if not has_valid_land:
+		return {
+			"ok": false,
+			"reason": "Không có Ô Đất hợp lệ để triệu hồi!",
+			"required_stars": req,
+			"board_stars": board_stars,
+		}
+	return {"ok": true, "reason": "", "required_stars": req, "board_stars": board_stars}
+
+
+func validate_tribute_selection(team: String, required_stars: int, tribute_land_indices: Array) -> Dictionary:
+	var norm: Array[int] = []
+	for raw in tribute_land_indices:
+		var idx := int(raw)
+		if idx < 0 or idx >= GameState.LAND_COUNT:
+			return {"ok": false, "reason": "Ô Đất hi sinh không hợp lệ!", "indices": norm, "total_stars": 0}
+		if norm.has(idx):
+			return {"ok": false, "reason": "Không thể chọn trùng 1 quái vật để hi sinh!", "indices": norm, "total_stars": 0}
+		norm.append(idx)
+
+	if required_stars <= 0:
+		if not norm.is_empty():
+			return {"ok": false, "reason": "Quái vật 1★ không cần hi sinh!", "indices": norm, "total_stars": 0}
+		return {"ok": true, "reason": "", "indices": norm, "total_stars": 0}
+
+	if norm.is_empty():
+		return {"ok": false, "reason": "Cần chọn quái vật trên sân để hi sinh ít nhất %d★!" % required_stars, "indices": norm, "total_stars": 0}
+
+	var total_stars := 0
+	var min_star := 999
+	for idx in norm:
+		var c := state.get_creature_at(team, idx)
+		if c == null or not c.is_alive():
+			return {"ok": false, "reason": "Ô Đất %d không có quái vật phe ta để hi sinh!" % (idx + 1), "indices": norm, "total_stars": total_stars}
+		var st := c.get_star_level()
+		total_stars += st
+		if st < min_star:
+			min_star = st
+
+	if total_stars < required_stars:
+		return {
+			"ok": false,
+			"reason": "Tổng sao hi sinh chưa đủ (%d/%d★)!" % [total_stars, required_stars],
+			"indices": norm,
+			"total_stars": total_stars,
+		}
+	if total_stars - min_star >= required_stars:
+		return {
+			"ok": false,
+			"reason": "Đang chọn thừa quái vật hi sinh (đã đủ %d★ mà không cần hi sinh thêm)!" % required_stars,
+			"indices": norm,
+			"total_stars": total_stars,
+		}
+	return {"ok": true, "reason": "", "indices": norm, "total_stars": total_stars}
+
+
+func can_summon_creature(team: String, hand_index: int, land_index: int, tribute_land_indices: Array = []) -> Dictionary:
 	if state == null or turn_manager.is_game_over():
 		return {"ok": false, "reason": "Trận đấu đã kết thúc"}
 	if state.active_team != team:
@@ -124,10 +240,18 @@ func can_summon_creature(team: String, hand_index: int, land_index: int) -> Dict
 	if not card.is_creature_card():
 		return {"ok": false, "reason": "Đây không phải lá bài quái vật"}
 
+	var req_stars := card.get_required_tribute_stars()
+	var trib_chk := validate_tribute_selection(team, req_stars, tribute_land_indices)
+	if not bool(trib_chk["ok"]):
+		return {"ok": false, "reason": str(trib_chk["reason"])}
+	var norm_tributes: Array = trib_chk["indices"]
+
 	var existing := state.get_creature_at(team, land_index)
-	if existing != null and existing.is_alive():
+	if existing != null and existing.is_alive() and not norm_tributes.has(land_index):
 		if not existing.summoned_this_turn:
 			return {"ok": false, "reason": "Ô Land này đã có quái vật từ lượt trước"}
+		if existing.summoned_by_tribute:
+			return {"ok": false, "reason": "Không thể thay thế quái vật đã hi sinh để triệu hồi!"}
 		if existing.is_blocked(StatusRegistry.BLOCK_RECALL):
 			var block_reason := "Quái vật đang bị Choáng, không thể thay thế!" if existing.has_status(StatusRegistry.STUN) else "Quái vật đang bị Trói chân, không thể thay thế!"
 			return {"ok": false, "reason": block_reason}
@@ -136,8 +260,8 @@ func can_summon_creature(team: String, hand_index: int, land_index: int) -> Dict
 	return {"ok": true, "reason": ""}
 
 
-func summon_creature(team: String, hand_index: int, land_index: int, catalog: CatalogData) -> bool:
-	var check := can_summon_creature(team, hand_index, land_index)
+func summon_creature(team: String, hand_index: int, land_index: int, catalog: CatalogData, tribute_land_indices: Array = []) -> bool:
+	var check := can_summon_creature(team, hand_index, land_index, tribute_land_indices)
 	if not check["ok"]:
 		return false
 
@@ -147,16 +271,35 @@ func summon_creature(team: String, hand_index: int, land_index: int, catalog: Ca
 	if c_def == null:
 		return false
 
+	var req_stars := card.get_required_tribute_stars()
+	var norm_tributes: Array[int] = []
+	for raw in tribute_land_indices:
+		norm_tributes.append(int(raw))
+
 	# Lấy lá bài ra khỏi tay trước để nếu ô Land đang có quái vừa đặt thì thu hồi không bị chặn bởi HAND_LIMIT
 	deck.hand.remove_at(hand_index)
 
+	# Thực hiện hi sinh các quái vật đã chọn (đưa vào Mộ bài, không kích hoạt ON_DEATH)
+	for t_land in norm_tributes:
+		var sac := state.get_creature_at(team, t_land)
+		if sac != null and sac.is_alive():
+			var sac_stars := sac.get_star_level()
+			sac.remove_stat_modifiers_by_source_prefix(LandState.AURA_SOURCE_PREFIX)
+			sac.hp = 0
+			sac.shield = 0
+			sac.statuses.clear()
+			sac.stat_modifiers.clear()
+			creature_sacrificed.emit(team, t_land, sac.id, sac_stars)
+			_handle_creature_death(sac, true)
+
 	var existing := state.get_creature_at(team, land_index)
-	if existing != null and existing.is_alive() and existing.summoned_this_turn:
+	if existing != null and existing.is_alive() and existing.summoned_this_turn and not existing.summoned_by_tribute:
 		recall_creature(team, land_index)
 
 	var uid := "%s_%d" % ["P" if team == GameState.TEAM_PLAYER else "E", _next_uid]
 	_next_uid += 1
 	var inst := CreatureInstance.new(uid, team, land_index, c_def, card)
+	inst.summoned_by_tribute = req_stars > 0
 	state.set_creature_at(team, land_index, inst)
 	_sync_land_auras_for_land(team, land_index)
 	_propagate_land_elementals_to_creature(team, land_index)
@@ -176,6 +319,8 @@ func can_recall_creature(team: String, land_index: int) -> bool:
 		return false
 	var inst := state.get_creature_at(team, land_index)
 	if inst == null or not inst.is_alive() or not inst.summoned_this_turn:
+		return false
+	if inst.summoned_by_tribute:
 		return false
 	if inst.is_blocked(StatusRegistry.BLOCK_RECALL):
 		return false

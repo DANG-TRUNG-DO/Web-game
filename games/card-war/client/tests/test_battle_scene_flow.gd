@@ -46,13 +46,13 @@ func _run() -> void:
 		printerr("[LỖI] Nút Kết Thúc Lượt vẫn bị khóa ở Lượt 2!")
 		ok = false
 
-	# 2. Thử thả tất cả quái vật trên tay xuống các Land trống ở Lượt 2
+	# 2. Thử thả tất cả quái vật 1★ trên tay xuống các Land trống ở Lượt 2
 	var placed := 0
 	for land_idx in range(GameState.LAND_COUNT):
 		var hand: Array[CardDef] = scene._engine.state.player_deck.hand
 		var m_idx := -1
 		for i in range(hand.size()):
-			if hand[i].is_creature_card():
+			if hand[i].is_creature_card() and hand[i].get_required_tribute_stars() == 0:
 				m_idx = i
 				break
 		if m_idx < 0:

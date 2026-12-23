@@ -21,7 +21,7 @@ class PvpPhase1EffectFoundationTest {
         c.setBaseHp(hp);
         c.setBaseAtk(atk);
         c.setBaseDef(def);
-        c.setRarity("HIẾM");
+        c.setRarity("THƯỜNG");
         c.setSpriteKey(code);
         c.setPassiveCode(passiveCode == null ? "" : passiveCode);
         c.setPassiveName(passiveCode == null ? "" : passiveCode);
@@ -39,7 +39,7 @@ class PvpPhase1EffectFoundationTest {
         c.setName(code);
         c.setCardType("CREATURE");
         c.setPower(5);
-        c.setRarity("HIẾM");
+        c.setRarity("THƯỜNG");
         c.setArtworkKey(code);
         c.setDescription("");
         c.setEffectJson(Map.of("target", "EMPTY_LAND", "creatureCode", creatureCode));

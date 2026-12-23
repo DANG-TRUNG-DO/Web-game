@@ -414,9 +414,12 @@ func _refresh_detail_panel() -> void:
 		origin_txt = "Thẻ Khởi Tạo (Đã chỉnh sửa)" if _session.catalog.has_custom_override(card.code) else "Thẻ Khởi Tạo Mặc Định"
 
 	if card.is_creature_card() and cdef != null:
+		var req_tribute := card.get_required_tribute_stars()
+		var tribute_txt := "Miễn phí (không cần hi sinh)" if req_tribute <= 0 else "Hi sinh ít nhất %d★ trên sân" % req_tribute
 		_detail_info_rtl.text = (
 			"[b]%s[/b]  [color=#c26e0a]%s[/color]\n" % [card.display_name, stars]
 			+ "[color=#2470c7]%s  •  Hệ: %s  •  %s[/color]\n" % [origin_txt, cdef.faction, card.rarity]
+			+ "[b]Triệu hồi:[/b] %s\n" % tribute_txt
 			+ "[b]HP:[/b] %d   |   [b]ATK:[/b] %d   |   [b]DEF:[/b] %d\n" % [cdef.base_hp, cdef.base_atk, cdef.base_def]
 			+ "[b]Cỡ Model trên sân:[/b] Mức %d/10 (%d%%)\n\n" % [cdef.model_scale_level, int(round(cdef.get_model_scale_factor() * 100.0))]
 			+ "[color=#1c8f47][b]Nội tại — %s:[/b][/color]\n%s\n\n" % [cdef.passive_name, cdef.passive_description]
