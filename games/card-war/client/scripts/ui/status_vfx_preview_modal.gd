@@ -1,9 +1,11 @@
 class_name StatusVfxPreviewModal
 extends CanvasLayer
 
+const StatusVfxLayerScript = preload("res://scripts/ui/status_vfx_layer.gd")
+
 ## Bảng xem thử & chọn mẫu (Mẫu 1 / Mẫu 2 / Mẫu 3) cho toàn bộ 19 hiệu ứng trên Quái vật & Ô đất.
 
-var _mode_target: int = StatusVfxLayer.TARGET_CREATURE
+var _mode_target: int = StatusVfxLayerScript.TARGET_CREATURE
 var _selected_code: String = "BURN"
 
 var _list_box: VBoxContainer
@@ -68,8 +70,8 @@ func _build_ui() -> void:
 	_tab_creature_btn.text = "Quái vật (16)"
 	_tab_creature_btn.custom_minimum_size = Vector2(124, 32)
 	_tab_creature_btn.pressed.connect(func():
-		_mode_target = StatusVfxLayer.TARGET_CREATURE
-		_selected_code = StatusVfxLayer.CREATURE_EFFECTS[0]
+		_mode_target = StatusVfxLayerScript.TARGET_CREATURE
+		_selected_code = StatusVfxLayerScript.CREATURE_EFFECTS[0]
 		_rebuild_list()
 		_rebuild_variants()
 	)
@@ -79,8 +81,8 @@ func _build_ui() -> void:
 	_tab_land_btn.text = "Ô Đất (8)"
 	_tab_land_btn.custom_minimum_size = Vector2(110, 32)
 	_tab_land_btn.pressed.connect(func():
-		_mode_target = StatusVfxLayer.TARGET_LAND
-		_selected_code = StatusVfxLayer.LAND_EFFECTS[0]
+		_mode_target = StatusVfxLayerScript.TARGET_LAND
+		_selected_code = StatusVfxLayerScript.LAND_EFFECTS[0]
 		_rebuild_list()
 		_rebuild_variants()
 	)
@@ -128,17 +130,17 @@ func _build_ui() -> void:
 
 
 func _rebuild_list() -> void:
-	CartoonUITheme.style_small_button(_tab_creature_btn, "sun" if _mode_target == StatusVfxLayer.TARGET_CREATURE else "paper")
-	CartoonUITheme.style_small_button(_tab_land_btn, "sun" if _mode_target == StatusVfxLayer.TARGET_LAND else "paper")
+	CartoonUITheme.style_small_button(_tab_creature_btn, "sun" if _mode_target == StatusVfxLayerScript.TARGET_CREATURE else "paper")
+	CartoonUITheme.style_small_button(_tab_land_btn, "sun" if _mode_target == StatusVfxLayerScript.TARGET_LAND else "paper")
 	for ch in _list_box.get_children():
 		ch.queue_free()
-	var list := StatusVfxLayer.CREATURE_EFFECTS if _mode_target == StatusVfxLayer.TARGET_CREATURE else StatusVfxLayer.LAND_EFFECTS
+	var list := StatusVfxLayerScript.CREATURE_EFFECTS if _mode_target == StatusVfxLayerScript.TARGET_CREATURE else StatusVfxLayerScript.LAND_EFFECTS
 	for code in list:
 		var btn := Button.new()
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		btn.custom_minimum_size = Vector2(0, 34)
-		btn.text = " %s (%s)  [M%d]" % [StatusVfxLayer.get_effect_label(code), code, StatusVfxLayer.get_variant(code)]
-		var tex := StatusVfxLayer.get_icon_texture(code)
+		btn.text = " %s (%s)  [M%d]" % [StatusVfxLayerScript.get_effect_label(code), code, StatusVfxLayerScript.get_variant(code)]
+		var tex := StatusVfxLayerScript.get_icon_texture(code)
 		if tex != null:
 			btn.icon = tex
 			btn.expand_icon = true
@@ -156,11 +158,11 @@ func _rebuild_variants() -> void:
 	for ch in _cards_row.get_children():
 		ch.queue_free()
 
-	var col := StatusVfxLayer.get_effect_color(_selected_code)
-	var lbl := StatusVfxLayer.get_effect_label(_selected_code)
-	var active_v := StatusVfxLayer.get_variant(_selected_code)
-	var names := StatusVfxLayer.get_variant_names(_selected_code)
-	var scope_txt := "QUÁI VẬT" if _mode_target == StatusVfxLayer.TARGET_CREATURE else "Ô ĐẤT"
+	var col := StatusVfxLayerScript.get_effect_color(_selected_code)
+	var lbl := StatusVfxLayerScript.get_effect_label(_selected_code)
+	var active_v := StatusVfxLayerScript.get_variant(_selected_code)
+	var names := StatusVfxLayerScript.get_variant_names(_selected_code)
+	var scope_txt := "QUÁI VẬT" if _mode_target == StatusVfxLayerScript.TARGET_CREATURE else "Ô ĐẤT"
 	_title_lbl.text = "%s (%s) — Hiển thị trên %s | Đang dùng: Mẫu %d" % [lbl, _selected_code, scope_txt, active_v]
 	_title_lbl.add_theme_color_override("font_color", col.lightened(0.22))
 
@@ -193,8 +195,8 @@ func _rebuild_variants() -> void:
 		stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		stage.custom_minimum_size = Vector2(180, 250)
 		var ssb := StyleBoxFlat.new()
-		ssb.bg_color = Color(0.18, 0.26, 0.20, 0.95) if _mode_target == StatusVfxLayer.TARGET_LAND else Color(0.10, 0.13, 0.20, 0.95)
-		ssb.border_color = col if _mode_target == StatusVfxLayer.TARGET_LAND else Color(0.26, 0.32, 0.44, 0.85)
+		ssb.bg_color = Color(0.18, 0.26, 0.20, 0.95) if _mode_target == StatusVfxLayerScript.TARGET_LAND else Color(0.10, 0.13, 0.20, 0.95)
+		ssb.border_color = col if _mode_target == StatusVfxLayerScript.TARGET_LAND else Color(0.26, 0.32, 0.44, 0.85)
 		ssb.set_border_width_all(2)
 		ssb.set_corner_radius_all(8)
 		stage.add_theme_stylebox_override("panel", ssb)
@@ -224,7 +226,7 @@ func _rebuild_variants() -> void:
 		var p_hb := HBoxContainer.new()
 		p_hb.add_theme_constant_override("separation", 4)
 		pill.add_child(p_hb)
-		var ico_tex := StatusVfxLayer.get_icon_texture(_selected_code)
+		var ico_tex := StatusVfxLayerScript.get_icon_texture(_selected_code)
 		if ico_tex != null:
 			var ico := TextureRect.new()
 			ico.texture = ico_tex
@@ -239,7 +241,7 @@ func _rebuild_variants() -> void:
 		p_hb.add_child(p_lbl)
 
 		# Mock creature body (for TARGET_CREATURE)
-		if _mode_target == StatusVfxLayer.TARGET_CREATURE:
+		if _mode_target == StatusVfxLayerScript.TARGET_CREATURE:
 			var dummy := ColorRect.new()
 			dummy.color = Color(0.28, 0.34, 0.46, 0.72)
 			dummy.size = Vector2(78, 96)
@@ -264,7 +266,7 @@ func _rebuild_variants() -> void:
 			stage.add_child(l_lbl)
 
 		# Live StatusVfxLayer forced to variant v
-		var vfx := StatusVfxLayer.new()
+		var vfx := StatusVfxLayerScript.new()
 		vfx.target_kind = _mode_target
 		vfx.forced_variant = v
 		vfx.position = Vector2(104, 140)
@@ -283,7 +285,7 @@ func _rebuild_variants() -> void:
 		CartoonUITheme.style_small_button(pick_btn, "sun" if v == active_v else "blue")
 		var v_copy := v
 		pick_btn.pressed.connect(func():
-			StatusVfxLayer.set_variant(_selected_code, v_copy)
+			StatusVfxLayerScript.set_variant(_selected_code, v_copy)
 			_rebuild_list()
 			_rebuild_variants()
 		)

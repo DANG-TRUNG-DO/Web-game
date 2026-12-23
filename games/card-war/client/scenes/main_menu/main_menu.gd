@@ -206,7 +206,7 @@ func _build_ui() -> void:
 	vfx_btn.text = "Hiệu Ứng"
 	vfx_btn.custom_minimum_size = Vector2(116, 38)
 	CartoonUITheme.style_button(vfx_btn, "paper", "star", 16)
-	vfx_btn.pressed.connect(func(): StatusVfxPreviewModal.open_in(self))
+	vfx_btn.pressed.connect(func(): StatusVfxPreviewModalScript.open_in(self))
 	h_row.add_child(vfx_btn)
 
 	_creator_btn = Button.new()

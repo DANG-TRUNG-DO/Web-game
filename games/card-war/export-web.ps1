@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Stop"
 
 $godot = "C:\Users\PC\Downloads\Godot_v4.8-stable_win64.exe\Godot_v4.8-stable_win64_console.exe"
 $projectDir = Join-Path $PSScriptRoot "client"
@@ -54,6 +54,11 @@ progressive_web_app/enabled=false
 }
 
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+Write-Host "Importing Godot resources & class_name cache ..."
+& $godot --headless --path $projectDir --import --quit
+if ($LASTEXITCODE -ne 0) {
+    exit $LASTEXITCODE
+}
 Write-Host "Exporting Card War HTML5 (Single-Threaded) -> $outHtml ..."
 & $godot --headless --path $projectDir --export-release "Web" $outHtml
 if ($LASTEXITCODE -ne 0) {

@@ -143,16 +143,16 @@ static func get_icon_texture(status_code: String) -> Texture2D:
 
 static func get_effect_color(status_code: String) -> Color:
 	var u := status_code.strip_edges().to_upper()
-	if StatusRegistry.is_known(u):
-		return StatusRegistry.get_color(u)
-	return LandState.get_color(u)
+	if StatusRegistryScript.is_known(u):
+		return StatusRegistryScript.get_color(u)
+	return LandStateScript.get_color(u)
 
 
 static func get_effect_label(status_code: String) -> String:
 	var u := status_code.strip_edges().to_upper()
-	if StatusRegistry.is_known(u):
-		return StatusRegistry.get_label(u)
-	return LandState.get_label(u)
+	if StatusRegistryScript.is_known(u):
+		return StatusRegistryScript.get_label(u)
+	return LandStateScript.get_label(u)
 
 
 func _draw() -> void:

@@ -1,6 +1,9 @@
 class_name SpellCastOverlay
 extends CanvasLayer
 
+const SpellSpecScript = preload("res://scripts/core/spell_spec.gd")
+const CardUIScript = preload("res://scripts/ui/card_ui.gd")
+
 ## Hiệu ứng "Hô Chiêu Bài Phép" (Spell Cut-In) + Nhật ký 3 lá phép vừa dùng.
 ## Dùng chung cho cả PvE (battle_scene.gd) và PvP (pvp_battle_presenter.gd).
 
@@ -201,7 +204,7 @@ func play_cutin(
 	if card != null:
 		desc_txt = card.description.strip_edges()
 		if desc_txt.is_empty() and card.is_spell_card():
-			desc_txt = SpellSpec.describe_vietnamese(card.get_spell_spec())
+			desc_txt = SpellSpecScript.describe_vietnamese(card.get_spell_spec())
 	_desc_label.text = desc_txt
 	_desc_label.visible = not desc_txt.is_empty()
 	_hint_label.visible = is_enemy
@@ -223,12 +226,12 @@ func play_cutin(
 		ch.queue_free()
 	var card_scale := 1.24 if is_enemy else 1.08
 	if card != null:
-		var cui := CardUI.new()
+		var cui := CardUIScript.new()
 		cui.setup(-1, card, true, false, catalog)
 		cui.set_display_scale(card_scale, false, false, 1.0)
 		cui.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		cui.position = Vector2(-CardUI.CARD_W * 0.5, -CardUI.CARD_H * 0.5)
-		cui.pivot_offset = Vector2(CardUI.CARD_W * 0.5, CardUI.CARD_H * 0.5)
+		cui.position = Vector2(-CardUIScript.CARD_W * 0.5, -CardUIScript.CARD_H * 0.5)
+		cui.pivot_offset = Vector2(CardUIScript.CARD_W * 0.5, CardUIScript.CARD_H * 0.5)
 		_card_holder.add_child(cui)
 
 	# Bố cục vị trí trung tâm
@@ -364,7 +367,7 @@ func _show_history_hover(entry: Dictionary, anchor_rect: Rect2) -> void:
 	var card: CardDef = entry["card"]
 	if card == null:
 		return
-	var cui := CardUI.new()
+	var cui := CardUIScript.new()
 	cui.setup(-1, card, true, false, entry.get("catalog", null))
 	cui.set_display_scale(1.12, false, false, 1.0)
 	cui.mouse_filter = Control.MOUSE_FILTER_IGNORE

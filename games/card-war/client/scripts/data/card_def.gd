@@ -1,6 +1,8 @@
 class_name CardDef
 extends Resource
 
+const SpellSpecScript = preload("res://scripts/core/spell_spec.gd")
+
 ## Lá bài trên tay gồm 2 nhóm chính (không dùng Energy):
 ## - CREATURE: Lá bài quái vật, kéo thả để đặt lên Land trống ở bước ĐẶT QUÁI VẬT.
 ## - SPELL: Lá bài phép, sử dụng ở bước DÙNG PHÉP.
@@ -56,7 +58,7 @@ func get_required_tribute_stars() -> int:
 
 
 func get_spell_spec() -> Dictionary:
-	return SpellSpec.normalize(effect, power)
+	return SpellSpecScript.normalize(effect, power)
 
 
 func get_target_slots() -> Array[Dictionary]:
@@ -101,7 +103,7 @@ func get_target_mode() -> String:
 	var raw_steps: Variant = spec.get("steps", [])
 	if raw_steps is Array:
 		for item in raw_steps as Array:
-			if item is Dictionary and str((item as Dictionary).get("role", "EFFECT")) == SpellSpec.ROLE_EFFECT:
+			if item is Dictionary and str((item as Dictionary).get("role", "EFFECT")) == SpellSpecScript.ROLE_EFFECT:
 				return str((item as Dictionary).get("targetMode", "NONE"))
 	return "NONE"
 
