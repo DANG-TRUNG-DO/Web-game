@@ -213,8 +213,17 @@ const CUSTOM_SKILL_CONDS := [
 ]
 const SKILL_STATUS_OPTIONS := [
 	{"code": "", "label": "Không có hiệu ứng"},
-	{"code": "BURN", "label": "Thiêu đốt (BURN)"},
-	{"code": "POISON", "label": "Trúng độc (POISON)"},
+	{"code": "BURN", "label": "Thiêu Đốt (BURN)"},
+	{"code": "POISON", "label": "Độc (POISON)"},
+	{"code": "REGEN", "label": "Hồi Phục (REGEN)"},
+	{"code": "STUN", "label": "Choáng (STUN)"},
+	{"code": "DISARM", "label": "Cấm Đánh (DISARM)"},
+	{"code": "SKILL_LOCK", "label": "Khóa KN (SKILL_LOCK)"},
+	{"code": "SILENCE", "label": "Câm Lặng (SILENCE)"},
+	{"code": "ROOT", "label": "Trói Chân (ROOT)"},
+	{"code": "ANTI_HEAL", "label": "Cấm Hồi (ANTI_HEAL)"},
+	{"code": "VULNERABLE", "label": "Trọng Thương (VULNERABLE)"},
+	{"code": "FORTIFY", "label": "Kiên Cố (FORTIFY)"},
 ]
 const SKILL_TARGET_MODES := [
 	{"code": "MANUAL_ENEMY", "label": "[Tự chọn] 1 Quái địch", "group": "ENEMY"},
@@ -344,18 +353,24 @@ const SPELL_TARGET_LABELS := {
 const SPELL_LAND_STATUS_OPTS := [
 	{"code": "LAND_SEAL", "label": "Phong Ấn — cấm đặt quái (LAND_SEAL)"},
 	{"code": "LAND_HAZARD", "label": "Đất Độc — ST đầu lượt (LAND_HAZARD)"},
+	{"code": "BURN", "label": "Thiêu Đốt — nguyên tố Lửa, lây lên quái (BURN)"},
+	{"code": "POISON", "label": "Độc — nguyên tố Độc, lây lên quái (POISON)"},
 	{"code": "LAND_BLESSING", "label": "Thánh Địa — aura chỉ số (LAND_BLESSING)"},
 ]
 const SPELL_LAND_CLEAR_OPTS := [
 	{"code": "", "label": "Tất cả hiệu ứng đất"},
-	{"code": "DEBUFF", "label": "Hiệu ứng xấu (Phong Ấn & Đất Độc)"},
+	{"code": "DEBUFF", "label": "Hiệu ứng xấu (Phong Ấn, Đất Độc & Nguyên tố xấu)"},
+	{"code": "ELEMENTAL", "label": "Nhóm Nguyên tố (Thiêu Đốt & Độc)"},
 	{"code": "BUFF", "label": "Thánh Địa (Buff đất)"},
 	{"code": "LAND_SEAL", "label": "Chỉ Phong Ấn"},
 	{"code": "LAND_HAZARD", "label": "Chỉ Đất Độc"},
+	{"code": "BURN", "label": "Chỉ Thiêu Đốt"},
+	{"code": "POISON", "label": "Chỉ Độc"},
 	{"code": "LAND_BLESSING", "label": "Chỉ Thánh Địa"},
 ]
 const SPELL_TAG_OPTS := [
 	{"code": "", "label": "Tất cả"},
+	{"code": "ELEMENTAL", "label": "Nguyên tố (Thiêu Đốt & Độc)"},
 	{"code": "DOT", "label": "DOT (Sát thương theo lượt)"},
 	{"code": "CROWD_CONTROL", "label": "Khống chế (CC)"},
 	{"code": "IMMUNITY", "label": "Miễn nhiễm / Kháng"},
@@ -1324,6 +1339,10 @@ func _build_custom_passive_box(parent: VBoxContainer) -> void:
 	for st in SKILL_STATUS_OPTIONS:
 		_ps_status_opt.add_item(str(st["label"]))
 	_ps_status_opt.item_selected.connect(func(_i):
+		var picked_st := str(SKILL_STATUS_OPTIONS[_ps_status_opt.selected]["code"])
+		var dv := StatusRegistry.get_default_value(picked_st)
+		if dv > 0:
+			(_ps_status_val_wrap["spin"] as SpinBox).value = dv
 		_sync_custom_passive_ui()
 		_refresh_preview()
 	)
@@ -1441,6 +1460,10 @@ func _build_custom_skill_box(parent: VBoxContainer) -> void:
 	for st in SKILL_STATUS_OPTIONS:
 		_sk_status_opt.add_item(str(st["label"]))
 	_sk_status_opt.item_selected.connect(func(_i):
+		var picked_st := str(SKILL_STATUS_OPTIONS[_sk_status_opt.selected]["code"])
+		var dv := StatusRegistry.get_default_value(picked_st)
+		if dv > 0:
+			(_sk_status_val_wrap["spin"] as SpinBox).value = dv
 		_sync_custom_skill_ui()
 		_refresh_preview()
 	)
@@ -1552,9 +1575,20 @@ func _sync_custom_skill_ui() -> void:
 	(_sk_def_wrap["box"] as Control).visible = (is_dmg or is_buff)
 	(_sk_def_wrap["label"] as Label).text = "Trừ DEF:" if is_dmg else "+DEF:"
 	_sk_pierce_chk.visible = is_dmg
+	var meta_sk := StatusRegistry.get_meta(st) if not st.is_empty() else {}
+	var sk_needs_val := (not st.is_empty()) and (meta_sk.get("input_fields", []) as Array).has("value")
 	_sk_status_opt.visible = is_dmg
 	(_sk_status_turns_wrap["box"] as Control).visible = (is_dmg and not st.is_empty())
-	(_sk_status_val_wrap["box"] as Control).visible = (is_dmg and not st.is_empty())
+	(_sk_status_val_wrap["box"] as Control).visible = (is_dmg and sk_needs_val)
+	if sk_needs_val:
+		var sk_lbl := "ST/lượt:"
+		if st == StatusRegistry.REGEN:
+			sk_lbl = "Hồi/lượt:"
+		elif st == StatusRegistry.VULNERABLE or st == StatusRegistry.FORTIFY:
+			sk_lbl = "% giá trị:"
+		(_sk_status_val_wrap["label"] as Label).text = sk_lbl
+		var sk_sp := _sk_status_val_wrap["spin"] as SpinBox
+		sk_sp.max_value = 100 if (st == StatusRegistry.VULNERABLE or st == StatusRegistry.FORTIFY) else 30
 	_sk_dur_mode_opt.visible = (eff == "SPELL_IMMUNE")
 	(_sk_turns_wrap["box"] as Control).visible = (eff == "SKILL_LOCK" or (eff == "SPELL_IMMUNE" and dm == "TURNS"))
 	(_sk_turns_wrap["label"] as Label).text = "Lượt khóa:" if eff == "SKILL_LOCK" else "Số lượt:"
@@ -1581,9 +1615,20 @@ func _sync_custom_passive_ui() -> void:
 	(_ps_def_wrap["box"] as Control).visible = (is_dmg or is_buff)
 	(_ps_def_wrap["label"] as Label).text = "Trừ DEF:" if is_dmg else "+DEF:"
 	_ps_pierce_chk.visible = is_dmg
+	var meta_ps := StatusRegistry.get_meta(st) if not st.is_empty() else {}
+	var ps_needs_val := (not st.is_empty()) and (meta_ps.get("input_fields", []) as Array).has("value")
 	_ps_status_opt.visible = is_dmg
 	(_ps_status_turns_wrap["box"] as Control).visible = (is_dmg and not st.is_empty())
-	(_ps_status_val_wrap["box"] as Control).visible = (is_dmg and not st.is_empty())
+	(_ps_status_val_wrap["box"] as Control).visible = (is_dmg and ps_needs_val)
+	if ps_needs_val:
+		var ps_lbl := "ST/lượt:"
+		if st == StatusRegistry.REGEN:
+			ps_lbl = "Hồi/lượt:"
+		elif st == StatusRegistry.VULNERABLE or st == StatusRegistry.FORTIFY:
+			ps_lbl = "% giá trị:"
+		(_ps_status_val_wrap["label"] as Label).text = ps_lbl
+		var ps_sp := _ps_status_val_wrap["spin"] as SpinBox
+		ps_sp.max_value = 100 if (st == StatusRegistry.VULNERABLE or st == StatusRegistry.FORTIFY) else 30
 	_ps_dur_mode_opt.visible = (eff == "SPELL_IMMUNE")
 	(_ps_turns_wrap["box"] as Control).visible = (eff == "SKILL_LOCK" or (eff == "SPELL_IMMUNE" and dm == "TURNS"))
 	(_ps_turns_wrap["label"] as Label).text = "Lượt khóa:" if eff == "SKILL_LOCK" else "Số lượt:"
@@ -2626,8 +2671,9 @@ func _build_single_spell_step_card(idx: int, step: Dictionary) -> PanelContainer
 				_spell_steps_data[idx]["turns"] = int(v)
 				_refresh_preview()
 			)
-			if cur_ls == LandState.LAND_HAZARD:
-				var w_lv := _add_compact_spin_wrap(params, "ST/lượt:", 1, 50, maxi(1, int(step.get("value", LandState.DEFAULT_HAZARD_DAMAGE))))
+			if cur_ls == LandState.LAND_HAZARD or StatusRegistry.is_elemental(cur_ls):
+				var def_lv := maxi(1, LandState.get_default_value(cur_ls))
+				var w_lv := _add_compact_spin_wrap(params, "ST/lượt:", 1, 50, maxi(1, int(step.get("value", def_lv))))
 				(w_lv["spin"] as SpinBox).value_changed.connect(func(v: float):
 					_spell_steps_data[idx]["value"] = int(v)
 					_refresh_preview()
@@ -2962,7 +3008,11 @@ func _collect_skill_spec() -> Dictionary:
 		if not st.is_empty():
 			spec["status"] = st
 			spec["statusTurns"] = int((_sk_status_turns_wrap["spin"] as SpinBox).value)
-			spec["statusValue"] = int((_sk_status_val_wrap["spin"] as SpinBox).value)
+			var sk_meta := StatusRegistry.get_meta(st)
+			if (sk_meta.get("input_fields", []) as Array).has("value"):
+				spec["statusValue"] = int((_sk_status_val_wrap["spin"] as SpinBox).value)
+			else:
+				spec["statusValue"] = 0
 	elif eff == "BUFF":
 		spec["hpValue"] = int((_sk_hp_wrap["spin"] as SpinBox).value)
 		spec["maxHpValue"] = int((_sk_max_hp_wrap["spin"] as SpinBox).value)
@@ -3002,7 +3052,11 @@ func _collect_passive_spec() -> Dictionary:
 		if not st.is_empty():
 			spec["status"] = st
 			spec["statusTurns"] = int((_ps_status_turns_wrap["spin"] as SpinBox).value)
-			spec["statusValue"] = int((_ps_status_val_wrap["spin"] as SpinBox).value)
+			var ps_meta := StatusRegistry.get_meta(st)
+			if (ps_meta.get("input_fields", []) as Array).has("value"):
+				spec["statusValue"] = int((_ps_status_val_wrap["spin"] as SpinBox).value)
+			else:
+				spec["statusValue"] = 0
 	elif eff == "BUFF":
 		spec["hpValue"] = int((_ps_hp_wrap["spin"] as SpinBox).value)
 		spec["maxHpValue"] = int((_ps_max_hp_wrap["spin"] as SpinBox).value)
@@ -3138,11 +3192,19 @@ func _format_spec_summary(spec: Dictionary, is_passive: bool) -> String:
 				d.append("-%d ATK" % int(spec["atkValue"]))
 			if int(spec.get("defValue", 0)) > 0:
 				d.append("-%d DEF" % int(spec["defValue"]))
-			var st := str(spec.get("status", ""))
-			if st == "BURN":
-				d.append("Thiêu đốt %d/%dL" % [int(spec.get("statusValue", 3)), int(spec.get("statusTurns", 2))])
-			elif st == "POISON":
-				d.append("Độc %d/%dL" % [int(spec.get("statusValue", 3)), int(spec.get("statusTurns", 2))])
+			var st := str(spec.get("status", "")).to_upper()
+			if not st.is_empty():
+				var st_lbl := StatusRegistry.get_label(st)
+				var st_meta := StatusRegistry.get_meta(st)
+				var st_t := maxi(1, int(spec.get("statusTurns", 2)))
+				if (st_meta.get("input_fields", []) as Array).has("value"):
+					var st_v := int(spec.get("statusValue", StatusRegistry.get_default_value(st)))
+					if st == StatusRegistry.VULNERABLE or st == StatusRegistry.FORTIFY:
+						d.append("%s %d%%/%dL" % [st_lbl, st_v, st_t])
+					else:
+						d.append("%s %d/%dL" % [st_lbl, st_v, st_t])
+				else:
+					d.append("%s %dL" % [st_lbl, st_t])
 			parts.append(", ".join(d))
 		"BUFF":
 			var b := PackedStringArray()
