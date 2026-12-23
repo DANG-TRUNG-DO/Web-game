@@ -308,7 +308,7 @@ func _build_layout() -> void:
 	_fx_layer.z_index = 150
 	add_child(_fx_layer)
 
-	_spell_cutin_overlay = SpellCastOverlay.new()
+	_spell_cutin_overlay = SpellCastOverlayScript.new()
 	add_child(_spell_cutin_overlay)
 
 	_drag_overlay = _DragArrowOverlay.new()

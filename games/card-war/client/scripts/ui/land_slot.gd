@@ -12,10 +12,12 @@ signal attack_pressed(creature_id: String)
 var team: String = GameState.TEAM_PLAYER
 var land_index: int = 0
 
+const StatusVfxLayerScript = preload("res://scripts/ui/status_vfx_layer.gd")
+
 var _bg_panel: Panel
 var _empty_label: Label
 var _creature_holder: Control
-var _land_vfx: StatusVfxLayer
+var _land_vfx: StatusVfxLayerScript
 var _land_status_bar: HBoxContainer
 var _action_bar: HBoxContainer
 var _recall_btn: Button
@@ -302,7 +304,7 @@ func _make_land_badge_pill(st_type: String, txt: String, col: Color) -> PanelCon
 	hb.alignment = BoxContainer.ALIGNMENT_CENTER
 	pill.add_child(hb)
 
-	var tex := StatusVfxLayer.get_icon_texture(st_type)
+	var tex := StatusVfxLayerScript.get_icon_texture(st_type)
 	if tex != null:
 		var ico := TextureRect.new()
 		ico.texture = tex

@@ -24,7 +24,11 @@ var _hp_bar_bg: ColorRect
 var _hp_bar_fill: ColorRect
 var _hp_label: Label
 var _stats_label: Label
+const StatusVfxLayerScript = preload("res://scripts/ui/status_vfx_layer.gd")
+
 var _status_label: Label
+var _status_icon_bar: HBoxContainer
+var _status_vfx: StatusVfxLayerScript
 var _is_built: bool = false
 var _is_dying: bool = false
 var _is_summoning: bool = false
@@ -191,9 +195,9 @@ func _build_ui() -> void:
 	_status_icon_bar.visible = false
 	add_child(_status_icon_bar)
 
-	_status_vfx = StatusVfxLayer.new()
+	_status_vfx = StatusVfxLayerScript.new()
 	_status_vfx.name = "StatusVfxLayer"
-	_status_vfx.target_kind = StatusVfxLayer.TARGET_CREATURE
+	_status_vfx.target_kind = StatusVfxLayerScript.TARGET_CREATURE
 	_status_vfx.z_index = 18
 	_status_vfx.visible = false
 	add_child(_status_vfx)
@@ -440,7 +444,7 @@ func _make_custom_tooltip(for_text: String) -> Object:
 
 
 func _make_status_icon_badge(st_type: String, turns: int, charges: int, val: int) -> PanelContainer:
-	var col := StatusVfxLayer.get_effect_color(st_type)
+	var col := StatusVfxLayerScript.get_effect_color(st_type)
 	var badge := PanelContainer.new()
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sb := StyleBoxFlat.new()
@@ -463,7 +467,7 @@ func _make_status_icon_badge(st_type: String, turns: int, charges: int, val: int
 	hb.alignment = BoxContainer.ALIGNMENT_CENTER
 	badge.add_child(hb)
 
-	var tex := StatusVfxLayer.get_icon_texture(st_type)
+	var tex := StatusVfxLayerScript.get_icon_texture(st_type)
 	if tex != null:
 		var ico := TextureRect.new()
 		ico.texture = tex
