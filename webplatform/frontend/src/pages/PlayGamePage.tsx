@@ -4,6 +4,7 @@ import { useMutation } from '@tanstack/react-query';
 import { apiClient } from '../api/client';
 import type { LaunchGameResponse } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
+import { ArrowLeftIcon, MaximizeIcon, RefreshIcon } from '../components/Icons';
 
 const PROTOCOL_VERSION = '1.0';
 const HANDSHAKE_TIMEOUT_MS = 15_000;
@@ -206,7 +207,8 @@ export function PlayGamePage() {
       <div className="play-header">
         <div className="play-header-left">
           <Link to={`/games/${slug}`} className="btn btn-ghost">
-            &larr; Back
+            <ArrowLeftIcon width={16} height={16} />
+            <span>Back</span>
           </Link>
           <h2>Playing: {slug}</h2>
           <span className={`handshake-badge state-${handshakeState.toLowerCase()}`}>
@@ -218,10 +220,12 @@ export function PlayGamePage() {
         <div className="play-header-right">
           {lastEvent && <span className="event-pill">Event: {lastEvent}</span>}
           <button type="button" className="btn btn-secondary" onClick={triggerLaunch}>
-            Reload Session
+            <RefreshIcon width={16} height={16} />
+            <span>Reload Session</span>
           </button>
           <button type="button" className="btn btn-primary" onClick={() => void toggleFullscreen()}>
-            Fullscreen
+            <MaximizeIcon width={16} height={16} />
+            <span>Fullscreen</span>
           </button>
         </div>
       </div>

@@ -2,6 +2,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { ArrowLeftIcon, PlayIcon, genreThemeClass } from '../components/Icons';
 
 export function GameDetailPage() {
   const { slug = '' } = useParams();
@@ -29,7 +30,8 @@ export function GameDetailPage() {
           <h2>Game Not Found</h2>
           <p>{gameQuery.error instanceof Error ? gameQuery.error.message : 'Unable to load game.'}</p>
           <Link to="/" className="btn btn-secondary">
-            Back to Library
+            <ArrowLeftIcon width={16} height={16} />
+            <span>Back to Library</span>
           </Link>
         </div>
       </div>
@@ -37,6 +39,7 @@ export function GameDetailPage() {
   }
 
   const game = gameQuery.data;
+  const themeClass = genreThemeClass(game.genre);
 
   const handlePlay = () => {
     if (!isAuthenticated) {
@@ -49,16 +52,17 @@ export function GameDetailPage() {
   return (
     <div className="page-container">
       <Link to="/" className="back-link">
-        &larr; Back to Game Library
+        <ArrowLeftIcon width={16} height={16} />
+        <span>Back to Game Library</span>
       </Link>
 
       <div className="detail-card">
         <div
-          className="detail-banner"
+          className={`detail-banner ${themeClass}`}
           style={game.coverUrl ? { backgroundImage: `url(${game.coverUrl})` } : undefined}
         >
           <div className="detail-banner-overlay">
-            <span className="genre-badge">{game.genre}</span>
+            <span className={`genre-badge ${themeClass}`}>{game.genre}</span>
             <span className={`status-pill status-${game.status.toLowerCase()}`}>{game.status}</span>
           </div>
         </div>
@@ -71,15 +75,18 @@ export function GameDetailPage() {
             </div>
             <button
               type="button"
-              className="btn btn-primary btn-lg"
+              className="btn btn-play btn-lg"
               disabled={game.status !== 'PUBLISHED'}
               onClick={handlePlay}
             >
-              {game.status === 'PUBLISHED'
-                ? isAuthenticated
-                  ? 'Play Now'
-                  : 'Sign In to Play'
-                : 'Unavailable'}
+              <PlayIcon width={16} height={16} />
+              <span>
+                {game.status === 'PUBLISHED'
+                  ? isAuthenticated
+                    ? 'Play Now'
+                    : 'Sign In to Play'
+                  : 'Unavailable'}
+              </span>
             </button>
           </div>
 
