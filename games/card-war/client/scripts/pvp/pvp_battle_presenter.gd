@@ -454,7 +454,10 @@ func enqueue_events(events: Array) -> void:
 				if raw_t_ids is Array:
 					t_ids = (raw_t_ids as Array).duplicate()
 				anim_enqueued.emit({
-					"type": "banner",
+					"type": "spell_cutin",
+					"team": local_team,
+					"card": card,
+					"card_name": card_name,
 					"text": "%s dùng phép: %s!" % [who, card_name],
 					"spell_vfx": SpellSpec.get_vfx_style(card),
 					"target_ids": t_ids,

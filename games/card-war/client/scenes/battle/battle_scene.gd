@@ -69,6 +69,7 @@ var _map_back_layer: Control
 var _slots_layer: Control
 var _map_front_layer: Control
 var _fx_layer: Node2D
+var _spell_cutin_overlay: SpellCastOverlay
 var _drag_overlay: _DragArrowOverlay
 var _result_overlay: Control
 var _result_title: Label
@@ -306,6 +307,9 @@ func _build_layout() -> void:
 	_fx_layer = Node2D.new()
 	_fx_layer.z_index = 150
 	add_child(_fx_layer)
+
+	_spell_cutin_overlay = SpellCastOverlay.new()
+	add_child(_spell_cutin_overlay)
 
 	_drag_overlay = _DragArrowOverlay.new()
 	_drag_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -966,6 +970,32 @@ func _process_anim_queue() -> void:
 					_banner_label.text = banner_txt
 			"pause":
 				await get_tree().create_timer(float(ev.get("sec", 0.14))).timeout
+			"spell_cutin":
+				_banner_label.text = str(ev.get("text", ""))
+				var sc_team := str(ev.get("team", GameState.TEAM_PLAYER))
+				var sc_card: CardDef = ev.get("card", null) as CardDef
+				var sc_name := str(ev.get("card_name", "Phép"))
+				var sc_vfx := str(ev.get("spell_vfx", "ARCANE"))
+				var sc_target_pos: Array[Vector2] = []
+				var raw_sc_ids: Variant = ev.get("target_ids", [])
+				if raw_sc_ids is Array:
+					for raw_tid in raw_sc_ids as Array:
+						var tid_str := str(raw_tid)
+						if _creature_nodes.has(tid_str) and is_instance_valid(_creature_nodes[tid_str]):
+							sc_target_pos.append((_creature_nodes[tid_str] as CreatureNode).get_fx_center())
+						else:
+							var l_slot := _resolve_land_slot_by_token(tid_str)
+							if l_slot != null:
+								sc_target_pos.append(l_slot.get_global_rect().get_center())
+				if _spell_cutin_overlay != null and is_instance_valid(_spell_cutin_overlay):
+					await _spell_cutin_overlay.play_cutin(sc_team, sc_card, sc_name, sc_vfx, sc_target_pos, _catalog)
+				if not sc_vfx.is_empty():
+					if not sc_target_pos.is_empty():
+						for p in sc_target_pos:
+							CombatVfx.spawn_spell_vfx(_fx_layer, p, sc_vfx)
+					elif _arena_wrapper != null:
+						CombatVfx.spawn_spell_vfx(_fx_layer, _arena_wrapper.get_global_rect().get_center(), sc_vfx)
+				await get_tree().create_timer(0.10).timeout
 			"banner":
 				_banner_label.text = str(ev["text"])
 				var vfx_style := str(ev.get("spell_vfx", ""))
