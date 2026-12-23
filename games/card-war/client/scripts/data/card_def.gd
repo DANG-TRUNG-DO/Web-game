@@ -25,6 +25,36 @@ func is_spell_card() -> bool:
 	return card_type == "SPELL"
 
 
+static func rarity_to_stars(rarity_str: String) -> int:
+	match rarity_str.strip_edges().to_upper():
+		"THƯỜNG", "NORMAL", "COMMON", "1", "1*":
+			return 1
+		"HIẾM", "RARE", "2", "2*":
+			return 2
+		"SỬ THI", "EPIC", "3", "3*":
+			return 3
+		"HUYỀN THOẠI", "LEGENDARY", "4", "4*":
+			return 4
+		"THẦN THOẠI", "MYTHIC", "5", "5*":
+			return 5
+		_:
+			return 1
+
+
+static func required_tribute_stars_for_rarity(rarity_str: String) -> int:
+	return maxi(0, rarity_to_stars(rarity_str) - 1)
+
+
+func get_star_level() -> int:
+	return rarity_to_stars(rarity)
+
+
+func get_required_tribute_stars() -> int:
+	if not is_creature_card():
+		return 0
+	return required_tribute_stars_for_rarity(rarity)
+
+
 func get_spell_spec() -> Dictionary:
 	return SpellSpec.normalize(effect, power)
 

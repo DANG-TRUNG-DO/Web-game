@@ -623,7 +623,7 @@ public class PvpMatchCoordinator {
 
             String cardInstanceId = str(msg.get("cardInstanceId"));
             PvpCombatEngine.ActionOutcome outcome = switch (type) {
-                case "SUMMON_CREATURE" -> match.engine.summonCreature(team, asInt(msg.get("handIndex")), cardInstanceId, asInt(msg.get("landIndex")));
+                case "SUMMON_CREATURE" -> match.engine.summonCreature(team, asInt(msg.get("handIndex")), cardInstanceId, asInt(msg.get("landIndex")), extractTributeLandIndices(msg));
                 case "RECALL_CREATURE" -> match.engine.recallCreature(team, asInt(msg.get("landIndex")));
                 case "CAST_SPELL" -> match.engine.castSpell(team, asInt(msg.get("handIndex")), cardInstanceId, extractTargetIds(msg));
                 case "ACTIVATE_SKILL" -> match.engine.activateSkill(team, str(msg.get("creatureId")), str(msg.get("targetId")));
@@ -828,7 +828,7 @@ public class PvpMatchCoordinator {
             String type = str(entry.get("type"));
             Map<String, Object> msg = entry.get("cmd") instanceof Map<?, ?> m ? (Map<String, Object>) m : Map.of();
             switch (type) {
-                case "SUMMON_CREATURE" -> match.engine.summonCreature(team, asInt(msg.get("handIndex")), str(msg.get("cardInstanceId")), asInt(msg.get("landIndex")));
+                case "SUMMON_CREATURE" -> match.engine.summonCreature(team, asInt(msg.get("handIndex")), str(msg.get("cardInstanceId")), asInt(msg.get("landIndex")), extractTributeLandIndices(msg));
                 case "RECALL_CREATURE" -> match.engine.recallCreature(team, asInt(msg.get("landIndex")));
                 case "CAST_SPELL" -> match.engine.castSpell(team, asInt(msg.get("handIndex")), str(msg.get("cardInstanceId")), extractTargetIds(msg));
                 case "ACTIVATE_SKILL" -> match.engine.activateSkill(team, str(msg.get("creatureId")), str(msg.get("targetId")));
@@ -852,6 +852,27 @@ public class PvpMatchCoordinator {
         }
         log.info("Recovered PvP match {} ({}) from Redis ({} commands replayed, seq H={} G={})",
                 match.roomCode, match.roomId, cmds.size(), match.hostSeq, match.guestSeq);
+    }
+
+    private List<Integer> extractTributeLandIndices(Map<String, Object> msg) {
+        if (msg == null) return List.of();
+        Object rawList = msg.get("tributeLandIndices");
+        if (rawList instanceof List<?> list && !list.isEmpty()) {
+            List<Integer> out = new ArrayList<>(list.size());
+            for (Object item : list) {
+                if (item instanceof Number n) {
+                    out.add(n.intValue());
+                } else if (item != null) {
+                    try {
+                        out.add(Integer.parseInt(String.valueOf(item).trim()));
+                    } catch (NumberFormatException ignored) {
+                        out.add(-1);
+                    }
+                }
+            }
+            return out;
+        }
+        return List.of();
     }
 
     private List<String> extractTargetIds(Map<String, Object> msg) {

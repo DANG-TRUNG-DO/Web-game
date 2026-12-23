@@ -45,16 +45,30 @@ public class PvpDeckManager {
     }
 
     public void drawOpeningHand(int count) {
-        List<Integer> monsterIndices = new ArrayList<>();
+        List<Integer> star1Indices = new ArrayList<>();
+        List<Integer> otherMonsterIndices = new ArrayList<>();
         for (int i = 0; i < drawPile.size(); i++) {
-            if ("CREATURE".equalsIgnoreCase(drawPile.get(i).getCardType())) {
-                monsterIndices.add(i);
+            CardDefinition c = drawPile.get(i);
+            if ("CREATURE".equalsIgnoreCase(c.getCardType())) {
+                if (PvpCombatEngine.requiredTributeStarsForRarity(c.getRarity()) == 0) {
+                    star1Indices.add(i);
+                } else {
+                    otherMonsterIndices.add(i);
+                }
             }
         }
-        if (monsterIndices.size() >= 2) {
+        List<Integer> chosenIndices = new ArrayList<>();
+        while (chosenIndices.size() < 2 && !star1Indices.isEmpty()) {
+            chosenIndices.add(star1Indices.remove(star1Indices.size() - 1));
+        }
+        while (chosenIndices.size() < 2 && !otherMonsterIndices.isEmpty()) {
+            chosenIndices.add(otherMonsterIndices.remove(otherMonsterIndices.size() - 1));
+        }
+        if (!chosenIndices.isEmpty()) {
+            Collections.sort(chosenIndices);
             List<CardDefinition> picked = new ArrayList<>();
-            for (int k = 0; k < 2; k++) {
-                int idx = monsterIndices.remove(monsterIndices.size() - 1);
+            for (int k = chosenIndices.size() - 1; k >= 0; k--) {
+                int idx = chosenIndices.get(k);
                 picked.add(drawPile.remove(idx));
             }
             drawPile.addAll(picked); // draw() pops from the end

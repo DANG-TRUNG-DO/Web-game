@@ -202,6 +202,13 @@ func _build_ui() -> void:
 	dict_btn.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/card_dictionary/card_dictionary.tscn"))
 	h_row.add_child(dict_btn)
 
+	var vfx_btn := Button.new()
+	vfx_btn.text = "Hiệu Ứng"
+	vfx_btn.custom_minimum_size = Vector2(116, 38)
+	CartoonUITheme.style_button(vfx_btn, "paper", "star", 16)
+	vfx_btn.pressed.connect(func(): StatusVfxPreviewModal.open_in(self))
+	h_row.add_child(vfx_btn)
+
 	_creator_btn = Button.new()
 	_creator_btn.text = "Tạo Thẻ"
 	_creator_btn.custom_minimum_size = Vector2(114, 38)

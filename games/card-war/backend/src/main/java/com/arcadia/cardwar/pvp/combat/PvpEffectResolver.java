@@ -58,7 +58,7 @@ public final class PvpEffectResolver {
         return switch (ch) {
             case "", "ATTACK" -> CHANNEL_COMBAT_ATTACK;
             case "SKILL" -> CHANNEL_ACTIVE_SKILL;
-            case "BURN", "POISON" -> CHANNEL_STATUS_DOT;
+            case "BURN", "POISON", "SHOCK" -> CHANNEL_STATUS_DOT;
             default -> ch;
         };
     }
@@ -279,6 +279,9 @@ public final class PvpEffectResolver {
                 DamageResult res = applyDamage(target, s.value, true, CHANNEL_STATUS_DOT);
                 if (!res.immune()) {
                     events.add(new StatusTickEvent("DAMAGE", s.type, res.hpDamage(), res.shieldAbsorbed(), 0, res.died(), res.wasSilenced()));
+                }
+                if (PvpStatusRegistry.SHOCK.equals(s.type) && target.isAlive()) {
+                    target.setSkillCooldownLeft(target.getSkillCooldownLeft() + 1);
                 }
             } else if (PvpStatusRegistry.hasTag(s.type, "HOT") && s.value > 0) {
                 int healed = applyHeal(target, s.value);

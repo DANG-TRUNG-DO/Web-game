@@ -18,18 +18,15 @@ static func execute_ai_turn(engine: CombatEngine, catalog: CatalogData) -> void:
 	var state := engine.state
 	var team := GameState.TEAM_ENEMY
 
-	# 1. ĐẶT QUÁI VẬT LÊN CÁC LAND TRỐNG (tránh các ô bị Phong Ấn LAND_SEAL)
+	# 1. ĐẶT QUÁI VẬT (ưu tiên 1★ lên Land trống trước, sau đó hi sinh triệu hồi 2★–5★ khi có lợi)
 	var safety := 0
-	while safety < 6 and not engine.turn_manager.is_game_over():
+	while safety < 8 and not engine.turn_manager.is_game_over():
 		safety += 1
-		var empty_lands := state.get_summonable_empty_land_indices(team)
-		if empty_lands.is_empty():
+		var act := pick_next_monster_summon(state, team, catalog)
+		if act.is_empty():
 			break
-		var monster_idx := _find_best_monster_in_hand(state.get_deck(team).hand, catalog)
-		if monster_idx < 0:
-			break
-		var target_land := _pick_best_land_to_summon(state, team, empty_lands)
-		if not engine.summon_creature(team, monster_idx, target_land, catalog):
+		var tributes: Array = act.get("tribute_lands", [])
+		if not engine.summon_creature(team, int(act["hand_index"]), int(act["land_index"]), catalog, tributes):
 			break
 
 	# 2. DÙNG LÁ BÀI PHÉP
@@ -64,13 +61,64 @@ static func execute_ai_turn(engine: CombatEngine, catalog: CatalogData) -> void:
 
 
 static func pick_next_monster_summon(state: GameState, team: String, catalog: CatalogData) -> Dictionary:
+	var hand := state.get_deck(team).hand
 	var empty_lands := state.get_summonable_empty_land_indices(team)
-	if empty_lands.is_empty():
+
+	# Ưu tiên 1: Đặt các quái vật 1★ (không cần hi sinh) lên ô trống trước để xây sân & làm nguồn sao
+	if not empty_lands.is_empty():
+		var free_idx := _find_best_free_monster_in_hand(hand, catalog)
+		if free_idx >= 0:
+			return {
+				"hand_index": free_idx,
+				"land_index": _pick_best_land_to_summon(state, team, empty_lands),
+				"tribute_lands": [],
+			}
+
+	# Ưu tiên 2: Hi sinh triệu hồi quái vật 2★–5★ nếu lợi hơn lực chiến của các lá hi sinh
+	var allies := state.get_alive_creatures(team)
+	if allies.is_empty():
 		return {}
-	var idx := _find_best_monster_in_hand(state.get_deck(team).hand, catalog)
-	if idx < 0:
-		return {}
-	return {"hand_index": idx, "land_index": _pick_best_land_to_summon(state, team, empty_lands)}
+
+	var best_gain := -1e9
+	var best_action: Dictionary = {}
+	for i in range(hand.size()):
+		var card: CardDef = hand[i]
+		if not card.is_creature_card():
+			continue
+		var req := card.get_required_tribute_stars()
+		if req <= 0:
+			continue
+		var c_def := catalog.get_creature(card.creature_code)
+		var card_val := _score_creature_def(c_def)
+		var sub := _find_best_tribute_subset(allies, req)
+		if sub.is_empty():
+			continue
+		var trib_lands: Array = sub["lands"]
+		var sac_val: float = float(sub["value"])
+		# Chỉ hi sinh khi quái mới có giá trị cạnh tranh hơn (hoặc khi sân đầy/quái cũ thấp máu)
+		var gain := card_val - sac_val * 0.78
+		if gain <= 0.0 and allies.size() < GameState.LAND_COUNT:
+			continue
+		# Xác định các ô Land hợp lệ để đặt (ô trống không bị Phong Ấn + các ô vừa hi sinh không bị Phong Ấn)
+		var candidate_lands: Array[int] = []
+		for el in empty_lands:
+			candidate_lands.append(el)
+		for tl in trib_lands:
+			var tl_idx := int(tl)
+			var ls := state.get_land_state(team, tl_idx)
+			if (ls == null or not ls.is_sealed()) and not candidate_lands.has(tl_idx):
+				candidate_lands.append(tl_idx)
+		if candidate_lands.is_empty():
+			continue
+		if gain > best_gain:
+			best_gain = gain
+			best_action = {
+				"hand_index": i,
+				"land_index": _pick_best_land_to_summon(state, team, candidate_lands),
+				"tribute_lands": trib_lands,
+			}
+
+	return best_action
 
 
 static func pick_next_spell(state: GameState, team: String) -> Dictionary:
@@ -690,6 +738,64 @@ static func _pick_ai_skill_target(state: GameState, team: String, caster: Creatu
 			return ""
 		return _pick_lowest_hp_ratio(allies).id
 	return ""
+
+
+static func _find_best_free_monster_in_hand(hand: Array[CardDef], catalog: CatalogData) -> int:
+	var best_idx := -1
+	var best_val := -1.0
+	for i in range(hand.size()):
+		var c := hand[i]
+		if not c.is_creature_card() or c.get_required_tribute_stars() > 0:
+			continue
+		var def := catalog.get_creature(c.creature_code)
+		var val := _score_creature_def(def)
+		if val > best_val:
+			best_val = val
+			best_idx = i
+	return best_idx
+
+
+static func _score_creature_def(def: CreatureDef) -> float:
+	if def == null:
+		return 10.0
+	return float(def.base_atk) * 2.0 + float(def.base_hp) + float(def.base_def) * 3.0 + float(def.get_star_level()) * 8.0
+
+
+static func _score_creature_instance(c: CreatureInstance) -> float:
+	if c == null:
+		return 0.0
+	return float(c.get_effective_atk()) * 2.0 + float(c.hp) + float(c.get_effective_defense()) * 3.0 + float(c.get_star_level()) * 5.0
+
+
+static func _find_best_tribute_subset(allies: Array[CreatureInstance], required_stars: int) -> Dictionary:
+	var n := allies.size()
+	if n == 0 or required_stars <= 0:
+		return {}
+	var best_val := 1e9
+	var best_lands: Array = []
+	var max_mask := 1 << n
+	for mask in range(1, max_mask):
+		var total_stars := 0
+		var min_star := 999
+		var total_val := 0.0
+		var lands: Array = []
+		for i in range(n):
+			if (mask & (1 << i)) != 0:
+				var ally := allies[i]
+				var st := ally.get_star_level()
+				total_stars += st
+				if st < min_star:
+					min_star = st
+				total_val += _score_creature_instance(ally)
+				lands.append(ally.land_index)
+		# Hợp lệ tối thiểu: tổng sao >= yêu cầu và bỏ bất kỳ lá nhỏ nhất nào sẽ không đủ
+		if total_stars >= required_stars and (total_stars - min_star) < required_stars:
+			if total_val < best_val:
+				best_val = total_val
+				best_lands = lands
+	if best_lands.is_empty():
+		return {}
+	return {"lands": best_lands, "value": best_val}
 
 
 static func _find_best_monster_in_hand(hand: Array[CardDef], catalog: CatalogData) -> int:

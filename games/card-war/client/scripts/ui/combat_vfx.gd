@@ -43,6 +43,9 @@ static func spawn_hit_impact(
 		fx._setup(Mode.HIT_BURN, 0.28)
 	elif source_type == "POISON":
 		fx._setup(Mode.HIT_POISON, 0.28)
+	elif source_type == "SHOCK":
+		fx._setup(Mode.SKILL_CAST, 0.28)
+		fx.modulate = Color(1.0, 0.96, 0.45)
 	elif source_type == "SPELL" or source_type == "SKILL":
 		fx._setup(Mode.HIT_MAGIC, 0.32)
 	else:

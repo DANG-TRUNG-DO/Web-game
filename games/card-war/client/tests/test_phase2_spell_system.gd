@@ -132,7 +132,7 @@ func _test_legacy_v1_spells_and_dead_cast() -> void:
 
 func _test_dispel_pierces_and_single_charge_spell_immune() -> void:
 	var cat := CatalogData.new()
-	var p_deck: Array[CardDef] = [cat.get_card("mon_corn_knight")]
+	var p_deck: Array[CardDef] = [cat.get_card("mon_plains_pup")]
 	var e_deck: Array[CardDef] = [cat.get_card("mon_flame_imp")]
 	var engine := _make_engine(p_deck, e_deck)
 	engine.summon_creature(GameState.TEAM_PLAYER, 0, 0, cat)

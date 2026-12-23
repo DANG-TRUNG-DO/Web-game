@@ -277,4 +277,87 @@ class PvpPhase5RevealChoiceReactionTest {
             assertThat(ev).doesNotContainKeys("optionId", "drawnCardCode");
         });
     }
+
+    @Test
+    void elementalReactionsVaporizeFreezeElectroChargeAndMelt() {
+        CreatureDefinition tank = makeCreature("tank", 60, 10, 8);
+        CardDefinition cTank = makeMonsterCard("c_tank", "tank");
+        CardDefinition wet = makeSpellCard("spl_wet", Map.of(
+                "schemaVersion", 2,
+                "targetSlots", List.of(Map.of("id", "T0", "filter", "ENEMY_CREATURE", "label", "1 Quái Địch", "distinct", false)),
+                "steps", List.of(step("role", "EFFECT", "effectType", "APPLY_STATUS", "targetMode", "T0", "status", "WET", "turns", 2, "value", 0))
+        ));
+        CardDefinition burn = makeSpellCard("spl_burn", Map.of(
+                "schemaVersion", 2,
+                "targetSlots", List.of(Map.of("id", "T0", "filter", "ENEMY_CREATURE", "label", "1 Quái Địch", "distinct", false)),
+                "steps", List.of(step("role", "EFFECT", "effectType", "APPLY_STATUS", "targetMode", "T0", "status", "BURN", "turns", 2, "value", 3))
+        ));
+        CardDefinition chill = makeSpellCard("spl_chill", Map.of(
+                "schemaVersion", 2,
+                "targetSlots", List.of(Map.of("id", "T0", "filter", "ENEMY_CREATURE", "label", "1 Quái Địch", "distinct", false)),
+                "steps", List.of(step("role", "EFFECT", "effectType", "APPLY_STATUS", "targetMode", "T0", "status", "CHILL", "turns", 2, "value", 2))
+        ));
+        CardDefinition shock = makeSpellCard("spl_shock", Map.of(
+                "schemaVersion", 2,
+                "targetSlots", List.of(Map.of("id", "T0", "filter", "ENEMY_CREATURE", "label", "1 Quái Địch", "distinct", false)),
+                "steps", List.of(step("role", "EFFECT", "effectType", "APPLY_STATUS", "targetMode", "T0", "status", "SHOCK", "turns", 2, "value", 2))
+        ));
+
+        List<CardDefinition> deck = new ArrayList<>();
+        for (int i = 0; i < 10; i++) deck.add(cTank);
+
+        PvpCombatEngine engine = new PvpCombatEngine(
+                Map.of("tank", tank),
+                Map.of("c_tank", cTank, "spl_wet", wet, "spl_burn", burn, "spl_chill", chill, "spl_shock", shock),
+                deck, deck, new Random(22)
+        );
+        engine.startMatch(PvpCombatEngine.TEAM_HOST);
+        engine.endTurn(PvpCombatEngine.TEAM_HOST);
+        // Guest summons 3 creatures on lands 0, 1, 2
+        for (int land = 0; land < 3; land++) {
+            int gIdx = putCard(engine, PvpCombatEngine.TEAM_GUEST, cTank);
+            assertThat(engine.summonCreature(PvpCombatEngine.TEAM_GUEST, gIdx, land).ok()).isTrue();
+        }
+        engine.endTurn(PvpCombatEngine.TEAM_GUEST);
+
+        PvpCreatureInstance left = engine.getCreatureAt(PvpCombatEngine.TEAM_GUEST, 0);
+        PvpCreatureInstance mid = engine.getCreatureAt(PvpCombatEngine.TEAM_GUEST, 1);
+        PvpCreatureInstance right = engine.getCreatureAt(PvpCombatEngine.TEAM_GUEST, 2);
+
+        // 1. VAPORIZE: WET + BURN -> +6 dmg, consumes both WET & BURN
+        assertThat(engine.castSpell(PvpCombatEngine.TEAM_HOST, putCard(engine, PvpCombatEngine.TEAM_HOST, wet), "", List.of(left.getId())).ok()).isTrue();
+        PvpCombatEngine.ActionOutcome vapOut = engine.castSpell(PvpCombatEngine.TEAM_HOST, putCard(engine, PvpCombatEngine.TEAM_HOST, burn), "", List.of(left.getId()));
+        assertThat(vapOut.ok()).isTrue();
+        assertThat(left.getHp()).isEqualTo(54);
+        assertThat(left.hasStatus(PvpStatusRegistry.WET)).isFalse();
+        assertThat(left.hasStatus(PvpStatusRegistry.BURN)).isFalse();
+        assertThat(vapOut.events()).anySatisfy(ev -> assertThat(ev.get("reactionId")).isEqualTo("VAPORIZE"));
+
+        // 2. FREEZE: CHILL + WET -> +3 dmg, consumes WET, leaves CHILL, applies STUN(1)
+        assertThat(engine.castSpell(PvpCombatEngine.TEAM_HOST, putCard(engine, PvpCombatEngine.TEAM_HOST, chill), "", List.of(right.getId())).ok()).isTrue();
+        PvpCombatEngine.ActionOutcome frzOut = engine.castSpell(PvpCombatEngine.TEAM_HOST, putCard(engine, PvpCombatEngine.TEAM_HOST, wet), "", List.of(right.getId()));
+        assertThat(frzOut.ok()).isTrue();
+        assertThat(right.getHp()).isEqualTo(57);
+        assertThat(right.hasStatus(PvpStatusRegistry.STUN)).isTrue();
+        assertThat(right.hasStatus(PvpStatusRegistry.CHILL)).isTrue();
+        assertThat(right.hasStatus(PvpStatusRegistry.WET)).isFalse();
+        assertThat(frzOut.events()).anySatisfy(ev -> assertThat(ev.get("reactionId")).isEqualTo("FREEZE"));
+
+        // 3. MELT -> chains into ELECTRO_CHARGE on a SHOCKed mid creature, splashing 3 dmg to left & right!
+        assertThat(engine.castSpell(PvpCombatEngine.TEAM_HOST, putCard(engine, PvpCombatEngine.TEAM_HOST, shock), "", List.of(mid.getId())).ok()).isTrue();
+        assertThat(engine.castSpell(PvpCombatEngine.TEAM_HOST, putCard(engine, PvpCombatEngine.TEAM_HOST, chill), "", List.of(mid.getId())).ok()).isTrue();
+        PvpCombatEngine.ActionOutcome meltChainOut = engine.castSpell(PvpCombatEngine.TEAM_HOST, putCard(engine, PvpCombatEngine.TEAM_HOST, burn), "", List.of(mid.getId()));
+        assertThat(meltChainOut.ok()).isTrue();
+        // mid takes 6 (MELT) + 6 (ELECTRO_CHARGE) = 12 -> 48 HP; has WET, SHOCK, SKILL_LOCK; CHILL & BURN consumed
+        assertThat(mid.getHp()).isEqualTo(48);
+        assertThat(mid.hasStatus(PvpStatusRegistry.WET)).isTrue();
+        assertThat(mid.hasStatus(PvpStatusRegistry.SKILL_LOCK)).isTrue();
+        assertThat(mid.hasStatus(PvpStatusRegistry.CHILL)).isFalse();
+        assertThat(mid.hasStatus(PvpStatusRegistry.BURN)).isFalse();
+        // Adjacent left (54 - 3 = 51) and right (57 - 3 = 54) took ELECTRO_CHARGE splash!
+        assertThat(left.getHp()).isEqualTo(51);
+        assertThat(right.getHp()).isEqualTo(54);
+        assertThat(meltChainOut.events()).anySatisfy(ev -> assertThat(ev.get("reactionId")).isEqualTo("MELT"));
+        assertThat(meltChainOut.events()).anySatisfy(ev -> assertThat(ev.get("reactionId")).isEqualTo("ELECTRO_CHARGE"));
+    }
 }

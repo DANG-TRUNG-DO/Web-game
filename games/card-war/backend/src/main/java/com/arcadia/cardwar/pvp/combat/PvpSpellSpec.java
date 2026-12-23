@@ -135,7 +135,8 @@ public final class PvpSpellSpec {
         }
         if ("APPLY_LAND_STATUS".equals(effType)) {
             String lst = upper(step.get("landStatus"), PvpLandState.LAND_HAZARD);
-            return PvpLandState.LAND_SEAL.equals(lst) || PvpLandState.LAND_HAZARD.equals(lst);
+            return PvpLandState.LAND_SEAL.equals(lst) || PvpLandState.LAND_HAZARD.equals(lst)
+                    || (PvpStatusRegistry.isElemental(lst) && PvpStatusRegistry.isDebuff(lst));
         }
         if ("CLEAR_LAND_STATUS".equals(effType)) {
             String cls = upper(step.get("landStatus"), "");
@@ -333,7 +334,7 @@ public final class PvpSpellSpec {
             step.put("landStatus", lst);
         } else if ("CLEAR_LAND_STATUS".equals(effType)) {
             String cls = upper(raw.get("landStatus"), "");
-            if (!cls.isEmpty() && !"DEBUFF".equals(cls) && !"BUFF".equals(cls) && !PvpLandState.isValidStatus(cls)) {
+            if (!cls.isEmpty() && !"DEBUFF".equals(cls) && !"BUFF".equals(cls) && !"ELEMENTAL".equals(cls) && !PvpLandState.isValidStatus(cls)) {
                 cls = "";
             }
             step.put("landStatus", cls);

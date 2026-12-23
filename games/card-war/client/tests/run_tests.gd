@@ -17,6 +17,7 @@ func _run_all() -> void:
 
 	_test_catalog_completeness()
 	_test_unlimited_summon_recall_and_replace()
+	_test_star_tribute_summon_rules()
 	_test_phase_step_locking()
 	_test_opposite_land_attack_and_hero_damage()
 	_test_passive_immunity_and_adjacent_buff_recall()
@@ -65,18 +66,18 @@ func _test_unlimited_summon_recall_and_replace() -> void:
 	var engine := CombatEngine.new(42)
 	var stage := cat.get_stage("stage_novice")
 	var deck: Array[CardDef] = [
-		cat.get_card("mon_corn_knight"),
 		cat.get_card("mon_flame_imp"),
 		cat.get_card("mon_plains_pup"),
 		cat.get_card("mon_swamp_toad"),
-		cat.get_card("mon_flame_drake"),
+		cat.get_card("mon_flame_imp"),
+		cat.get_card("mon_plains_pup"),
 	]
 	engine.start_match(stage, deck, cat.build_card_list(stage.enemy_deck))
 
-	# Đặt cả 5 quái vật lên 5 ô Land trong cùng 1 lượt (không giới hạn số lần đặt)
+	# Đặt cả 5 quái vật 1★ lên 5 ô Land trong cùng 1 lượt (không giới hạn số lần đặt)
 	for i in range(5):
 		var ok := engine.summon_creature(GameState.TEAM_PLAYER, 0, i, cat)
-		_assert_true(ok, "Đặt quái vật lên Land %d thành công" % i)
+		_assert_true(ok, "Đặt quái vật 1★ lên Land %d thành công" % i)
 
 	_assert_eq(engine.state.get_alive_creatures(GameState.TEAM_PLAYER).size(), 5, "Cả 5 Land đều có quái vật")
 	_assert_eq(engine.state.player_deck.hand.size(), 0, "Tay không còn lá bài nào")
@@ -93,21 +94,80 @@ func _test_unlimited_summon_recall_and_replace() -> void:
 	_assert_eq(engine.state.player_deck.hand.size(), 1, "Lá quái vật cũ ở Land 0 được trả về tay")
 
 
+func _test_star_tribute_summon_rules() -> void:
+	var cat := CatalogData.new()
+	# Đăng ký thêm quái 4★ và 5★ phục vụ kiểm thử đủ 1★ → 5★
+	var c4 := CreatureDef.from_dict({"code": "test_4star", "name": "Huyền Thoại 4★", "baseHp": 60, "baseAtk": 16, "baseDef": 3, "rarity": "HUYỀN THOẠI"})
+	var c5 := CreatureDef.from_dict({"code": "test_5star", "name": "Thần Thoại 5★", "baseHp": 75, "baseAtk": 20, "baseDef": 4, "rarity": "THẦN THOẠI"})
+	var card4 := CardDef.from_dict({"code": "mon_test_4star", "name": "Huyền Thoại 4★", "cardType": "CREATURE", "creatureCode": "test_4star", "rarity": "HUYỀN THOẠI"})
+	var card5 := CardDef.from_dict({"code": "mon_test_5star", "name": "Thần Thoại 5★", "cardType": "CREATURE", "creatureCode": "test_5star", "rarity": "THẦN THOẠI"})
+	cat.creatures[c4.code] = c4
+	cat.creatures[c5.code] = c5
+	cat.cards[card4.code] = card4
+	cat.cards[card5.code] = card5
+
+	var engine := CombatEngine.new(77)
+	var stage := cat.get_stage("stage_novice")
+	var deck: Array[CardDef] = [
+		cat.get_card("mon_flame_imp"),   # 1★
+		cat.get_card("mon_plains_pup"),  # 1★
+		cat.get_card("mon_corn_knight"), # 2★
+		cat.get_card("mon_flame_drake"), # 3★
+		card4,                           # 4★
+	]
+	engine.start_match(stage, deck, cat.build_card_list(stage.enemy_deck))
+
+	# 2★ không thể đặt khi chưa hi sinh
+	var k_idx := _find_card_idx(engine.state.player_deck.hand, "mon_corn_knight")
+	_assert_true(not engine.summon_creature(GameState.TEAM_PLAYER, k_idx, 0, cat), "Quái 2★ bị chặn khi không hi sinh")
+
+	# Đặt hai quái 1★ lên Land 0 và Land 1
+	var imp_idx := _find_card_idx(engine.state.player_deck.hand, "mon_flame_imp")
+	_assert_true(engine.summon_creature(GameState.TEAM_PLAYER, imp_idx, 0, cat), "Đặt 1★ lên Land 0")
+	var pup_idx := _find_card_idx(engine.state.player_deck.hand, "mon_plains_pup")
+	_assert_true(engine.summon_creature(GameState.TEAM_PLAYER, pup_idx, 1, cat), "Đặt 1★ lên Land 1")
+
+	# 3★ (cần ≥2★) thất bại nếu chỉ hi sinh 1★
+	var drake_idx := _find_card_idx(engine.state.player_deck.hand, "mon_flame_drake")
+	_assert_true(not engine.summon_creature(GameState.TEAM_PLAYER, drake_idx, 2, cat, [0]), "Quái 3★ bị chặn nếu chỉ hi sinh 1★")
+
+	# 2★ (cần ≥1★) hi sinh Land 0 (1★) và đặt đè lên chính Land 0; không được thu hồi sau khi hi sinh
+	k_idx = _find_card_idx(engine.state.player_deck.hand, "mon_corn_knight")
+	_assert_true(engine.summon_creature(GameState.TEAM_PLAYER, k_idx, 0, cat, [0]), "Quái 2★ hi sinh 1★ thành công")
+	_assert_true(not engine.can_recall_creature(GameState.TEAM_PLAYER, 0), "Quái đã hi sinh triệu hồi không thể thu hồi")
+	_assert_eq(engine.state.player_deck.graveyard.size(), 1, "Quái bị hi sinh đi vào Mộ bài")
+
+	# 3★ (cần ≥2★) bị chặn nếu chọn thừa (2★ ở Land 0 + 1★ ở Land 1), nhưng thành công nếu chỉ hi sinh 2★ ở Land 0
+	drake_idx = _find_card_idx(engine.state.player_deck.hand, "mon_flame_drake")
+	_assert_true(not engine.summon_creature(GameState.TEAM_PLAYER, drake_idx, 2, cat, [0, 1]), "Quái 3★ chặn chọn thừa sao hi sinh")
+	_assert_true(engine.summon_creature(GameState.TEAM_PLAYER, drake_idx, 2, cat, [0]), "Quái 3★ hi sinh 1 lá 2★ thành công")
+
+	# Hiện trên sân có: Land 1 (1★) + Land 2 (3★) = 4★ -> triệu hồi 4★ (cần ≥3★) chỉ cần hi sinh Land 2 (3★)
+	var c4_idx := _find_card_idx(engine.state.player_deck.hand, "mon_test_4star")
+	_assert_true(engine.summon_creature(GameState.TEAM_PLAYER, c4_idx, 2, cat, [2]), "Quái 4★ hi sinh 1 lá 3★ thành công")
+
+	# Thêm lá 5★ vào tay -> hi sinh Land 2 (4★) để triệu hồi 5★ (cần ≥4★)
+	engine.state.player_deck.hand.append(card5)
+	var c5_idx := _find_card_idx(engine.state.player_deck.hand, "mon_test_5star")
+	_assert_true(engine.summon_creature(GameState.TEAM_PLAYER, c5_idx, 0, cat, [2]), "Quái 5★ hi sinh 1 lá 4★ thành công")
+
+
 func _test_phase_step_locking() -> void:
 	var cat := CatalogData.new()
 	var engine := CombatEngine.new(99)
 	var stage := cat.get_stage("stage_novice")
 	var deck: Array[CardDef] = [
-		cat.get_card("mon_corn_knight"),
 		cat.get_card("mon_flame_imp"),
-		cat.get_card("buf_tactical_prep"),
 		cat.get_card("mon_plains_pup"),
+		cat.get_card("buf_tactical_prep"),
 		cat.get_card("mon_swamp_toad"),
+		cat.get_card("mon_flame_imp"),
 	]
 	engine.start_match(stage, deck, cat.build_card_list(stage.enemy_deck))
 
-	# Đặt 1 quái vật ở bước SUMMON
-	_assert_true(engine.summon_creature(GameState.TEAM_PLAYER, 0, 0, cat), "Đặt quái ở bước SUMMON thành công")
+	# Đặt 1 quái vật 1★ ở bước SUMMON
+	var mon_idx := _find_card_idx(engine.state.player_deck.hand, "mon_flame_imp")
+	_assert_true(engine.summon_creature(GameState.TEAM_PLAYER, mon_idx, 0, cat), "Đặt quái ở bước SUMMON thành công")
 
 	# Dùng lá phép Mưu Lược Thông Minh (không cần mục tiêu) -> chuyển sang bước SPELL
 	var spell_idx := -1
@@ -155,21 +215,24 @@ func _test_passive_immunity_and_adjacent_buff_recall() -> void:
 	var engine := CombatEngine.new(55)
 	var stage := cat.get_stage("stage_novice")
 	var p_deck: Array[CardDef] = [
+		cat.get_card("mon_flame_imp"),
 		cat.get_card("mon_corn_knight"),
 		cat.get_card("mon_plains_pup"),
 		cat.get_card("mon_flame_drake"),
 	]
 	engine.start_match(stage, p_deck, cat.build_card_list(stage.enemy_deck))
 
-	# Đặt Hiệp Sĩ Bắp tại Land 0 (Nội tại: +8 Giáp, kháng Thiêu Đốt)
+	# Đặt Tiểu Quỷ Lửa (1★) tại Land 0 rồi hi sinh để triệu hồi Hiệp Sĩ Bắp (2★) tại Land 0
+	var imp_idx := _find_card_idx(engine.state.player_deck.hand, "mon_flame_imp")
+	engine.summon_creature(GameState.TEAM_PLAYER, imp_idx, 0, cat)
 	var knight_idx := _find_card_idx(engine.state.player_deck.hand, "mon_corn_knight")
-	engine.summon_creature(GameState.TEAM_PLAYER, knight_idx, 0, cat)
+	engine.summon_creature(GameState.TEAM_PLAYER, knight_idx, 0, cat, [0])
 	var knight := engine.state.get_creature_at(GameState.TEAM_PLAYER, 0)
-	_assert_eq(knight.shield, 8, "Hiệp Sĩ Bắp nhận 8 Giáp ngay khi đặt xuống")
+	_assert_eq(knight.max_hp, knight.def.base_hp + 8, "Hiệp Sĩ Bắp nhận +8 HP tối đa ngay khi đặt xuống")
 	var burn_res := EffectResolver.apply_status(knight, "BURN", 2, 5)
 	_assert_true(burn_res["immune"], "Hiệp Sĩ Bắp miễn nhiễm Thiêu Đốt")
 
-	# Đặt Cún Cỏ Ba Lá tại Land 1 -> +2 ATK cho Land 0 bên cạnh
+	# Đặt Cún Cỏ Ba Lá (1★) tại Land 1 -> +2 ATK cho Land 0 bên cạnh
 	var pup_idx := _find_card_idx(engine.state.player_deck.hand, "mon_plains_pup")
 	var atk_before := knight.atk
 	engine.summon_creature(GameState.TEAM_PLAYER, pup_idx, 1, cat)
@@ -187,13 +250,14 @@ func _test_active_skill_conditions_and_before_attack() -> void:
 	var p_deck: Array[CardDef] = [cat.get_card("mon_corn_knight"), cat.get_card("mon_plains_pup")]
 	engine.start_match(stage, p_deck, cat.build_card_list(stage.enemy_deck))
 
+	var pup_idx := _find_card_idx(engine.state.player_deck.hand, "mon_plains_pup")
+	engine.summon_creature(GameState.TEAM_PLAYER, pup_idx, 0, cat)
 	var knight_idx := _find_card_idx(engine.state.player_deck.hand, "mon_corn_knight")
-	engine.summon_creature(GameState.TEAM_PLAYER, knight_idx, 0, cat)
+	engine.summon_creature(GameState.TEAM_PLAYER, knight_idx, 0, cat, [0])
 	var knight := engine.state.get_creature_at(GameState.TEAM_PLAYER, 0)
 
-	# Hiệp Sĩ Bắp có 8 Giáp -> đủ điều kiện Khiên Húc (+4 ATK, mất giáp)
-	_assert_true(engine.activate_skill(GameState.TEAM_PLAYER, knight.id), "Kích hoạt Khiên Húc thành công")
-	_assert_eq(knight.shield, 0, "Giáp chuyển thành ATK nên về 0")
+	# Hiệp Sĩ Bắp kích hoạt Húc Giáp (+4 ATK trong lượt này)
+	_assert_true(engine.activate_skill(GameState.TEAM_PLAYER, knight.id), "Kích hoạt Húc Giáp thành công")
 	_assert_eq(knight.get_effective_atk(), knight.atk + 4, "ATK tăng +4 trong lượt này")
 
 
@@ -206,14 +270,13 @@ func _test_full_ai_vs_ai_5_land_match() -> void:
 	var max_turns := 35
 	while not engine.turn_manager.is_game_over() and engine.state.turn_number <= max_turns:
 		# Lượt Player dùng AI tự đánh để test trọn trận
-		for i in range(GameState.LAND_COUNT):
-			var empty := engine.state.get_empty_land_indices(GameState.TEAM_PLAYER)
-			if empty.is_empty():
-				break
+		for i in range(GameState.LAND_COUNT + 2):
 			var act := EnemyAI.pick_next_monster_summon(engine.state, GameState.TEAM_PLAYER, cat)
 			if act.is_empty():
 				break
-			engine.summon_creature(GameState.TEAM_PLAYER, int(act["hand_index"]), int(act["land_index"]), cat)
+			var tributes: Array = act.get("tribute_lands", [])
+			if not engine.summon_creature(GameState.TEAM_PLAYER, int(act["hand_index"]), int(act["land_index"]), cat, tributes):
+				break
 
 		var spell := EnemyAI.pick_next_spell(engine.state, GameState.TEAM_PLAYER)
 		if not spell.is_empty():
@@ -259,12 +322,13 @@ func _test_end_turn_immediately_on_turn_1_allows_turn_2_actions() -> void:
 	_assert_true(engine.turn_manager.is_player_active(), "Người chơi được hành động ở Lượt 2")
 	_assert_true(engine.turn_manager.can_summon(), "Bước hiện tại là SUMMON (Đặt Quái Vật)")
 
-	# Đặt toàn bộ quái vật trên tay xuống các Land trống ở Lượt 2
+	# Đặt toàn bộ quái vật 1★ trên tay xuống các Land trống ở Lượt 2
 	var summoned_count := 0
 	for land_idx in range(GameState.LAND_COUNT):
 		var m_idx := -1
 		for h_i in range(engine.state.player_deck.hand.size()):
-			if engine.state.player_deck.hand[h_i].is_creature_card():
+			var h_card := engine.state.player_deck.hand[h_i]
+			if h_card.is_creature_card() and h_card.get_required_tribute_stars() == 0:
 				m_idx = h_i
 				break
 		if m_idx < 0:

@@ -181,6 +181,23 @@ func _build_ui() -> void:
 	_status_label.add_theme_constant_override("outline_size", 2)
 	_status_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_status_label)
+
+	_status_icon_bar = HBoxContainer.new()
+	_status_icon_bar.name = "StatusIconBar"
+	_status_icon_bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	_status_icon_bar.add_theme_constant_override("separation", 3)
+	_status_icon_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_status_icon_bar.z_index = 25
+	_status_icon_bar.visible = false
+	add_child(_status_icon_bar)
+
+	_status_vfx = StatusVfxLayer.new()
+	_status_vfx.name = "StatusVfxLayer"
+	_status_vfx.target_kind = StatusVfxLayer.TARGET_CREATURE
+	_status_vfx.z_index = 18
+	_status_vfx.visible = false
+	add_child(_status_vfx)
+
 	_update_responsive_layout()
 
 
@@ -192,6 +209,10 @@ func _update_responsive_layout() -> void:
 
 	_name_label.position = Vector2(4.0, 2.0)
 	_name_label.size = Vector2(maxf(20.0, w - 8.0), 14.0)
+
+	if _status_icon_bar != null:
+		_status_icon_bar.position = Vector2(2.0, 16.0)
+		_status_icon_bar.size = Vector2(maxf(20.0, w - 4.0), 22.0)
 
 	var bar_w := maxf(40.0, w * 0.78)
 	_hp_bar_bg.position = Vector2((w - bar_w) * 0.5, maxf(18.0, h - 46.0))
@@ -229,6 +250,9 @@ func _update_responsive_layout() -> void:
 	if _sprite_anchor != null and (_active_tween == null or not _active_tween.is_valid()):
 		_sprite_anchor.position = BASE_ANCHOR_POS
 		_sprite_anchor.scale = BASE_ANCHOR_SCALE
+	if _status_vfx != null:
+		_status_vfx.position = BASE_ANCHOR_POS
+		_status_vfx.set_area(Vector2(avail_w, avail_h))
 
 
 static func capture_snapshot(inst: CreatureInstance) -> Dictionary:
@@ -368,18 +392,34 @@ func _apply_display_ui() -> void:
 	_hp_label.text = "HP %d/%d%s" % [_disp_hp, _disp_max_hp, shield_part]
 	_stats_label.text = "ATK %d | DEF %d | %s" % [_disp_atk, _disp_defense, creature.def.faction]
 
+	if _status_icon_bar != null:
+		for ch in _status_icon_bar.get_children():
+			ch.queue_free()
+
+	var vfx_codes: Array[String] = []
 	if _disp_statuses.is_empty():
 		_status_label.text = "Đã đánh" if _disp_has_attacked else ""
+		if _status_icon_bar != null:
+			_status_icon_bar.visible = false
 	else:
 		var chips := PackedStringArray()
 		for s in _disp_statuses:
-			var st_type := str(s.get("type", ""))
+			var st_type := str(s.get("type", "")).to_upper()
 			var st_turns := int(s.get("turns", 0))
 			var st_charges := int(s.get("charges", 0))
+			var st_val := int(s.get("value", 0))
+			if not st_type.is_empty():
+				vfx_codes.append(st_type)
 			var suffix := "(%dL)" % st_turns if st_turns > 0 else ("(%d lần)" % st_charges if st_charges > 0 else "")
 			var label := StatusRegistry.get_label(st_type)
 			chips.append("%s%s" % [label, suffix])
-		_status_label.text = " ".join(chips)
+			if _status_icon_bar != null:
+				_status_icon_bar.add_child(_make_status_icon_badge(st_type, st_turns, st_charges, st_val))
+		_status_label.text = "Đã đánh" if _disp_has_attacked else ""
+		if _status_icon_bar != null:
+			_status_icon_bar.visible = not vfx_codes.is_empty()
+	if _status_vfx != null:
+		_status_vfx.set_statuses(vfx_codes)
 
 	tooltip_text = "%s [%s]\nHP: %d/%d  |  ATK: %d  |  DEF: %d\n• Nội tại (%s): %s\n• Kĩ năng (%s): %s" % [
 		creature.def.display_name, creature.def.faction,
@@ -397,6 +437,63 @@ func _make_custom_tooltip(for_text: String) -> Object:
 	var ico := "heart" if is_ally else "trophy"
 	var accent := CartoonUITheme.ACCENT_GREEN if is_ally else CartoonUITheme.ACCENT_RED
 	return CartoonUITheme.make_rich_tooltip(for_text, ico, accent)
+
+
+func _make_status_icon_badge(st_type: String, turns: int, charges: int, val: int) -> PanelContainer:
+	var col := StatusVfxLayer.get_effect_color(st_type)
+	var badge := PanelContainer.new()
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.07, 0.09, 0.14, 0.88)
+	sb.border_width_left = 1
+	sb.border_width_top = 1
+	sb.border_width_right = 1
+	sb.border_width_bottom = 1
+	sb.border_color = col
+	sb.set_corner_radius_all(5)
+	sb.content_margin_left = 3
+	sb.content_margin_right = 4
+	sb.content_margin_top = 1
+	sb.content_margin_bottom = 1
+	badge.add_theme_stylebox_override("panel", sb)
+
+	var hb := HBoxContainer.new()
+	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hb.add_theme_constant_override("separation", 2)
+	hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	badge.add_child(hb)
+
+	var tex := StatusVfxLayer.get_icon_texture(st_type)
+	if tex != null:
+		var ico := TextureRect.new()
+		ico.texture = tex
+		ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ico.custom_minimum_size = Vector2(15, 15)
+		ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hb.add_child(ico)
+
+	var count_txt := "%dL" % turns if turns > 0 else ("%d×" % charges if charges > 0 else "")
+	if not count_txt.is_empty() or tex == null:
+		var lbl := Label.new()
+		lbl.text = count_txt if tex != null else ("%s %s" % [StatusRegistry.get_label(st_type), count_txt]).strip_edges()
+		lbl.add_theme_font_size_override("font_size", 9)
+		lbl.add_theme_color_override("font_color", col.lightened(0.22))
+		lbl.add_theme_color_override("font_outline_color", Color(0.05, 0.05, 0.08))
+		lbl.add_theme_constant_override("outline_size", 2)
+		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hb.add_child(lbl)
+
+	var desc_extra := ""
+	if val > 0:
+		if st_type == StatusRegistry.CHILL:
+			desc_extra = " (-%d ATK)" % val
+		elif st_type == StatusRegistry.VULNERABLE or st_type == StatusRegistry.FORTIFY:
+			desc_extra = " (%d%%)" % val
+		else:
+			desc_extra = " (%d/lượt)" % val
+	badge.tooltip_text = "%s%s %s" % [StatusRegistry.get_label(st_type), desc_extra, count_txt]
+	return badge
 
 
 func set_highlight(active: bool, color: Color = Color(1.0, 0.85, 0.25, 1.0)) -> void:
@@ -653,6 +750,9 @@ func play_hit_anim(hp_dmg: int, shield_abs: int, source_type: String, fx_layer: 
 		elif source_type == "POISON":
 			prefix = "ĐỘC "
 			col = Color(0.68, 0.38, 1.0)
+		elif source_type == "SHOCK":
+			prefix = "ĐIỆN "
+			col = Color(0.98, 0.90, 0.30)
 		FloatingText.spawn(fx_layer, fx_pos + Vector2(0, -28), "%s-%d" % [prefix, hp_dmg], col)
 
 	var knock_y := -15.0 if (creature != null and creature.team == GameState.TEAM_ENEMY) else 15.0

@@ -29,6 +29,9 @@ public final class PvpStatusRegistry {
 
     public static final String BURN = "BURN";
     public static final String POISON = "POISON";
+    public static final String WET = "WET";
+    public static final String CHILL = "CHILL";
+    public static final String SHOCK = "SHOCK";
     public static final String REGEN = "REGEN";
     public static final String STUN = "STUN";
     public static final String DISARM = "DISARM";
@@ -56,9 +59,15 @@ public final class PvpStatusRegistry {
     static {
         Map<String, StatusMeta> map = new LinkedHashMap<>();
         register(map, new StatusMeta(BURN, POLARITY_DEBUFF, TICK_TURN_START,
-                Set.of("DOT", "FIRE", "DEBUFF"), Set.of(), List.of("turns", "value"), 3));
+                Set.of("DOT", "FIRE", "ELEMENTAL", "DEBUFF"), Set.of(), List.of("turns", "value"), 3));
         register(map, new StatusMeta(POISON, POLARITY_DEBUFF, TICK_TURN_START,
-                Set.of("DOT", "TOXIC", "DEBUFF"), Set.of(), List.of("turns", "value"), 3));
+                Set.of("DOT", "TOXIC", "ELEMENTAL", "DEBUFF"), Set.of(), List.of("turns", "value"), 3));
+        register(map, new StatusMeta(WET, POLARITY_DEBUFF, TICK_TURN_END,
+                Set.of("WATER", "ELEMENTAL", "DEBUFF"), Set.of(), List.of("turns"), 0));
+        register(map, new StatusMeta(CHILL, POLARITY_DEBUFF, TICK_TURN_END,
+                Set.of("ICE", "STAT_DEBUFF", "ELEMENTAL", "DEBUFF"), Set.of(), List.of("turns", "value"), 2));
+        register(map, new StatusMeta(SHOCK, POLARITY_DEBUFF, TICK_TURN_START,
+                Set.of("DOT", "ELECTRIC", "ELEMENTAL", "DEBUFF"), Set.of(), List.of("turns", "value"), 2));
         register(map, new StatusMeta(REGEN, POLARITY_BUFF, TICK_TURN_START,
                 Set.of("HOT", "HEAL", "BUFF"), Set.of(), List.of("turns", "value"), 3));
         register(map, new StatusMeta(STUN, POLARITY_DEBUFF, TICK_TURN_END,
@@ -125,6 +134,10 @@ public final class PvpStatusRegistry {
             return false;
         }
         return meta.tags().contains(tag.toUpperCase(Locale.ROOT));
+    }
+
+    public static boolean isElemental(String statusType) {
+        return hasTag(statusType, "ELEMENTAL");
     }
 
     public static boolean blocksAction(String statusType, String action) {

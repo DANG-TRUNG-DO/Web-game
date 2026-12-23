@@ -23,7 +23,7 @@ class PvpSkillSystemTest {
         c.setBaseHp(hp);
         c.setBaseAtk(atk);
         c.setBaseDef(def);
-        c.setRarity("HIẾM");
+        c.setRarity("THƯỜNG");
         c.setSpriteKey(code);
         c.setSkillCode(skillSpec.isEmpty() ? "" : "CUSTOM_SKILL");
         c.setSkillName("Skill_" + code);
@@ -41,7 +41,7 @@ class PvpSkillSystemTest {
         c.setName(code);
         c.setCardType("CREATURE");
         c.setPower(5);
-        c.setRarity("HIẾM");
+        c.setRarity("THƯỜNG");
         c.setArtworkKey(code);
         c.setDescription("");
         c.setEffectJson(Map.of("target", "EMPTY_LAND", "creatureCode", creatureCode));

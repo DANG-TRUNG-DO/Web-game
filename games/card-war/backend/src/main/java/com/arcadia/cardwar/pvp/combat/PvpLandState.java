@@ -63,24 +63,44 @@ public class PvpLandState {
     }
 
     public static boolean isValidStatus(String code) {
-        return ALL_STATUS_TYPES.contains(upper(code));
+        String norm = upper(code);
+        return ALL_STATUS_TYPES.contains(norm) || PvpStatusRegistry.isElemental(norm);
     }
 
     public static String getPolarity(String code) {
-        return LAND_BLESSING.equals(upper(code)) ? "BUFF" : "DEBUFF";
+        String norm = upper(code);
+        if (PvpStatusRegistry.isElemental(norm)) {
+            return PvpStatusRegistry.getPolarity(norm);
+        }
+        return LAND_BLESSING.equals(norm) ? "BUFF" : "DEBUFF";
     }
 
     public static String getLabel(String code) {
-        return switch (upper(code)) {
+        String norm = upper(code);
+        if (PvpStatusRegistry.isElemental(norm)) {
+            return switch (norm) {
+                case PvpStatusRegistry.BURN -> "THIÊU ĐỐT";
+                case PvpStatusRegistry.POISON -> "ĐỘC";
+                case PvpStatusRegistry.WET -> "ƯỚT";
+                case PvpStatusRegistry.CHILL -> "GIÁ LẠNH";
+                case PvpStatusRegistry.SHOCK -> "NHIỄM ĐIỆN";
+                default -> norm;
+            };
+        }
+        return switch (norm) {
             case LAND_SEAL -> "PHONG ẤN";
             case LAND_HAZARD -> "ĐẤT ĐỘC";
             case LAND_BLESSING -> "THÁNH ĐỊA";
-            default -> upper(code);
+            default -> norm;
         };
     }
 
     public static int getDefaultValue(String code) {
-        return switch (upper(code)) {
+        String norm = upper(code);
+        if (PvpStatusRegistry.isElemental(norm)) {
+            return PvpStatusRegistry.getDefaultValue(norm);
+        }
+        return switch (norm) {
             case LAND_HAZARD -> DEFAULT_HAZARD_DAMAGE;
             case LAND_BLESSING -> DEFAULT_BLESSING_VALUE;
             default -> 0;
@@ -115,6 +135,16 @@ public class PvpLandState {
         return total;
     }
 
+    public List<LandStatus> getElementalStatuses() {
+        List<LandStatus> out = new ArrayList<>();
+        for (LandStatus s : statuses) {
+            if (PvpStatusRegistry.isElemental(upper(s.type))) {
+                out.add(s);
+            }
+        }
+        return out;
+    }
+
     public boolean applyStatus(String statusType, int turns, int value, String stat) {
         String norm = upper(statusType);
         if (!isValidStatus(norm)) {
@@ -129,6 +159,10 @@ public class PvpLandState {
         } else if (LAND_HAZARD.equals(norm)) {
             normStat = "";
             effVal = Math.max(1, value > 0 ? value : DEFAULT_HAZARD_DAMAGE);
+        } else if (PvpStatusRegistry.isElemental(norm)) {
+            normStat = "";
+            int defVal = PvpStatusRegistry.getDefaultValue(norm);
+            effVal = defVal > 0 ? Math.max(1, value > 0 ? value : defVal) : 0;
         } else {
             normStat = "";
             effVal = 0;
@@ -159,9 +193,13 @@ public class PvpLandState {
             if (norm.isEmpty()) {
                 matchRm = true;
             } else if ("DEBUFF".equals(norm)) {
-                matchRm = LAND_SEAL.equals(stType) || LAND_HAZARD.equals(stType);
+                matchRm = LAND_SEAL.equals(stType) || LAND_HAZARD.equals(stType)
+                        || (PvpStatusRegistry.isElemental(stType) && PvpStatusRegistry.isDebuff(stType));
             } else if ("BUFF".equals(norm)) {
-                matchRm = LAND_BLESSING.equals(stType);
+                matchRm = LAND_BLESSING.equals(stType)
+                        || (PvpStatusRegistry.isElemental(stType) && PvpStatusRegistry.isBuff(stType));
+            } else if ("ELEMENTAL".equals(norm)) {
+                matchRm = PvpStatusRegistry.isElemental(stType);
             } else {
                 matchRm = norm.equals(stType);
             }
@@ -179,8 +217,16 @@ public class PvpLandState {
         var it = statuses.iterator();
         while (it.hasNext()) {
             LandStatus s = it.next();
-            if (LAND_HAZARD.equals(upper(s.type))) {
+            String stType = upper(s.type);
+            if (LAND_HAZARD.equals(stType)) {
                 hazardDamage += Math.max(0, s.value);
+                s.turns -= 1;
+                changed = true;
+                if (s.turns <= 0) {
+                    it.remove();
+                }
+            } else if (PvpStatusRegistry.isElemental(stType)
+                    && PvpStatusRegistry.TICK_TURN_START.equals(PvpStatusRegistry.getTickTiming(stType))) {
                 s.turns -= 1;
                 changed = true;
                 if (s.turns <= 0) {
@@ -200,7 +246,9 @@ public class PvpLandState {
         while (it.hasNext()) {
             LandStatus s = it.next();
             String stType = upper(s.type);
-            if (LAND_SEAL.equals(stType) || LAND_BLESSING.equals(stType)) {
+            if (LAND_SEAL.equals(stType) || LAND_BLESSING.equals(stType)
+                    || (PvpStatusRegistry.isElemental(stType)
+                        && PvpStatusRegistry.TICK_TURN_END.equals(PvpStatusRegistry.getTickTiming(stType)))) {
                 s.turns -= 1;
                 changed = true;
                 if (s.turns <= 0) {
