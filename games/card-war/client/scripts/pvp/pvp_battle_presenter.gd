@@ -32,6 +32,7 @@ var _enemy_hand_count: int = 0
 var _pending_snapshot: Dictionary = {}
 var _pending_match_end: Dictionary = {}
 var _hand_instance_ids: Array[String] = []
+var enemy_hand_revealed: Array[String] = []
 
 
 func _init(
@@ -253,6 +254,8 @@ func apply_snapshot(snap: Dictionary) -> void:
 		_engine.turn_manager.current_step = TurnManager.Step.SKILL
 	elif step_str == "ATTACK":
 		_engine.turn_manager.current_step = TurnManager.Step.ATTACK
+	elif step_str == "AWAITING_CHOICE":
+		_engine.turn_manager.current_step = TurnManager.Step.AWAITING_CHOICE
 	elif step_str == "GAME_OVER":
 		_engine.turn_manager.current_step = TurnManager.Step.GAME_OVER
 	else:
@@ -301,6 +304,21 @@ func apply_snapshot(snap: Dictionary) -> void:
 		st.player_deck.hydrate_graveyard(snap.get("myGraveyard", []))
 	if st.enemy_deck != null:
 		st.enemy_deck.hydrate_graveyard(snap.get("enemyGraveyard", []))
+
+	if snap.has("enemyHandRevealedUntilTurn"):
+		st.player_enemy_hand_revealed_until_turn = int(snap.get("enemyHandRevealedUntilTurn", 0))
+	else:
+		st.player_enemy_hand_revealed_until_turn = 0
+	var raw_rev_hand: Variant = snap.get("enemyHandRevealed", [])
+	enemy_hand_revealed.clear()
+	if raw_rev_hand is Array:
+		for rc in raw_rev_hand as Array:
+			enemy_hand_revealed.append(str(rc))
+	var raw_pc: Variant = snap.get("pendingChoice", {})
+	if raw_pc is Dictionary:
+		_engine.pending_choice = (raw_pc as Dictionary).duplicate(true)
+	else:
+		_engine.pending_choice = {}
 
 	var expected_hash := str(snap.get("stateHash", ""))
 	if not expected_hash.is_empty() and not _hand_instance_ids.is_empty():
@@ -559,6 +577,45 @@ func enqueue_events(events: Array) -> void:
 					"land_index": int(ev.get("landIndex", 0)),
 					"grave_id": str(ev.get("graveId", "")),
 					"creature": ev.get("creature", {}),
+				})
+			"REACTION_TRIGGERED":
+				anim_enqueued.emit({
+					"type": "reaction_triggered",
+					"creature_id": str(ev.get("creatureId", "")),
+					"reaction_id": str(ev.get("reactionId", "")),
+					"label_vi": str(ev.get("labelVi", "Phản ứng")),
+					"bonus_damage": int(ev.get("bonusDamage", 0)),
+				})
+			"PRIVATE_REVEAL":
+				var rv_cards: Array = []
+				var raw_rv: Variant = ev.get("cards", [])
+				if raw_rv is Array:
+					rv_cards = (raw_rv as Array).duplicate()
+				anim_enqueued.emit({
+					"type": "private_reveal",
+					"viewer_team": team_to_local(str(ev.get("viewerTeam", ""))),
+					"cards": rv_cards,
+					"until_turn": int(ev.get("untilTurn", 0)),
+				})
+			"CHOICE_REQUIRED":
+				var ch_opts: Array = []
+				var raw_opts: Variant = ev.get("options", [])
+				if raw_opts is Array:
+					ch_opts = (raw_opts as Array).duplicate(true)
+				anim_enqueued.emit({
+					"type": "choice_required",
+					"viewer_team": team_to_local(str(ev.get("viewerTeam", ""))),
+					"choice_id": str(ev.get("choiceId", "")),
+					"kind": str(ev.get("kind", "")),
+					"options": ch_opts,
+				})
+			"CHOICE_RESOLVED":
+				anim_enqueued.emit({
+					"type": "choice_resolved",
+					"team": team_to_local(str(ev.get("team", ""))),
+					"choice_id": str(ev.get("choiceId", "")),
+					"kind": str(ev.get("kind", "")),
+					"option_id": str(ev.get("optionId", "")),
 				})
 			"CREATURE_DIED":
 				anim_enqueued.emit({"type": "death", "creature_id": str(ev.get("creatureId", ""))})

@@ -210,6 +210,13 @@ public class PvpCreatureInstance {
         return false;
     }
 
+    public boolean removeStatus(String statusType) {
+        if (statusType == null || statusType.isEmpty() || statuses.isEmpty()) {
+            return false;
+        }
+        return statuses.removeIf(s -> s.type.equalsIgnoreCase(statusType));
+    }
+
     public StatusEffect getStatusEntry(String statusType) {
         if (statusType == null) return null;
         for (StatusEffect s : statuses) {

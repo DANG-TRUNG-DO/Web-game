@@ -100,11 +100,15 @@ static func pick_next_spell(state: GameState, team: String) -> Dictionary:
 		var sac_count := 0
 		var has_swap_land := false
 		var revive_pool := ""
+		var skip_ai_interactive := false
 		for s_item in steps:
 			if not (s_item is Dictionary):
 				continue
 			var s_cost: Dictionary = s_item
 			var c_eff := str(s_cost.get("effectType", ""))
+			if c_eff == "PEEK_AND_DISCARD" or c_eff == "SEARCH_DECK":
+				skip_ai_interactive = true
+				break
 			if c_eff == "SWAP_LAND":
 				has_swap_land = true
 			elif c_eff == "REVIVE":
@@ -117,6 +121,8 @@ static func pick_next_spell(state: GameState, team: String) -> Dictionary:
 				total_pay_hp += maxi(1, int(s_cost.get("amount", 0)))
 			elif c_eff == "SACRIFICE_ALLY":
 				sac_count += 1
+		if skip_ai_interactive:
+			continue
 		if total_pay_hp > 0 and state.get_hero_hp(team) <= total_pay_hp + 15:
 			cost_ok = false
 		if sac_count > 0 and allies.size() < sac_count + 1:
@@ -623,6 +629,9 @@ static func _score_ai_spell(
 			"DRAW":
 				if deck.hand.size() < DeckManager.HAND_LIMIT:
 					score += 22.0 + float(amt * 4)
+			"REVEAL_ZONE":
+				if not state.get_deck(enemy_team).hand.is_empty():
+					score += 12.0
 			"APPLY_LAND_STATUS":
 				var ls_type := str(st.get("landStatus", LandState.LAND_HAZARD)).to_upper()
 				if tm == "ALL_ENEMY_LANDS":

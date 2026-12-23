@@ -48,7 +48,7 @@ public final class PvpSpellSpec {
             "STAT_BUFF", "STAT_DEBUFF", "APPLY_STATUS", "CLEANSE", "DISPEL",
             "MODIFY_COOLDOWN", "BOUNCE", "DRAW",
             "APPLY_LAND_STATUS", "CLEAR_LAND_STATUS", "SWAP_LAND",
-            "REVIVE"
+            "REVIVE", "REVEAL_ZONE", "PEEK_AND_DISCARD", "SEARCH_DECK"
     );
 
     public static final Set<String> TARGET_MODES = Set.of(
@@ -362,7 +362,7 @@ public final class PvpSpellSpec {
 
     private static String defaultTargetForEffect(String effType) {
         return switch (effType) {
-            case "DRAW", "REVIVE" -> "SELF_PLAYER";
+            case "DRAW", "REVIVE", "REVEAL_ZONE", "PEEK_AND_DISCARD", "SEARCH_DECK" -> "SELF_PLAYER";
             case "PAY_HERO_HP", "HEAL_HERO" -> "SELF_HERO";
             case "DAMAGE_HERO" -> "ENEMY_HERO";
             default -> "T0";

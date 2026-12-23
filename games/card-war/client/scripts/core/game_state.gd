@@ -22,6 +22,8 @@ var enemy_lands: Array = []
 ## Trạng thái địa hình hạng nhất cho 5 ô Land mỗi phe
 var player_land_states: Array[LandState] = []
 var enemy_land_states: Array[LandState] = []
+var player_enemy_hand_revealed_until_turn: int = 0
+var enemy_enemy_hand_revealed_until_turn: int = 0
 
 var player_deck: DeckManager
 var enemy_deck: DeckManager

@@ -313,6 +313,10 @@ const SPELL_EFFECT_LABELS := {
 	"APPLY_LAND_STATUS": "Gây hiệu ứng Ô Đất",
 	"CLEAR_LAND_STATUS": "Xóa hiệu ứng Ô Đất",
 	"SWAP_LAND": "Đổi vị trí 2 Ô Đất",
+	"REVIVE": "Hồi sinh quái từ Mộ",
+	"REVEAL_ZONE": "Soi bài trên tay địch",
+	"PEEK_AND_DISCARD": "Xem tay địch & loại 1 lá",
+	"SEARCH_DECK": "Tìm & rút 1 lá từ bộ bài",
 }
 const SPELL_TARGET_LABELS := {
 	"T0": "Mục tiêu T0",
@@ -373,6 +377,8 @@ const SPELL_PRESETS := [
 	{"code": "LAND_HAZARD", "label": "Ô Đất: Đầm Lầy Độc Địa"},
 	{"code": "LAND_BLESS_SWAP", "label": "Ô Đất: Thánh Địa & Đổi Chỗ"},
 	{"code": "REVIVE", "label": "Hồi Sinh: Gọi Quái Từ Mộ"},
+	{"code": "REVEAL_HAND", "label": "Soi Bài: Nhìn Tay Đối Thủ"},
+	{"code": "SEARCH_DECK", "label": "Tìm Bài: Chọn 1 Lá Từ Bộ Bài"},
 ]
 
 
@@ -1849,7 +1855,7 @@ func _default_spell_step_for_type(eff_type: String, role: String = "EFFECT", def
 	var tm := default_tm
 	var has_t0 := _sp_t0_opt != null and _sp_t0_opt.selected > 0
 	match eff_type:
-		"DRAW", "REVIVE":
+		"DRAW", "REVIVE", "REVEAL_ZONE", "PEEK_AND_DISCARD", "SEARCH_DECK":
 			tm = "SELF_PLAYER"
 		"PAY_HERO_HP", "HEAL_HERO":
 			tm = "SELF_HERO"
@@ -1921,6 +1927,10 @@ func _default_spell_step_for_type(eff_type: String, role: String = "EFFECT", def
 			step["hpPct"] = 100
 			step["atkBonus"] = 0
 			step["defBonus"] = 0
+		"REVEAL_ZONE":
+			step["turns"] = 1
+		"PEEK_AND_DISCARD", "SEARCH_DECK":
+			pass
 	return step
 
 
@@ -2041,6 +2051,26 @@ func _apply_spell_preset(code: String, do_refresh: bool = true) -> void:
 					{"role": "EFFECT", "runIf": "ALWAYS", "effectType": "REVIVE", "targetMode": "SELF_PLAYER", "revivePool": "SELF", "hpPct": 80, "atkBonus": 2, "defBonus": 0},
 				],
 			}
+		"REVEAL_HAND":
+			preset_spec = {
+				"schemaVersion": 2,
+				"vfxStyle": "ARCANE",
+				"castCondition": {"type": "NONE", "value": 0, "faction": ""},
+				"targetSlots": [],
+				"steps": [
+					{"role": "EFFECT", "runIf": "ALWAYS", "effectType": "REVEAL_ZONE", "targetMode": "SELF_PLAYER", "turns": 2},
+				],
+			}
+		"SEARCH_DECK":
+			preset_spec = {
+				"schemaVersion": 2,
+				"vfxStyle": "ARCANE",
+				"castCondition": {"type": "NONE", "value": 0, "faction": ""},
+				"targetSlots": [],
+				"steps": [
+					{"role": "EFFECT", "runIf": "ALWAYS", "effectType": "SEARCH_DECK", "targetMode": "SELF_PLAYER"},
+				],
+			}
 		_:
 			preset_spec = {
 				"schemaVersion": 2,
@@ -2068,7 +2098,7 @@ func _select_opt_by_meta(opt: OptionButton, target_val: String) -> void:
 func _allowed_target_modes_for_effect(eff_type: String) -> Array[String]:
 	var out: Array[String] = []
 	match eff_type:
-		"DRAW":
+		"DRAW", "REVIVE", "REVEAL_ZONE", "PEEK_AND_DISCARD", "SEARCH_DECK":
 			out.append("SELF_PLAYER")
 		"PAY_HERO_HP":
 			out.append("SELF_HERO")
@@ -2665,6 +2695,24 @@ func _build_single_spell_step_card(idx: int, step: Dictionary) -> PanelContainer
 				_spell_steps_data[idx]["defBonus"] = int(v)
 				_refresh_preview()
 			)
+		"REVEAL_ZONE":
+			var w_rv := _add_compact_spin_wrap(params, "Số lượt soi:", 1, 5, clampi(int(step.get("turns", 1)), 1, 5))
+			(w_rv["spin"] as SpinBox).value_changed.connect(func(v: float):
+				_spell_steps_data[idx]["turns"] = int(v)
+				_refresh_preview()
+			)
+		"PEEK_AND_DISCARD":
+			var pk_hint := Label.new()
+			pk_hint.text = "Mở lựa chọn xem bài trên tay đối thủ và loại bỏ 1 lá."
+			pk_hint.add_theme_font_size_override("font_size", 11)
+			pk_hint.add_theme_color_override("font_color", Color(0.28, 0.34, 0.48))
+			params.add_child(pk_hint)
+		"SEARCH_DECK":
+			var sd_hint := Label.new()
+			sd_hint.text = "Mở lựa chọn tìm và đưa 1 lá từ bộ bài lên tay."
+			sd_hint.add_theme_font_size_override("font_size", 11)
+			sd_hint.add_theme_color_override("font_color", Color(0.28, 0.34, 0.48))
+			params.add_child(sd_hint)
 	return panel
 
 

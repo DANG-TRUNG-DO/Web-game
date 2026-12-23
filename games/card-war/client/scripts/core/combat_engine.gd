@@ -32,6 +32,10 @@ signal creature_died(team: String, land_index: int, creature_id: String)
 signal land_status_changed(team: String, land_index: int, statuses: Array)
 signal lands_swapped(team: String, land_a: int, land_b: int)
 signal creature_revived(team: String, land_index: int, grave_id: String, creature: CreatureInstance)
+signal reaction_triggered(creature_id: String, reaction_id: String, label_vi: String, bonus_damage: int)
+signal private_reveal(viewer_team: String, cards: PackedStringArray, until_turn: int)
+signal choice_required(viewer_team: String, choice_id: String, kind: String, options: Array)
+signal choice_resolved(team: String, choice_id: String, kind: String, option_id: String)
 signal match_ended(winner: String, summary: Dictionary)
 
 var state: GameState
@@ -40,6 +44,7 @@ var _rng: RandomNumberGenerator
 var _next_uid: int = 1
 var _grave_def_cache: Dictionary = {}
 var _grave_card_cache: Dictionary = {}
+var pending_choice: Dictionary = {}
 
 
 func _init(rng_seed: int = -1) -> void:
@@ -248,6 +253,16 @@ func can_start_cast_spell(team: String, hand_index: int) -> Dictionary:
 		return {"ok": false, "reason": "HP Chủ Tướng không đủ để trả giá (%d HP)" % total_pay_hp}
 	if sac_cost_count > 0 and state.get_alive_creatures(team).size() < sac_cost_count:
 		return {"ok": false, "reason": "Cần có đồng minh để hiến tế!"}
+	var enemy_team_start := state.get_enemy_team(team)
+	if raw_steps is Array:
+		for item_s in raw_steps as Array:
+			if not (item_s is Dictionary):
+				continue
+			var eff_s := str((item_s as Dictionary).get("effectType", ""))
+			if eff_s == "PEEK_AND_DISCARD" and state.get_deck(enemy_team_start).hand.is_empty():
+				return {"ok": false, "reason": "Đối thủ không có lá bài nào trên tay để xem và loại!"}
+			elif eff_s == "SEARCH_DECK" and state.get_deck(team).draw_pile.is_empty():
+				return {"ok": false, "reason": "Bộ bài đã hết, không thể tìm lá bài!"}
 
 	var slots: Array = spec.get("targetSlots", []) if spec.get("targetSlots", []) is Array else []
 	if has_swap_land:
@@ -397,6 +412,17 @@ func can_cast_spell(
 				return {"ok": false, "reason": "Ô Đất đã có quái vật, hãy chọn Ô Đất trống!"}
 			if _find_grave_in_pool(team, pool_r, str(grave_pick["grave_id"])).is_empty():
 				return {"ok": false, "reason": "Quái vật đã chọn không tồn tại trong Mộ hợp lệ!"}
+
+	# Tiền kiểm tra các bước PEEK_AND_DISCARD / SEARCH_DECK
+	var enemy_team_chk := state.get_enemy_team(team)
+	for item_ch in steps:
+		if not (item_ch is Dictionary):
+			continue
+		var eff_ch := str((item_ch as Dictionary).get("effectType", ""))
+		if eff_ch == "PEEK_AND_DISCARD" and state.get_deck(enemy_team_chk).hand.is_empty():
+			return {"ok": false, "reason": "Đối thủ không có lá bài nào trên tay để xem và loại!"}
+		elif eff_ch == "SEARCH_DECK" and state.get_deck(team).draw_pile.is_empty():
+			return {"ok": false, "reason": "Bộ bài đã hết, không thể tìm lá bài!"}
 
 	# Tiền kiểm tra cộng dồn tất cả bước COST
 	var total_pay_hp := 0
@@ -781,10 +807,71 @@ func advance_step_to(next_step: int) -> void:
 
 
 func end_player_turn() -> void:
-	if state == null or not turn_manager.is_player_active():
+	if state == null:
+		return
+	if turn_manager.current_step == TurnManager.Step.AWAITING_CHOICE and not pending_choice.is_empty():
+		_auto_resolve_pending_choice()
+	if not turn_manager.is_player_active():
 		return
 	_end_turn_cleanup(GameState.TEAM_PLAYER)
 	_begin_turn(GameState.TEAM_ENEMY)
+
+
+func resolve_choice(team: String, option_id: String) -> Dictionary:
+	if state == null or turn_manager.is_game_over():
+		return {"ok": false, "reason": "Trận đấu đã kết thúc"}
+	if pending_choice.is_empty() or turn_manager.current_step != TurnManager.Step.AWAITING_CHOICE:
+		return {"ok": false, "reason": "Hiện không có lựa chọn nào đang chờ"}
+	if str(pending_choice.get("team", "")) != team:
+		return {"ok": false, "reason": "Không phải lượt chọn của bạn"}
+	var options: Array = pending_choice.get("options", [])
+	var found := false
+	for raw_opt in options:
+		if raw_opt is Dictionary and str((raw_opt as Dictionary).get("optionId", "")) == option_id:
+			found = true
+			break
+	if not found:
+		return {"ok": false, "reason": "Lựa chọn không hợp lệ"}
+	var ch := pending_choice.duplicate(true)
+	_apply_pending_choice_selection(ch, option_id)
+	return {"ok": true, "reason": ""}
+
+
+func _auto_resolve_pending_choice() -> void:
+	if pending_choice.is_empty():
+		return
+	var ch := pending_choice.duplicate(true)
+	var options: Array = ch.get("options", [])
+	if options.is_empty():
+		pending_choice = {}
+		turn_manager.transition_to(int(ch.get("returnStep", TurnManager.Step.SPELL)))
+		return
+	var first_opt_id := str((options[0] as Dictionary).get("optionId", ""))
+	_apply_pending_choice_selection(ch, first_opt_id)
+
+
+func _apply_pending_choice_selection(ch: Dictionary, option_id: String) -> void:
+	var ch_team := str(ch.get("team", GameState.TEAM_PLAYER))
+	var kind := str(ch.get("kind", ""))
+	var enemy_team := state.get_enemy_team(ch_team)
+	if kind == "PEEK_AND_DISCARD":
+		var opp_deck := state.get_deck(enemy_team)
+		var pick_idx := option_id.to_int() if option_id.is_valid_int() else 0
+		if pick_idx >= 0 and pick_idx < opp_deck.hand.size():
+			opp_deck.discard_from_hand(pick_idx)
+			hand_updated.emit(enemy_team)
+	elif kind == "SEARCH_DECK":
+		var my_deck := state.get_deck(ch_team)
+		var draw_idx := option_id.to_int() if option_id.is_valid_int() else -1
+		if draw_idx >= 0 and draw_idx < my_deck.draw_pile.size():
+			var picked: CardDef = my_deck.draw_pile[draw_idx]
+			my_deck.draw_pile.remove_at(draw_idx)
+			my_deck.add_to_hand_or_discard(picked)
+			hand_updated.emit(ch_team)
+	pending_choice = {}
+	turn_manager.transition_to(int(ch.get("returnStep", TurnManager.Step.SPELL)))
+	choice_resolved.emit(ch_team, str(ch.get("choiceId", "")), kind, option_id)
+	board_updated.emit()
 
 
 func end_ai_turn() -> void:
@@ -1156,7 +1243,7 @@ func _check_no_slot_dead_cast(team: String, spec: Dictionary) -> Dictionary:
 			continue
 		var tm := str(step.get("targetMode", ""))
 		var eff_t := str(step.get("effectType", ""))
-		if tm in ["SELF_PLAYER", "SELF_HERO", "ENEMY_HERO", "ALL_ENEMY_LANDS", "ALL_ALLY_LANDS", "ALL_LANDS"] or eff_t == "REVIVE":
+		if tm in ["SELF_PLAYER", "SELF_HERO", "ENEMY_HERO", "ALL_ENEMY_LANDS", "ALL_ALLY_LANDS", "ALL_LANDS"] or eff_t in ["REVIVE", "REVEAL_ZONE", "PEEK_AND_DISCARD", "SEARCH_DECK"]:
 			has_global_effect = true
 			break
 		if tm == "ALL_ENEMIES":
@@ -1559,6 +1646,55 @@ func _execute_spell_v2(team: String, card: CardDef, spec: Dictionary, ctx: Dicti
 				state.set_creature_at(team, r_land, revived)
 				_sync_land_auras_for_land(team, r_land)
 				creature_revived.emit(team, r_land, str(g_entry.get("graveId", "")), revived)
+			"REVEAL_ZONE":
+				var raw_rv_turns := int(step.get("turns", 1))
+				var rv_turns := maxi(1, raw_rv_turns if raw_rv_turns > 0 else 1)
+				var until_turn := state.turn_number + rv_turns - 1
+				if team == GameState.TEAM_PLAYER:
+					state.player_enemy_hand_revealed_until_turn = maxi(state.player_enemy_hand_revealed_until_turn, until_turn)
+				else:
+					state.enemy_enemy_hand_revealed_until_turn = maxi(state.enemy_enemy_hand_revealed_until_turn, until_turn)
+				var opp_cards := PackedStringArray()
+				for oc in state.get_deck(enemy_team).hand:
+					if oc != null:
+						opp_cards.append(oc.code)
+				private_reveal.emit(team, opp_cards, until_turn)
+			"PEEK_AND_DISCARD":
+				var opp_deck_p := state.get_deck(enemy_team)
+				if not opp_deck_p.hand.is_empty():
+					var opts_p: Array = []
+					for oi in range(opp_deck_p.hand.size()):
+						opts_p.append({"optionId": str(oi), "cardCode": opp_deck_p.hand[oi].code})
+					var cid_p := "CH_%d" % _next_uid
+					_next_uid += 1
+					pending_choice = {
+						"choiceId": cid_p,
+						"team": team,
+						"kind": "PEEK_AND_DISCARD",
+						"options": opts_p,
+						"returnStep": TurnManager.Step.SPELL,
+					}
+					turn_manager.transition_to(TurnManager.Step.AWAITING_CHOICE)
+					choice_required.emit(team, cid_p, "PEEK_AND_DISCARD", opts_p)
+					return
+			"SEARCH_DECK":
+				var my_deck_s := state.get_deck(team)
+				if not my_deck_s.draw_pile.is_empty():
+					var opts_s: Array = []
+					for di in range(my_deck_s.draw_pile.size()):
+						opts_s.append({"optionId": str(di), "cardCode": my_deck_s.draw_pile[di].code})
+					var cid_s := "CH_%d" % _next_uid
+					_next_uid += 1
+					pending_choice = {
+						"choiceId": cid_s,
+						"team": team,
+						"kind": "SEARCH_DECK",
+						"options": opts_s,
+						"returnStep": TurnManager.Step.SPELL,
+					}
+					turn_manager.transition_to(TurnManager.Step.AWAITING_CHOICE)
+					choice_required.emit(team, cid_s, "SEARCH_DECK", opts_s)
+					return
 			_:
 				var targets := _resolve_spell_step_targets(team, step, bound_slots, slot_teams, slot_land_indices)
 				var hostile := SpellSpec.is_step_hostile(step)
@@ -1775,6 +1911,34 @@ func _apply_status_with_event(target: CreatureInstance, status_type: String, tur
 			if def_val > 0:
 				eff_val = def_val
 		creature_status_applied.emit(target.id, norm_type, turns, eff_val if charges <= 0 else charges)
+		# Kích hoạt phản ứng trạng thái theo dữ liệu qua hàng đợi FIFO giới hạn độ sâu
+		var r_queue := ReactionSystem.create_initial_queue(target, norm_type)
+		var processed := 0
+		while not r_queue.is_empty() and target.is_alive() and processed < ReactionSystem.MAX_REACTION_DEPTH:
+			var qr: Dictionary = r_queue.pop_front()
+			var rule: Dictionary = qr["rule"]
+			var depth := int(qr["depth"])
+			if depth > ReactionSystem.MAX_REACTION_DEPTH:
+				break
+			var req_existing := str(rule["existingStatus"])
+			if not target.has_status(req_existing):
+				continue
+			processed += 1
+			if bool(rule["consumeExisting"]):
+				target.remove_status(req_existing)
+			var bonus_dmg := int(rule["bonusDamage"])
+			reaction_triggered.emit(target.id, str(rule["id"]), str(rule["labelVi"]), bonus_dmg)
+			if bonus_dmg > 0:
+				_apply_damage_with_event_result(target, bonus_dmg, true, "REACTION")
+			var chain_st := str(rule["applyStatus"])
+			if target.is_alive() and not chain_st.is_empty() and depth < ReactionSystem.MAX_REACTION_DEPTH:
+				var chain_turns := int(rule["applyTurns"])
+				var chain_val := int(rule["applyValue"])
+				var chained := EffectResolver.apply_status(target, chain_st, chain_turns, chain_val, 0)
+				if bool(chained["applied"]):
+					creature_status_applied.emit(target.id, chain_st, chain_turns, chain_val)
+					for next_rule in ReactionSystem.find_triggered_rules(target, chain_st):
+						r_queue.append({"rule": next_rule, "depth": depth + 1})
 
 
 func _handle_creature_death(c: CreatureInstance, was_silenced: bool = false) -> void:

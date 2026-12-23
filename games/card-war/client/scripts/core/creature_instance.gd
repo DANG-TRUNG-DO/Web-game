@@ -182,6 +182,21 @@ func has_status(status_type: String) -> bool:
 	return false
 
 
+func remove_status(status_type: String) -> bool:
+	if status_type.is_empty() or statuses.is_empty():
+		return false
+	var norm := status_type.to_upper()
+	var kept: Array[Dictionary] = []
+	var removed := false
+	for s in statuses:
+		if str(s.get("type", "")).to_upper() == norm:
+			removed = true
+		else:
+			kept.append(s)
+	statuses = kept
+	return removed
+
+
 func get_status_entry(status_type: String) -> Dictionary:
 	var norm := status_type.to_upper()
 	for s in statuses:

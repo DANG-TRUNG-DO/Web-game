@@ -26,12 +26,29 @@ public class PvpCombatEngine {
     public static final int TURN_DRAW = 1;
 
     public enum Step {
-        SUMMON, SPELL, SKILL, ATTACK, GAME_OVER
+        SUMMON, SPELL, SKILL, ATTACK, AWAITING_CHOICE, GAME_OVER
     }
 
     public record ActionOutcome(boolean ok, String reason, List<Map<String, Object>> events) {}
 
     public record LandCoord(String team, int landIndex) {}
+
+    public record PendingChoice(
+            String choiceId,
+            String team,
+            String kind,
+            List<Map<String, Object>> options,
+            Step returnStep
+    ) {
+        public Map<String, Object> toSnapshotMap() {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("choiceId", choiceId);
+            m.put("team", team);
+            m.put("kind", kind);
+            m.put("options", options);
+            return m;
+        }
+    }
 
     private final Map<String, CreatureDefinition> creatureCatalog;
     private final Map<String, CardDefinition> cardCatalog;
@@ -41,6 +58,9 @@ public class PvpCombatEngine {
     private final PvpCreatureInstance[] guestLands = new PvpCreatureInstance[LAND_COUNT];
     private final PvpLandState[] hostLandStates = new PvpLandState[LAND_COUNT];
     private final PvpLandState[] guestLandStates = new PvpLandState[LAND_COUNT];
+    private int hostEnemyHandRevealedUntilTurn = 0;
+    private int guestEnemyHandRevealedUntilTurn = 0;
+    private PendingChoice pendingChoice = null;
 
     private int hostHeroHp = DEFAULT_HERO_HP;
     private int guestHeroHp = DEFAULT_HERO_HP;
@@ -305,6 +325,14 @@ public class PvpCombatEngine {
                 if (findGraveEntryInPool(team, pool, gravePick.graveId()) == null) {
                     return fail("Quái vật đã chọn không tồn tại trong Mộ hợp lệ!");
                 }
+            } else if ("PEEK_AND_DISCARD".equals(str(step.get("effectType")))) {
+                if (getDeck(getEnemyTeam(team)).getHand().isEmpty()) {
+                    return fail("Đối thủ không còn lá bài trên tay để xem!");
+                }
+            } else if ("SEARCH_DECK".equals(str(step.get("effectType")))) {
+                if (getDeck(team).getDrawPile().isEmpty()) {
+                    return fail("Kho bài đã hết, không thể tìm thêm lá bài!");
+                }
             }
         }
 
@@ -368,7 +396,9 @@ public class PvpCombatEngine {
                 String tm = str(step.get("targetMode"));
                 String effT = str(step.get("effectType"));
                 if ("SELF_PLAYER".equals(tm) || "SELF_HERO".equals(tm) || "ENEMY_HERO".equals(tm)
-                        || "ALL_ENEMY_LANDS".equals(tm) || "ALL_ALLY_LANDS".equals(tm) || "ALL_LANDS".equals(tm)) {
+                        || "ALL_ENEMY_LANDS".equals(tm) || "ALL_ALLY_LANDS".equals(tm) || "ALL_LANDS".equals(tm)
+                        || "REVIVE".equals(effT) || "REVEAL_ZONE".equals(effT)
+                        || "PEEK_AND_DISCARD".equals(effT) || "SEARCH_DECK".equals(effT)) {
                     hasGlobalEffect = true;
                     break;
                 }
@@ -696,6 +726,9 @@ public class PvpCombatEngine {
         if (!activeTeam.equals(team)) return fail("Chưa tới lượt của bạn");
 
         List<Map<String, Object>> events = new ArrayList<>();
+        if (pendingChoice != null) {
+            autoResolvePendingChoice(events);
+        }
         lockSummonedCreatures(team, events);
         for (PvpCreatureInstance c : getAliveCreatures(team)) {
             c.setSummonedThisTurn(false);
@@ -716,6 +749,79 @@ public class PvpCombatEngine {
         }
         beginTurn(getEnemyTeam(team), events);
         return new ActionOutcome(true, "", events);
+    }
+
+    public ActionOutcome resolveChoice(String team, String optionId) {
+        if (isGameOver()) return fail("Trận đấu đã kết thúc");
+        if (pendingChoice == null || currentStep != Step.AWAITING_CHOICE) {
+            return fail("Không có lựa chọn nào đang chờ");
+        }
+        if (!pendingChoice.team().equals(team)) {
+            return fail("Chưa tới lượt lựa chọn của bạn");
+        }
+        PendingChoice ch = pendingChoice;
+        String picked = optionId == null ? "" : optionId.trim();
+        boolean valid = false;
+        for (Map<String, Object> opt : ch.options()) {
+            if (picked.equals(str(opt.get("optionId")))) {
+                valid = true;
+                break;
+            }
+        }
+        if (!valid) {
+            return fail("Lựa chọn không hợp lệ");
+        }
+        List<Map<String, Object>> events = new ArrayList<>();
+        applyPendingChoiceSelection(ch, picked, events);
+        return new ActionOutcome(true, "", events);
+    }
+
+    private void autoResolvePendingChoice(List<Map<String, Object>> events) {
+        if (pendingChoice == null) return;
+        PendingChoice ch = pendingChoice;
+        if (ch.options().isEmpty()) {
+            pendingChoice = null;
+            currentStep = ch.returnStep();
+            return;
+        }
+        String fallbackId = str(ch.options().get(0).get("optionId"));
+        applyPendingChoiceSelection(ch, fallbackId, events);
+    }
+
+    private void applyPendingChoiceSelection(PendingChoice ch, String pickedId, List<Map<String, Object>> events) {
+        String discardedCode = "";
+        String drawnCode = "";
+        if ("PEEK_AND_DISCARD".equals(ch.kind())) {
+            PvpDeckManager oppDeck = getDeck(getEnemyTeam(ch.team()));
+            int idx = oppDeck.findHandIndexByInstanceId(pickedId);
+            if (idx >= 0) {
+                CardDefinition removed = oppDeck.discardFromHand(idx);
+                if (removed != null) discardedCode = removed.getCode();
+            }
+        } else if ("SEARCH_DECK".equals(ch.kind())) {
+            PvpDeckManager myDeck = getDeck(ch.team());
+            try {
+                int idx = Integer.parseInt(pickedId);
+                if (idx >= 0 && idx < myDeck.getDrawPile().size()) {
+                    CardDefinition card = myDeck.getDrawPile().remove(idx);
+                    if (card != null) {
+                        drawnCode = card.getCode();
+                        myDeck.addToHandOrDiscard(card);
+                    }
+                }
+            } catch (NumberFormatException ignored) {}
+        }
+        pendingChoice = null;
+        currentStep = ch.returnStep();
+        Map<String, Object> ev = new LinkedHashMap<>();
+        ev.put("event", "CHOICE_RESOLVED");
+        ev.put("team", ch.team());
+        ev.put("choiceId", ch.choiceId());
+        ev.put("kind", ch.kind());
+        ev.put("optionId", pickedId);
+        if (!discardedCode.isEmpty()) ev.put("discardedCardCode", discardedCode);
+        if (!drawnCode.isEmpty()) ev.put("drawnCardCode", drawnCode);
+        events.add(ev);
     }
 
     public ActionOutcome forceEndActiveTurn() {
@@ -1457,6 +1563,66 @@ public class PvpCombatEngine {
                             "creature", revived.toSnapshotMap()
                     ));
                 }
+                case "REVEAL_ZONE" -> {
+                    int rvTurns = Math.max(1, asInt(step.get("turns")) > 0 ? asInt(step.get("turns")) : 1);
+                    int untilTurn = turnNumber + rvTurns - 1;
+                    if (TEAM_HOST.equals(team)) {
+                        hostEnemyHandRevealedUntilTurn = Math.max(hostEnemyHandRevealedUntilTurn, untilTurn);
+                    } else {
+                        guestEnemyHandRevealedUntilTurn = Math.max(guestEnemyHandRevealedUntilTurn, untilTurn);
+                    }
+                    List<String> oppCards = new ArrayList<>(getDeck(enemyTeam).getHandCardCodes());
+                    events.add(Map.of(
+                            "event", "PRIVATE_REVEAL",
+                            "viewerTeam", team,
+                            "cards", oppCards,
+                            "untilTurn", untilTurn
+                    ));
+                }
+                case "PEEK_AND_DISCARD" -> {
+                    PvpDeckManager oppDeck = getDeck(enemyTeam);
+                    if (!oppDeck.getHand().isEmpty()) {
+                        List<Map<String, Object>> opts = new ArrayList<>();
+                        List<Map<String, Object>> entries = oppDeck.getHandEntries();
+                        for (Map<String, Object> e : entries) {
+                            String iid = str(e.get("instanceId"));
+                            String code = str(e.get("cardCode"));
+                            opts.add(Map.of("optionId", iid, "cardCode", code));
+                        }
+                        String cid = "CH_" + (nextUid++);
+                        pendingChoice = new PendingChoice(cid, team, "PEEK_AND_DISCARD", opts, Step.SPELL);
+                        currentStep = Step.AWAITING_CHOICE;
+                        events.add(Map.of(
+                                "event", "CHOICE_REQUIRED",
+                                "viewerTeam", team,
+                                "choiceId", cid,
+                                "kind", "PEEK_AND_DISCARD",
+                                "options", opts
+                        ));
+                        return;
+                    }
+                }
+                case "SEARCH_DECK" -> {
+                    PvpDeckManager myDeck = getDeck(team);
+                    if (!myDeck.getDrawPile().isEmpty()) {
+                        List<Map<String, Object>> opts = new ArrayList<>();
+                        List<CardDefinition> pile = myDeck.getDrawPile();
+                        for (int idx = 0; idx < pile.size(); idx++) {
+                            opts.add(Map.of("optionId", String.valueOf(idx), "cardCode", pile.get(idx).getCode()));
+                        }
+                        String cid = "CH_" + (nextUid++);
+                        pendingChoice = new PendingChoice(cid, team, "SEARCH_DECK", opts, Step.SPELL);
+                        currentStep = Step.AWAITING_CHOICE;
+                        events.add(Map.of(
+                                "event", "CHOICE_REQUIRED",
+                                "viewerTeam", team,
+                                "choiceId", cid,
+                                "kind", "SEARCH_DECK",
+                                "options", opts
+                        ));
+                        return;
+                    }
+                }
                 default -> {
                     List<PvpCreatureInstance> targets = resolveSpellStepTargets(team, step, ctx.slots, ctx.slotTeams, ctx.slotLandIndices);
                     boolean hostile = PvpSpellSpec.isStepHostile(step);
@@ -1720,6 +1886,38 @@ public class PvpCombatEngine {
                 }
             }
             events.add(Map.of("event", "CREATURE_STATUS_APPLIED", "creatureId", target.getId(), "statusType", normType, "turns", turns, "value", charges > 0 ? charges : effVal));
+            // Trigger data-driven status reactions through bounded FIFO queue
+            java.util.Deque<PvpReactionSystem.QueuedReaction> rQueue = PvpReactionSystem.createInitialQueue(target, normType);
+            int processed = 0;
+            while (!rQueue.isEmpty() && target.isAlive() && processed < PvpReactionSystem.MAX_REACTION_DEPTH) {
+                PvpReactionSystem.QueuedReaction qr = rQueue.pollFirst();
+                PvpReactionSystem.ReactionRule rule = qr.rule();
+                if (qr.depth() > PvpReactionSystem.MAX_REACTION_DEPTH) break;
+                if (!target.hasStatus(rule.existingStatus())) continue;
+                processed++;
+                if (rule.consumeExisting()) {
+                    target.removeStatus(rule.existingStatus());
+                }
+                events.add(Map.of(
+                        "event", "REACTION_TRIGGERED",
+                        "creatureId", target.getId(),
+                        "reactionId", rule.id(),
+                        "labelVi", rule.labelVi(),
+                        "bonusDamage", rule.bonusDamage()
+                ));
+                if (rule.bonusDamage() > 0) {
+                    applyDamageWithEventResult(target, rule.bonusDamage(), true, "REACTION", events);
+                }
+                if (target.isAlive() && rule.applyStatus() != null && !rule.applyStatus().isBlank() && qr.depth() < PvpReactionSystem.MAX_REACTION_DEPTH) {
+                    PvpEffectResolver.StatusApplyResult chained = PvpEffectResolver.applyStatus(target, rule.applyStatus(), rule.applyTurns(), rule.applyValue(), 0);
+                    if (chained.applied()) {
+                        events.add(Map.of("event", "CREATURE_STATUS_APPLIED", "creatureId", target.getId(), "statusType", rule.applyStatus(), "turns", rule.applyTurns(), "value", rule.applyValue()));
+                        for (PvpReactionSystem.ReactionRule nextRule : PvpReactionSystem.findTriggeredRules(target, rule.applyStatus())) {
+                            rQueue.addLast(new PvpReactionSystem.QueuedReaction(nextRule, qr.depth() + 1));
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1807,6 +2005,14 @@ public class PvpCombatEngine {
         snap.put("enemyLandStates", oppLandStatesSnap);
         snap.put("myGraveyard", myDeck.toGraveyardSnapshot());
         snap.put("enemyGraveyard", oppDeck.toGraveyardSnapshot());
+        int revealedUntil = TEAM_HOST.equals(viewerTeam) ? hostEnemyHandRevealedUntilTurn : guestEnemyHandRevealedUntilTurn;
+        if (revealedUntil >= turnNumber) {
+            snap.put("enemyHandRevealed", new ArrayList<>(oppDeck.getHandCardCodes()));
+            snap.put("enemyHandRevealedUntilTurn", revealedUntil);
+        }
+        if (pendingChoice != null && pendingChoice.team().equals(viewerTeam)) {
+            snap.put("pendingChoice", pendingChoice.toSnapshotMap());
+        }
         snap.put("cardsPlayedCount", cardsPlayedCount);
         snap.put("stateHash", computeStateHashFor(viewerTeam));
         return snap;

@@ -68,6 +68,9 @@ const MAIN_EFFECT_TYPES := [
 	"CLEAR_LAND_STATUS",
 	"SWAP_LAND",
 	"REVIVE",
+	"REVEAL_ZONE",
+	"PEEK_AND_DISCARD",
+	"SEARCH_DECK",
 ]
 
 const ALL_EFFECT_TYPES := [
@@ -90,6 +93,9 @@ const ALL_EFFECT_TYPES := [
 	"CLEAR_LAND_STATUS",
 	"SWAP_LAND",
 	"REVIVE",
+	"REVEAL_ZONE",
+	"PEEK_AND_DISCARD",
+	"SEARCH_DECK",
 ]
 
 const TARGET_MODES := [
@@ -437,7 +443,7 @@ static func _normalize_step(raw: Dictionary) -> Dictionary:
 
 static func _default_target_for_effect(eff_type: String) -> String:
 	match eff_type:
-		"DRAW", "REVIVE":
+		"DRAW", "REVIVE", "REVEAL_ZONE", "PEEK_AND_DISCARD", "SEARCH_DECK":
 			return "SELF_PLAYER"
 		"PAY_HERO_HP", "HEAL_HERO":
 			return "SELF_HERO"
@@ -837,6 +843,13 @@ static func _describe_step_vi(st: Dictionary) -> String:
 			if r_def != 0:
 				bonus += " +%d DEF" % r_def if r_def > 0 else " %d DEF" % r_def
 			body = "hồi sinh 1 quái từ %s (%d%% HP%s)" % [pool_lbl, r_pct, bonus]
+		"REVEAL_ZONE":
+			var rv_t := maxi(1, _i(st.get("turns", 1), 1))
+			body = "xem bài trên tay đối thủ (%dL)" % rv_t
+		"PEEK_AND_DISCARD":
+			body = "xem bài địch và chọn bỏ 1 lá"
+		"SEARCH_DECK":
+			body = "tìm 1 lá từ kho bài lên tay"
 		_:
 			return ""
 	return prefix + body
