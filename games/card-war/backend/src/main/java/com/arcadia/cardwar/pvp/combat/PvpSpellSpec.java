@@ -35,7 +35,8 @@ public final class PvpSpellSpec {
     );
 
     public static final Set<String> SLOT_FILTERS = Set.of(
-            "ENEMY_CREATURE", "ALLY_CREATURE", "ANY_CREATURE"
+            "ENEMY_CREATURE", "ALLY_CREATURE", "ANY_CREATURE",
+            "ENEMY_LAND", "ALLY_LAND", "ANY_LAND"
     );
 
     public static final Set<String> COST_EFFECT_TYPES = Set.of(
@@ -45,7 +46,8 @@ public final class PvpSpellSpec {
     public static final Set<String> MAIN_EFFECT_TYPES = Set.of(
             "DAMAGE", "DAMAGE_HERO", "EXECUTE", "HEAL", "HEAL_HERO",
             "STAT_BUFF", "STAT_DEBUFF", "APPLY_STATUS", "CLEANSE", "DISPEL",
-            "MODIFY_COOLDOWN", "BOUNCE", "DRAW"
+            "MODIFY_COOLDOWN", "BOUNCE", "DRAW",
+            "APPLY_LAND_STATUS", "CLEAR_LAND_STATUS", "SWAP_LAND"
     );
 
     public static final Set<String> TARGET_MODES = Set.of(
@@ -54,7 +56,8 @@ public final class PvpSpellSpec {
             "FACTION_ALLIES", "FACTION_ENEMIES",
             "LOWEST_HP_ALLY", "LOWEST_ATK_ALLY", "LOWEST_DEF_ALLY", "HIGHEST_ATK_ALLY",
             "LOWEST_HP_ENEMY", "HIGHEST_ATK_ENEMY", "LOWEST_DEF_ENEMY",
-            "ENEMY_HERO", "SELF_HERO", "SELF_PLAYER"
+            "ENEMY_HERO", "SELF_HERO", "SELF_PLAYER",
+            "ALL_ENEMY_LANDS", "ALL_ALLY_LANDS", "ALL_LANDS"
     );
 
     private PvpSpellSpec() {}
@@ -81,12 +84,21 @@ public final class PvpSpellSpec {
         };
     }
 
+    public static boolean isLandSlotFilter(String filter) {
+        if (filter == null) return false;
+        String norm = filter.trim().toUpperCase(Locale.ROOT);
+        return "ENEMY_LAND".equals(norm) || "ALLY_LAND".equals(norm) || "ANY_LAND".equals(norm);
+    }
+
     public static String slotFilterLabel(String filter) {
         if (filter == null) return "1 Mục Tiêu";
         return switch (filter.trim().toUpperCase(Locale.ROOT)) {
             case "ENEMY_CREATURE" -> "1 Quái Địch";
             case "ALLY_CREATURE" -> "1 Đồng Minh";
             case "ANY_CREATURE" -> "1 Quái Bất Kỳ";
+            case "ENEMY_LAND" -> "1 Ô Đất Địch";
+            case "ALLY_LAND" -> "1 Ô Đất Ta";
+            case "ANY_LAND" -> "1 Ô Đất Bất Kỳ";
             default -> "1 Mục Tiêu";
         };
     }
@@ -107,9 +119,44 @@ public final class PvpSpellSpec {
                 String mode = upper(step.get("mode"), "DELTA");
                 yield "DELTA".equals(mode) && asInt(step.get("delta")) > 0;
             }
-            // DISPEL intentionally pierces SPELL_IMMUNE to enable DISPEL -> DAMAGE counterplay.
+            // DISPEL and land spells intentionally bypass creature SPELL_IMMUNE.
             default -> false;
         };
+    }
+
+    private static boolean isStepOffensiveForInference(Map<String, Object> step) {
+        if (isStepHostile(step)) {
+            return true;
+        }
+        String effType = upper(step.get("effectType"), "");
+        if ("DAMAGE_HERO".equals(effType)) {
+            return true;
+        }
+        if ("APPLY_LAND_STATUS".equals(effType)) {
+            String lst = upper(step.get("landStatus"), PvpLandState.LAND_HAZARD);
+            return PvpLandState.LAND_SEAL.equals(lst) || PvpLandState.LAND_HAZARD.equals(lst);
+        }
+        if ("CLEAR_LAND_STATUS".equals(effType)) {
+            String cls = upper(step.get("landStatus"), "");
+            return "BUFF".equals(cls) || PvpLandState.LAND_BLESSING.equals(cls);
+        }
+        return false;
+    }
+
+    public static boolean isOffensive(Map<String, Object> spec) {
+        if (spec == null || !(spec.get("steps") instanceof List<?> steps)) {
+            return false;
+        }
+        for (Object item : steps) {
+            if (item instanceof Map<?, ?> rawStep) {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> st = (Map<String, Object>) rawStep;
+                if (isStepOffensiveForInference(st)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     public static Map<String, Object> normalize(Map<String, Object> rawEffect, int cardPower) {
@@ -191,28 +238,56 @@ public final class PvpSpellSpec {
         }
 
         if (targetSlots.isEmpty()) {
+            boolean hasSwap = false;
             boolean usesT0 = false;
             boolean usesT1 = false;
             boolean t0Hostile = false;
             boolean t1Hostile = false;
+            boolean t0LandOnly = true;
+            boolean t1LandOnly = true;
+            boolean t0LandHostile = false;
+            boolean t1LandHostile = false;
             for (Map<String, Object> st : steps) {
+                String effT = str(st.get("effectType"));
+                if ("SWAP_LAND".equals(effT)) hasSwap = true;
+                boolean isLandStep = "APPLY_LAND_STATUS".equals(effT) || "CLEAR_LAND_STATUS".equals(effT);
+                boolean landHost = isStepOffensiveForInference(st);
                 String tm = str(st.get("targetMode"));
-                boolean host = isStepHostile(st) || "DISPEL".equals(str(st.get("effectType")));
+                boolean host = isStepHostile(st) || "DISPEL".equals(effT);
                 if ("T0".equals(tm) || "ADJACENT_TO_T0".equals(tm)) {
                     usesT0 = true;
                     if (host) t0Hostile = true;
+                    if (isLandStep) {
+                        if (landHost) t0LandHostile = true;
+                    } else {
+                        t0LandOnly = false;
+                    }
                 } else if ("T1".equals(tm)) {
                     usesT1 = true;
                     if (host) t1Hostile = true;
+                    if (isLandStep) {
+                        if (landHost) t1LandHostile = true;
+                    } else {
+                        t1LandOnly = false;
+                    }
                 }
             }
-            if (usesT0) {
-                String f0 = t0Hostile ? "ENEMY_CREATURE" : "ALLY_CREATURE";
-                targetSlots.add(slotEntry("T0", f0, slotFilterLabel(f0), false));
-            }
-            if (usesT1) {
-                String f1 = t1Hostile ? "ENEMY_CREATURE" : "ALLY_CREATURE";
-                targetSlots.add(slotEntry("T1", f1, slotFilterLabel(f1), false));
+            if (hasSwap) {
+                targetSlots.add(slotEntry("T0", "ALLY_LAND", slotFilterLabel("ALLY_LAND"), false));
+                targetSlots.add(slotEntry("T1", "ALLY_LAND", slotFilterLabel("ALLY_LAND"), true));
+            } else {
+                if (usesT0) {
+                    String f0 = t0LandOnly
+                            ? (t0LandHostile ? "ENEMY_LAND" : "ALLY_LAND")
+                            : (t0Hostile ? "ENEMY_CREATURE" : "ALLY_CREATURE");
+                    targetSlots.add(slotEntry("T0", f0, slotFilterLabel(f0), false));
+                }
+                if (usesT1) {
+                    String f1 = t1LandOnly
+                            ? (t1LandHostile ? "ENEMY_LAND" : "ALLY_LAND")
+                            : (t1Hostile ? "ENEMY_CREATURE" : "ALLY_CREATURE");
+                    targetSlots.add(slotEntry("T1", f1, slotFilterLabel(f1), false));
+                }
             }
         }
 
@@ -251,6 +326,19 @@ public final class PvpSpellSpec {
         if (raw.containsKey("op")) step.put("op", upper(raw.get("op"), "ADD"));
         if (raw.containsKey("turns")) step.put("turns", asInt(raw.get("turns")));
         if (raw.containsKey("status")) step.put("status", upper(raw.get("status"), ""));
+        if ("APPLY_LAND_STATUS".equals(effType)) {
+            String lst = upper(raw.get("landStatus"), PvpLandState.LAND_HAZARD);
+            if (!PvpLandState.isValidStatus(lst)) lst = PvpLandState.LAND_HAZARD;
+            step.put("landStatus", lst);
+        } else if ("CLEAR_LAND_STATUS".equals(effType)) {
+            String cls = upper(raw.get("landStatus"), "");
+            if (!cls.isEmpty() && !"DEBUFF".equals(cls) && !"BUFF".equals(cls) && !PvpLandState.isValidStatus(cls)) {
+                cls = "";
+            }
+            step.put("landStatus", cls);
+        } else if (raw.containsKey("landStatus")) {
+            step.put("landStatus", upper(raw.get("landStatus"), ""));
+        }
         if (raw.containsKey("value")) step.put("value", asInt(raw.get("value")));
         if (raw.containsKey("charges")) step.put("charges", asInt(raw.get("charges")));
         if (raw.containsKey("tag")) step.put("tag", upper(raw.get("tag"), ""));

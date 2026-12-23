@@ -275,6 +275,9 @@ const SPELL_SLOT_OPTS := [
 	{"code": "ENEMY_CREATURE", "label": "1 Quái Địch"},
 	{"code": "ALLY_CREATURE", "label": "1 Đồng Minh"},
 	{"code": "ANY_CREATURE", "label": "1 Quái Bất Kỳ"},
+	{"code": "ENEMY_LAND", "label": "1 Ô Đất Địch"},
+	{"code": "ALLY_LAND", "label": "1 Ô Đất Ta"},
+	{"code": "ANY_LAND", "label": "1 Ô Đất Bất Kỳ"},
 ]
 const SPELL_FACTION_OPTS := [
 	{"code": "CORN", "label": "NGÔ"},
@@ -307,6 +310,9 @@ const SPELL_EFFECT_LABELS := {
 	"MODIFY_COOLDOWN": "Đổi hồi chiêu kĩ năng",
 	"BOUNCE": "Đẩy quái về tay",
 	"DRAW": "Rút bài",
+	"APPLY_LAND_STATUS": "Gây hiệu ứng Ô Đất",
+	"CLEAR_LAND_STATUS": "Xóa hiệu ứng Ô Đất",
+	"SWAP_LAND": "Đổi vị trí 2 Ô Đất",
 }
 const SPELL_TARGET_LABELS := {
 	"T0": "Mục tiêu T0",
@@ -315,6 +321,9 @@ const SPELL_TARGET_LABELS := {
 	"ALL_ENEMIES": "Tất cả quái địch",
 	"ALL_ALLIES": "Tất cả đồng minh",
 	"ALL_CREATURES": "Toàn bộ quái trên sân",
+	"ALL_ENEMY_LANDS": "5 Ô Đất địch",
+	"ALL_ALLY_LANDS": "5 Ô Đất phe ta",
+	"ALL_LANDS": "Toàn bộ 10 Ô Đất",
 	"FACTION_ALLIES": "Đồng minh theo Hệ",
 	"FACTION_ENEMIES": "Địch theo Hệ",
 	"LOWEST_HP_ALLY": "Đồng minh HP thấp nhất",
@@ -328,6 +337,19 @@ const SPELL_TARGET_LABELS := {
 	"SELF_HERO": "Chủ Tướng ta",
 	"SELF_PLAYER": "Bản thân (Rút bài)",
 }
+const SPELL_LAND_STATUS_OPTS := [
+	{"code": "LAND_SEAL", "label": "Phong Ấn — cấm đặt quái (LAND_SEAL)"},
+	{"code": "LAND_HAZARD", "label": "Đất Độc — ST đầu lượt (LAND_HAZARD)"},
+	{"code": "LAND_BLESSING", "label": "Thánh Địa — aura chỉ số (LAND_BLESSING)"},
+]
+const SPELL_LAND_CLEAR_OPTS := [
+	{"code": "", "label": "Tất cả hiệu ứng đất"},
+	{"code": "DEBUFF", "label": "Hiệu ứng xấu (Phong Ấn & Đất Độc)"},
+	{"code": "BUFF", "label": "Thánh Địa (Buff đất)"},
+	{"code": "LAND_SEAL", "label": "Chỉ Phong Ấn"},
+	{"code": "LAND_HAZARD", "label": "Chỉ Đất Độc"},
+	{"code": "LAND_BLESSING", "label": "Chỉ Thánh Địa"},
+]
 const SPELL_TAG_OPTS := [
 	{"code": "", "label": "Tất cả"},
 	{"code": "DOT", "label": "DOT (Sát thương theo lượt)"},
@@ -347,6 +369,9 @@ const SPELL_PRESETS := [
 	{"code": "CLEANSE_GUARD", "label": "Thanh tẩy & Bảo vệ"},
 	{"code": "COST_DRAW", "label": "Trả HP Tướng → Rút 3 lá"},
 	{"code": "TWO_TARGET", "label": "2 Mục tiêu: Buff T0 + ST T1"},
+	{"code": "LAND_SEAL", "label": "Ô Đất: Phong Ấn Đất Địch"},
+	{"code": "LAND_HAZARD", "label": "Ô Đất: Đầm Lầy Độc Địa"},
+	{"code": "LAND_BLESS_SWAP", "label": "Ô Đất: Thánh Địa & Đổi Chỗ"},
 ]
 
 
@@ -1725,7 +1750,39 @@ func _build_spell_fields(parent: VBoxContainer) -> void:
 	_apply_spell_preset("DAMAGE", false)
 
 
+func _select_spell_slot_code(opt: OptionButton, code: String) -> void:
+	if opt == null:
+		return
+	for i in range(SPELL_SLOT_OPTS.size()):
+		if str(SPELL_SLOT_OPTS[i]["code"]) == code:
+			opt.select(i)
+			return
+
+
+func _ensure_swap_land_slots_in_ui() -> void:
+	if _sp_t0_opt == null or _sp_t1_opt == null:
+		return
+	var has_swap := false
+	for st in _spell_steps_data:
+		if str(st.get("effectType", "")).to_upper() == "SWAP_LAND":
+			has_swap = true
+			break
+	if not has_swap:
+		return
+	var t0_code := str(SPELL_SLOT_OPTS[_sp_t0_opt.selected]["code"])
+	var land_code := t0_code if SpellSpec.is_land_slot_filter(t0_code) else "ALLY_LAND"
+	if not SpellSpec.is_land_slot_filter(t0_code):
+		_select_spell_slot_code(_sp_t0_opt, land_code)
+	var t1_code := str(SPELL_SLOT_OPTS[_sp_t1_opt.selected]["code"])
+	if t1_code != land_code:
+		_select_spell_slot_code(_sp_t1_opt, land_code)
+	if _sp_t1_distinct_chk != null:
+		_sp_t1_distinct_chk.button_pressed = true
+	_sync_spell_global_ui()
+
+
 func _prune_removed_slot_targets() -> void:
+	_ensure_swap_land_slots_in_ui()
 	var has_t0 := _sp_t0_opt != null and _sp_t0_opt.selected > 0
 	var has_t1 := has_t0 and _sp_t1_opt != null and _sp_t1_opt.selected > 0
 	for i in range(_spell_steps_data.size()):
@@ -1735,7 +1792,14 @@ func _prune_removed_slot_targets() -> void:
 		if not needs_replace:
 			continue
 		var eff_type := str(st.get("effectType", "")).to_upper()
-		if eff_type == "SACRIFICE_ALLY":
+		if eff_type == "SWAP_LAND":
+			st["targetMode"] = "T0"
+		elif eff_type in ["APPLY_LAND_STATUS", "CLEAR_LAND_STATUS"]:
+			if has_t0:
+				st["targetMode"] = "T0"
+			else:
+				st["targetMode"] = "ALL_ENEMY_LANDS" if SpellSpec.is_step_offensive(st) else "ALL_ALLY_LANDS"
+		elif eff_type == "SACRIFICE_ALLY":
 			st["targetMode"] = "LOWEST_HP_ALLY"
 		elif SpellSpec.is_step_hostile(st) or eff_type == "DISPEL":
 			st["targetMode"] = "T0" if has_t0 else "ALL_ENEMIES"
@@ -1782,6 +1846,7 @@ func _sync_spell_global_ui() -> void:
 
 func _default_spell_step_for_type(eff_type: String, role: String = "EFFECT", default_tm: String = "T0") -> Dictionary:
 	var tm := default_tm
+	var has_t0 := _sp_t0_opt != null and _sp_t0_opt.selected > 0
 	match eff_type:
 		"DRAW":
 			tm = "SELF_PLAYER"
@@ -1791,6 +1856,12 @@ func _default_spell_step_for_type(eff_type: String, role: String = "EFFECT", def
 			tm = "ENEMY_HERO"
 		"SACRIFICE_ALLY":
 			tm = "T0" if (_sp_t0_opt != null and _sp_t0_opt.selected == 2) else "LOWEST_HP_ALLY"
+		"SWAP_LAND":
+			tm = "T0"
+		"APPLY_LAND_STATUS":
+			tm = "T0" if has_t0 else "ALL_ENEMY_LANDS"
+		"CLEAR_LAND_STATUS":
+			tm = "T0" if has_t0 else "ALL_ALLY_LANDS"
 	var step := {
 		"role": role,
 		"runIf": "ALWAYS",
@@ -1835,6 +1906,15 @@ func _default_spell_step_for_type(eff_type: String, role: String = "EFFECT", def
 			step["restoreOncePerMatch"] = false
 		"DRAW":
 			step["amount"] = 2
+		"APPLY_LAND_STATUS":
+			step["landStatus"] = LandState.LAND_HAZARD
+			step["turns"] = 2
+			step["value"] = LandState.DEFAULT_HAZARD_DAMAGE
+			step["stat"] = "ATK"
+		"CLEAR_LAND_STATUS":
+			step["landStatus"] = "DEBUFF"
+		"SWAP_LAND":
+			pass
 	return step
 
 
@@ -1910,6 +1990,41 @@ func _apply_spell_preset(code: String, do_refresh: bool = true) -> void:
 					{"role": "EFFECT", "runIf": "ALWAYS", "effectType": "DAMAGE", "targetMode": "T1", "amount": 10, "armorPierce": false},
 				],
 			}
+		"LAND_SEAL":
+			preset_spec = {
+				"schemaVersion": 2,
+				"vfxStyle": "SHADOW",
+				"castCondition": {"type": "NONE", "value": 0, "faction": ""},
+				"targetSlots": [{"id": "T0", "filter": "ENEMY_LAND", "label": "1 Ô Đất Địch", "distinct": false}],
+				"steps": [
+					{"role": "EFFECT", "runIf": "ALWAYS", "effectType": "APPLY_LAND_STATUS", "targetMode": "T0", "landStatus": "LAND_SEAL", "turns": 2, "value": 0, "stat": ""},
+				],
+			}
+		"LAND_HAZARD":
+			preset_spec = {
+				"schemaVersion": 2,
+				"vfxStyle": "POISON",
+				"castCondition": {"type": "NONE", "value": 0, "faction": ""},
+				"targetSlots": [{"id": "T0", "filter": "ENEMY_LAND", "label": "1 Ô Đất Địch", "distinct": false}],
+				"steps": [
+					{"role": "EFFECT", "runIf": "ALWAYS", "effectType": "APPLY_LAND_STATUS", "targetMode": "T0", "landStatus": "LAND_HAZARD", "turns": 3, "value": 5, "stat": ""},
+					{"role": "EFFECT", "runIf": "ALWAYS", "effectType": "APPLY_LAND_STATUS", "targetMode": "ADJACENT_TO_T0", "landStatus": "LAND_HAZARD", "turns": 2, "value": 3, "stat": ""},
+				],
+			}
+		"LAND_BLESS_SWAP":
+			preset_spec = {
+				"schemaVersion": 2,
+				"vfxStyle": "HOLY",
+				"castCondition": {"type": "NONE", "value": 0, "faction": ""},
+				"targetSlots": [
+					{"id": "T0", "filter": "ALLY_LAND", "label": "1 Ô Đất Ta", "distinct": false},
+					{"id": "T1", "filter": "ALLY_LAND", "label": "1 Ô Đất Ta", "distinct": true},
+				],
+				"steps": [
+					{"role": "EFFECT", "runIf": "ALWAYS", "effectType": "APPLY_LAND_STATUS", "targetMode": "T0", "landStatus": "LAND_BLESSING", "turns": 3, "value": 4, "stat": "ATK"},
+					{"role": "EFFECT", "runIf": "ALWAYS", "effectType": "SWAP_LAND", "targetMode": "T0"},
+				],
+			}
 		_:
 			preset_spec = {
 				"schemaVersion": 2,
@@ -1947,6 +2062,17 @@ func _allowed_target_modes_for_effect(eff_type: String) -> Array[String]:
 		"DAMAGE_HERO":
 			out.append("ENEMY_HERO")
 			out.append("SELF_HERO")
+		"SWAP_LAND":
+			out.append("T0")
+		"APPLY_LAND_STATUS", "CLEAR_LAND_STATUS":
+			if _sp_t0_opt != null and _sp_t0_opt.selected > 0:
+				out.append("T0")
+				out.append("ADJACENT_TO_T0")
+			if _sp_t1_opt != null and _sp_t1_opt.selected > 0:
+				out.append("T1")
+			out.append("ALL_ENEMY_LANDS")
+			out.append("ALL_ALLY_LANDS")
+			out.append("ALL_LANDS")
 		"SACRIFICE_ALLY":
 			if _sp_t0_opt != null and _sp_t0_opt.selected > 0:
 				out.append("T0")
@@ -2427,6 +2553,75 @@ func _build_single_spell_step_card(idx: int, step: Dictionary) -> PanelContainer
 				_spell_steps_data[idx]["amount"] = int(v)
 				_refresh_preview()
 			)
+		"APPLY_LAND_STATUS":
+			var ls_opt := OptionButton.new()
+			ls_opt.custom_minimum_size = Vector2(220, 28)
+			ls_opt.clip_text = true
+			for lo in SPELL_LAND_STATUS_OPTS:
+				ls_opt.add_item(str(lo["label"]))
+				ls_opt.set_item_metadata(ls_opt.item_count - 1, str(lo["code"]))
+			var cur_ls := str(step.get("landStatus", LandState.LAND_HAZARD)).to_upper()
+			if not LandState.is_valid_status(cur_ls):
+				cur_ls = LandState.LAND_HAZARD
+				step["landStatus"] = cur_ls
+			_select_opt_by_meta(ls_opt, cur_ls)
+			ls_opt.item_selected.connect(func(sel: int):
+				var picked_ls := str(ls_opt.get_item_metadata(sel))
+				_spell_steps_data[idx]["landStatus"] = picked_ls
+				_spell_steps_data[idx]["value"] = LandState.get_default_value(picked_ls)
+				if picked_ls == LandState.LAND_BLESSING and str(_spell_steps_data[idx].get("stat", "")).is_empty():
+					_spell_steps_data[idx]["stat"] = "ATK"
+				_rebuild_spell_steps_ui()
+				_refresh_preview()
+			)
+			params.add_child(ls_opt)
+			var w_lt := _add_compact_spin_wrap(params, "Số lượt:", 1, 10, maxi(1, int(step.get("turns", 2))))
+			(w_lt["spin"] as SpinBox).value_changed.connect(func(v: float):
+				_spell_steps_data[idx]["turns"] = int(v)
+				_refresh_preview()
+			)
+			if cur_ls == LandState.LAND_HAZARD:
+				var w_lv := _add_compact_spin_wrap(params, "ST/lượt:", 1, 50, maxi(1, int(step.get("value", LandState.DEFAULT_HAZARD_DAMAGE))))
+				(w_lv["spin"] as SpinBox).value_changed.connect(func(v: float):
+					_spell_steps_data[idx]["value"] = int(v)
+					_refresh_preview()
+				)
+			elif cur_ls == LandState.LAND_BLESSING:
+				var b_stat_opt := OptionButton.new()
+				for sc in [["ATK", "ATK"], ["DEF", "DEF"]]:
+					b_stat_opt.add_item(str(sc[1]))
+					b_stat_opt.set_item_metadata(b_stat_opt.item_count - 1, str(sc[0]))
+				var cur_bs := "DEF" if str(step.get("stat", "ATK")).to_upper() == "DEF" else "ATK"
+				_select_opt_by_meta(b_stat_opt, cur_bs)
+				b_stat_opt.item_selected.connect(func(sel: int):
+					_spell_steps_data[idx]["stat"] = str(b_stat_opt.get_item_metadata(sel))
+					_refresh_preview()
+				)
+				params.add_child(b_stat_opt)
+				var w_bv := _add_compact_spin_wrap(params, "+Aura:", 1, 50, maxi(1, int(step.get("value", LandState.DEFAULT_BLESSING_VALUE))))
+				(w_bv["spin"] as SpinBox).value_changed.connect(func(v: float):
+					_spell_steps_data[idx]["value"] = int(v)
+					_refresh_preview()
+				)
+		"CLEAR_LAND_STATUS":
+			var clr_opt := OptionButton.new()
+			clr_opt.custom_minimum_size = Vector2(220, 28)
+			clr_opt.clip_text = true
+			for co in SPELL_LAND_CLEAR_OPTS:
+				clr_opt.add_item(str(co["label"]))
+				clr_opt.set_item_metadata(clr_opt.item_count - 1, str(co["code"]))
+			_select_opt_by_meta(clr_opt, str(step.get("landStatus", "")).to_upper())
+			clr_opt.item_selected.connect(func(sel: int):
+				_spell_steps_data[idx]["landStatus"] = str(clr_opt.get_item_metadata(sel))
+				_refresh_preview()
+			)
+			params.add_child(clr_opt)
+		"SWAP_LAND":
+			var sw_hint := Label.new()
+			sw_hint.text = "Đổi vị trí quái vật giữa Ô Đất T0 và T1 (cùng một phe)."
+			sw_hint.add_theme_font_size_override("font_size", 11)
+			sw_hint.add_theme_color_override("font_color", Color(0.28, 0.34, 0.48))
+			params.add_child(sw_hint)
 	return panel
 
 

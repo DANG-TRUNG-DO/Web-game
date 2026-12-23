@@ -60,6 +60,12 @@ func get_target_mode() -> String:
 			return "SINGLE_ALLY"
 		if flt == "ANY_CREATURE":
 			return "SINGLE_ANY"
+		if flt == "ENEMY_LAND":
+			return "SINGLE_ENEMY_LAND"
+		if flt == "ALLY_LAND":
+			return "SINGLE_ALLY_LAND"
+		if flt == "ANY_LAND":
+			return "SINGLE_ANY_LAND"
 		return "SINGLE_ENEMY"
 	var spec := get_spell_spec()
 	var raw_steps: Variant = spec.get("steps", [])

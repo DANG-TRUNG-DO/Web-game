@@ -40,6 +40,9 @@ const SLOT_FILTERS := [
 	"ENEMY_CREATURE",
 	"ALLY_CREATURE",
 	"ANY_CREATURE",
+	"ENEMY_LAND",
+	"ALLY_LAND",
+	"ANY_LAND",
 ]
 
 const COST_EFFECT_TYPES := [
@@ -61,6 +64,9 @@ const MAIN_EFFECT_TYPES := [
 	"MODIFY_COOLDOWN",
 	"BOUNCE",
 	"DRAW",
+	"APPLY_LAND_STATUS",
+	"CLEAR_LAND_STATUS",
+	"SWAP_LAND",
 ]
 
 const ALL_EFFECT_TYPES := [
@@ -79,6 +85,9 @@ const ALL_EFFECT_TYPES := [
 	"MODIFY_COOLDOWN",
 	"BOUNCE",
 	"DRAW",
+	"APPLY_LAND_STATUS",
+	"CLEAR_LAND_STATUS",
+	"SWAP_LAND",
 ]
 
 const TARGET_MODES := [
@@ -100,6 +109,9 @@ const TARGET_MODES := [
 	"ENEMY_HERO",
 	"SELF_HERO",
 	"SELF_PLAYER",
+	"ALL_ENEMY_LANDS",
+	"ALL_ALLY_LANDS",
+	"ALL_LANDS",
 ]
 
 
@@ -132,6 +144,11 @@ static func faction_label(raw: String) -> String:
 			return raw.strip_edges()
 
 
+static func is_land_slot_filter(flt: String) -> bool:
+	var norm := flt.strip_edges().to_upper()
+	return norm == "ENEMY_LAND" or norm == "ALLY_LAND" or norm == "ANY_LAND"
+
+
 static func slot_filter_label(flt: String) -> String:
 	match flt.strip_edges().to_upper():
 		"ENEMY_CREATURE":
@@ -140,6 +157,12 @@ static func slot_filter_label(flt: String) -> String:
 			return "1 Đồng Minh"
 		"ANY_CREATURE":
 			return "1 Quái Bất Kỳ"
+		"ENEMY_LAND":
+			return "1 Ô Đất Địch"
+		"ALLY_LAND":
+			return "1 Ô Đất Ta"
+		"ANY_LAND":
+			return "1 Ô Đất Bất Kỳ"
 		_:
 			return "1 Mục Tiêu"
 
@@ -163,8 +186,23 @@ static func is_step_hostile(step: Dictionary) -> bool:
 			var mode := _upper(step.get("mode", "DELTA"), "DELTA")
 			return mode == "DELTA" and _i(step.get("delta", 0)) > 0
 		_:
-			# DISPEL cố ý không bị chặn bởi SPELL_IMMUNE để tạo counterplay DISPEL -> DAMAGE
+			# DISPEL và các phép địa hình cố ý không bị chặn bởi SPELL_IMMUNE của quái vật
 			return false
+
+
+static func _is_step_offensive_for_ui(step: Dictionary) -> bool:
+	if is_step_hostile(step):
+		return true
+	var eff_type := _upper(step.get("effectType", ""), "")
+	if eff_type == "DAMAGE_HERO":
+		return true
+	if eff_type == "APPLY_LAND_STATUS":
+		var lst := _upper(step.get("landStatus", LandState.LAND_HAZARD), LandState.LAND_HAZARD)
+		return lst == LandState.LAND_SEAL or lst == LandState.LAND_HAZARD
+	if eff_type == "CLEAR_LAND_STATUS":
+		var cl := _upper(step.get("landStatus", ""), "")
+		return cl == "BUFF" or cl == LandState.LAND_BLESSING
+	return false
 
 
 static func normalize(raw_effect: Dictionary, card_power: int = 0) -> Dictionary:
@@ -243,39 +281,73 @@ static func _normalize_v2(eff: Dictionary, raw_steps: Array) -> Dictionary:
 				"distinct": _b(sd.get("distinct", false)),
 			})
 
-	# Tự suy luận targetSlots nếu bị thiếu nhưng steps có dùng T0 / T1
+	# Tự suy luận targetSlots nếu bị thiếu nhưng steps có dùng T0 / T1 / SWAP_LAND
 	if target_slots.is_empty():
+		var has_swap := false
 		var uses_t0 := false
 		var uses_t1 := false
 		var t0_hostile := false
 		var t1_hostile := false
+		var t0_land_only := true
+		var t1_land_only := true
+		var t0_land_hostile := false
+		var t1_land_hostile := false
 		for st in steps:
+			var eff_t := _s(st.get("effectType", ""))
+			if eff_t == "SWAP_LAND":
+				has_swap = true
+			var is_land_step := (eff_t == "APPLY_LAND_STATUS" or eff_t == "CLEAR_LAND_STATUS")
+			var land_host := _is_step_offensive_for_ui(st)
 			var tm := _s(st.get("targetMode", ""))
-			var host := is_step_hostile(st) or _s(st.get("effectType", "")) == "DISPEL"
+			var host := is_step_hostile(st) or eff_t == "DISPEL"
 			if tm == "T0" or tm == "ADJACENT_TO_T0":
 				uses_t0 = true
 				if host:
 					t0_hostile = true
+				if is_land_step:
+					if land_host:
+						t0_land_hostile = true
+				else:
+					t0_land_only = false
 			elif tm == "T1":
 				uses_t1 = true
 				if host:
 					t1_hostile = true
-		if uses_t0:
-			var f0 := "ENEMY_CREATURE" if t0_hostile else "ALLY_CREATURE"
+				if is_land_step:
+					if land_host:
+						t1_land_hostile = true
+				else:
+					t1_land_only = false
+		if has_swap:
 			target_slots.append({
 				"id": "T0",
-				"filter": f0,
-				"label": slot_filter_label(f0),
+				"filter": "ALLY_LAND",
+				"label": slot_filter_label("ALLY_LAND"),
 				"distinct": false,
 			})
-		if uses_t1:
-			var f1 := "ENEMY_CREATURE" if t1_hostile else "ALLY_CREATURE"
 			target_slots.append({
 				"id": "T1",
-				"filter": f1,
-				"label": slot_filter_label(f1),
-				"distinct": false,
+				"filter": "ALLY_LAND",
+				"label": slot_filter_label("ALLY_LAND"),
+				"distinct": true,
 			})
+		else:
+			if uses_t0:
+				var f0 := ("ENEMY_LAND" if t0_land_hostile else "ALLY_LAND") if t0_land_only else ("ENEMY_CREATURE" if t0_hostile else "ALLY_CREATURE")
+				target_slots.append({
+					"id": "T0",
+					"filter": f0,
+					"label": slot_filter_label(f0),
+					"distinct": false,
+				})
+			if uses_t1:
+				var f1 := ("ENEMY_LAND" if t1_land_hostile else "ALLY_LAND") if t1_land_only else ("ENEMY_CREATURE" if t1_hostile else "ALLY_CREATURE")
+				target_slots.append({
+					"id": "T1",
+					"filter": f1,
+					"label": slot_filter_label(f1),
+					"distinct": false,
+				})
 
 	return {
 		"schemaVersion": SCHEMA_VERSION,
@@ -321,6 +393,18 @@ static func _normalize_step(raw: Dictionary) -> Dictionary:
 		step["turns"] = _i(raw.get("turns", 0))
 	if raw.has("status"):
 		step["status"] = _upper(raw.get("status", ""), "")
+	if eff_type == "APPLY_LAND_STATUS":
+		var lst := _upper(raw.get("landStatus", LandState.LAND_HAZARD), LandState.LAND_HAZARD)
+		if not LandState.is_valid_status(lst):
+			lst = LandState.LAND_HAZARD
+		step["landStatus"] = lst
+	elif eff_type == "CLEAR_LAND_STATUS":
+		var cls := _upper(raw.get("landStatus", ""), "")
+		if not cls.is_empty() and cls != "DEBUFF" and cls != "BUFF" and not LandState.is_valid_status(cls):
+			cls = ""
+		step["landStatus"] = cls
+	elif raw.has("landStatus"):
+		step["landStatus"] = _upper(raw.get("landStatus", ""), "")
 	if raw.has("value"):
 		step["value"] = _i(raw.get("value", 0))
 	if raw.has("charges"):
@@ -511,6 +595,10 @@ static func extract_primary_power(spec: Dictionary) -> int:
 	return 0
 
 
+static func is_step_offensive(step: Dictionary) -> bool:
+	return _is_step_offensive_for_ui(step)
+
+
 static func is_offensive(spec: Dictionary) -> bool:
 	var steps: Variant = spec.get("steps", [])
 	if not (steps is Array):
@@ -519,7 +607,7 @@ static func is_offensive(spec: Dictionary) -> bool:
 		if not (item is Dictionary):
 			continue
 		var st: Dictionary = item
-		if is_step_hostile(st) or _s(st.get("effectType", "")) == "DAMAGE_HERO":
+		if is_step_offensive(st):
 			return true
 	return false
 
@@ -545,6 +633,12 @@ static func _target_short_vi(target_mode: String, faction: String = "") -> Strin
 			return "tất cả đồng minh"
 		"ALL_CREATURES":
 			return "toàn sân"
+		"ALL_ENEMY_LANDS":
+			return "tất cả ô đất địch"
+		"ALL_ALLY_LANDS":
+			return "tất cả ô đất ta"
+		"ALL_LANDS":
+			return "tất cả ô đất"
 		"FACTION_ALLIES":
 			return "đồng minh %s" % faction_label(faction)
 		"FACTION_ENEMIES":
@@ -697,6 +791,29 @@ static func _describe_step_vi(st: Dictionary) -> String:
 			body = "đẩy %s về tay" % tm
 		"DRAW":
 			body = "rút %d lá" % maxi(1, _i(st.get("amount", 1), 1))
+		"APPLY_LAND_STATUS":
+			var lst := _upper(st.get("landStatus", LandState.LAND_HAZARD), LandState.LAND_HAZARD)
+			var l_turns := maxi(1, _i(st.get("turns", 2), 2))
+			var l_val := _i(st.get("value", LandState.get_default_value(lst)), LandState.get_default_value(lst))
+			if lst == LandState.LAND_SEAL:
+				body = "phong ấn %s (%dL)" % [tm, l_turns]
+			elif lst == LandState.LAND_HAZARD:
+				body = "đặt đất độc %s (%d ST/%dL)" % [tm, maxi(1, l_val if l_val > 0 else LandState.DEFAULT_HAZARD_DAMAGE), l_turns]
+			else:
+				var l_stat := "DEF" if _upper(st.get("stat", "ATK"), "ATK") == "DEF" else "ATK"
+				body = "ban thánh địa %s (+%d %s/%dL)" % [tm, maxi(1, l_val if l_val > 0 else LandState.DEFAULT_BLESSING_VALUE), l_stat, l_turns]
+		"CLEAR_LAND_STATUS":
+			var cls := _upper(st.get("landStatus", ""), "")
+			if cls == "DEBUFF":
+				body = "thanh tẩy hiệu ứng xấu đất trên %s" % tm
+			elif cls == "BUFF":
+				body = "xóa thánh địa trên %s" % tm
+			elif not cls.is_empty():
+				body = "xóa %s trên %s" % [LandState.get_label(cls).to_lower(), tm]
+			else:
+				body = "xóa mọi hiệu ứng đất trên %s" % tm
+		"SWAP_LAND":
+			body = "hoán đổi vị trí quái giữa T0 & T1"
 		_:
 			return ""
 	return prefix + body

@@ -31,12 +31,16 @@ public class PvpCombatEngine {
 
     public record ActionOutcome(boolean ok, String reason, List<Map<String, Object>> events) {}
 
+    public record LandCoord(String team, int landIndex) {}
+
     private final Map<String, CreatureDefinition> creatureCatalog;
     private final Map<String, CardDefinition> cardCatalog;
     private final PvpDeckManager hostDeck;
     private final PvpDeckManager guestDeck;
     private final PvpCreatureInstance[] hostLands = new PvpCreatureInstance[LAND_COUNT];
     private final PvpCreatureInstance[] guestLands = new PvpCreatureInstance[LAND_COUNT];
+    private final PvpLandState[] hostLandStates = new PvpLandState[LAND_COUNT];
+    private final PvpLandState[] guestLandStates = new PvpLandState[LAND_COUNT];
 
     private int hostHeroHp = DEFAULT_HERO_HP;
     private int guestHeroHp = DEFAULT_HERO_HP;
@@ -58,6 +62,10 @@ public class PvpCombatEngine {
         this.cardCatalog = cardCatalog;
         this.hostDeck = new PvpDeckManager(hostDeckCards, rng);
         this.guestDeck = new PvpDeckManager(guestDeckCards, rng);
+        for (int i = 0; i < LAND_COUNT; i++) {
+            this.hostLandStates[i] = new PvpLandState(TEAM_HOST, i);
+            this.guestLandStates[i] = new PvpLandState(TEAM_GUEST, i);
+        }
     }
 
     public List<Map<String, Object>> startMatch(String startingTeam) {
@@ -77,6 +85,10 @@ public class PvpCombatEngine {
         if (!activeTeam.equals(team)) return fail("Chưa tới lượt của bạn");
         if (currentStep.ordinal() > Step.SUMMON.ordinal()) return fail("Đã qua bước Đặt Quái Vật trong lượt này");
         if (landIndex < 0 || landIndex >= LAND_COUNT) return fail("Ô Land không hợp lệ");
+        PvpLandState landState = getLandState(team, landIndex);
+        if (landState != null && landState.isSealed()) {
+            return fail("Ô Đất này đang bị Phong Ấn, không thể triệu hồi!");
+        }
 
         PvpDeckManager deck = getDeck(team);
         int resolvedIndex = resolveHandIndex(deck, handIndex, cardInstanceId);
@@ -109,6 +121,7 @@ public class PvpCombatEngine {
         String uid = (TEAM_HOST.equals(team) ? "H_" : "G_") + (nextUid++);
         PvpCreatureInstance inst = new PvpCreatureInstance(uid, team, landIndex, cDef, card.getCode());
         setCreatureAt(team, landIndex, inst);
+        syncLandAurasForLand(team, landIndex);
         events.add(Map.of(
                 "event", "CREATURE_SUMMONED",
                 "team", team,
@@ -143,6 +156,7 @@ public class PvpCombatEngine {
     private void recallInternal(String team, int landIndex, List<Map<String, Object>> events) {
         PvpCreatureInstance inst = getCreatureAt(team, landIndex);
         if (inst == null) return;
+        inst.removeStatModifiersBySourcePrefix(PvpLandState.AURA_SOURCE_PREFIX);
         for (PvpCreatureInstance.GrantedBuff gb : inst.getGrantedAllyAtkBuffs()) {
             PvpCreatureInstance ally = getCreatureById(gb.creatureId());
             if (ally != null && ally.isAlive()) {
@@ -212,16 +226,54 @@ public class PvpCombatEngine {
             if (i >= cleanTargetIds.size()) {
                 return fail(slotMismatchMessage(filter));
             }
-            PvpCreatureInstance t = getCreatureById(cleanTargetIds.get(i));
-            if (t == null || !t.isAlive() || !matchesSlotFilter(team, t, filter)) {
-                return fail(slotMismatchMessage(filter));
+            if (PvpSpellSpec.isLandSlotFilter(filter)) {
+                LandCoord parsed = parseLandTarget(team, cleanTargetIds.get(i));
+                if (parsed == null || !matchesLandSlotFilter(team, parsed.team(), filter)) {
+                    return fail(slotMismatchMessage(filter));
+                }
+                String canonicalKey = "LAND:" + parsed.team() + ":" + parsed.landIndex();
+                if (distinct && boundSlots.containsValue(canonicalKey)) {
+                    return fail("Mục tiêu thứ 2 phải khác mục tiêu thứ 1");
+                }
+                boundSlots.put(slotId, canonicalKey);
+                slotTeams.put(slotId, parsed.team());
+                slotLandIndices.put(slotId, parsed.landIndex());
+            } else {
+                PvpCreatureInstance t = getCreatureById(cleanTargetIds.get(i));
+                if (t == null || !t.isAlive() || !matchesSlotFilter(team, t, filter)) {
+                    return fail(slotMismatchMessage(filter));
+                }
+                if (distinct && boundSlots.containsValue(t.getId())) {
+                    return fail("Mục tiêu thứ 2 phải khác mục tiêu thứ 1");
+                }
+                boundSlots.put(slotId, t.getId());
+                slotTeams.put(slotId, t.getTeam());
+                slotLandIndices.put(slotId, t.getLandIndex());
             }
-            if (distinct && boundSlots.containsValue(t.getId())) {
-                return fail("Mục tiêu thứ 2 phải khác mục tiêu thứ 1");
+        }
+
+        // Pre-validate SWAP_LAND steps
+        for (Map<String, Object> step : steps) {
+            if ("SWAP_LAND".equals(str(step.get("effectType")))) {
+                String t0Team = slotTeams.getOrDefault("T0", "");
+                String t1Team = slotTeams.getOrDefault("T1", "");
+                Integer t0Land = slotLandIndices.get("T0");
+                Integer t1Land = slotLandIndices.get("T1");
+                if (t0Team.isEmpty() || t1Team.isEmpty() || t0Land == null || t1Land == null) {
+                    return fail("Hoán đổi Đất cần chọn 2 Ô Đất!");
+                }
+                if (!t0Team.equals(t1Team)) {
+                    return fail("Chỉ có thể hoán đổi 2 Ô Đất cùng một phe!");
+                }
+                if (t0Land.intValue() == t1Land.intValue()) {
+                    return fail("Cần chọn 2 Ô Đất khác nhau để hoán đổi!");
+                }
+                PvpCreatureInstance cA = getCreatureAt(t0Team, t0Land);
+                PvpCreatureInstance cB = getCreatureAt(t0Team, t1Land);
+                if ((cA == null || !cA.isAlive()) && (cB == null || !cB.isAlive())) {
+                    return fail("Cần có ít nhất 1 quái vật trên 2 Ô Đất để hoán đổi!");
+                }
             }
-            boundSlots.put(slotId, t.getId());
-            slotTeams.put(slotId, t.getTeam());
-            slotLandIndices.put(slotId, t.getLandIndex());
         }
 
         // Pre-validate all COST steps cumulatively
@@ -282,13 +334,19 @@ public class PvpCombatEngine {
                 if (!PvpSpellSpec.ROLE_EFFECT.equals(str(step.get("role")))) continue;
                 if (!PvpSpellSpec.RUN_ALWAYS.equals(str(step.get("runIf")))) continue;
                 String tm = str(step.get("targetMode"));
-                if ("SELF_PLAYER".equals(tm) || "SELF_HERO".equals(tm) || "ENEMY_HERO".equals(tm)) {
+                String effT = str(step.get("effectType"));
+                if ("SELF_PLAYER".equals(tm) || "SELF_HERO".equals(tm) || "ENEMY_HERO".equals(tm)
+                        || "ALL_ENEMY_LANDS".equals(tm) || "ALL_ALLY_LANDS".equals(tm) || "ALL_LANDS".equals(tm)) {
                     hasGlobalEffect = true;
                     break;
                 }
                 if ("ALL_ENEMIES".equals(tm)) sawAllEnemies = true;
                 if ("ALL_ALLIES".equals(tm)) sawAllAllies = true;
-                if (!resolveSpellStepTargets(team, step, boundSlots, slotTeams, slotLandIndices).isEmpty()) {
+                if ("APPLY_LAND_STATUS".equals(effT) || "CLEAR_LAND_STATUS".equals(effT)) {
+                    if (!resolveSpellStepLands(team, step, slotTeams, slotLandIndices).isEmpty()) {
+                        anyCreatureTarget = true;
+                    }
+                } else if (!resolveSpellStepTargets(team, step, boundSlots, slotTeams, slotLandIndices).isEmpty()) {
                     anyCreatureTarget = true;
                 }
             }
@@ -311,7 +369,20 @@ public class PvpCombatEngine {
 
         List<String> spellEventTargets = new ArrayList<>();
         if (!boundSlots.isEmpty()) {
-            spellEventTargets.addAll(boundSlots.values());
+            for (int i = 0; i < targetSlots.size(); i++) {
+                String sid = str(targetSlots.get(i).get("id"));
+                String bVal = boundSlots.getOrDefault(sid, "");
+                if (bVal.startsWith("LAND:")) {
+                    String sTeam = slotTeams.getOrDefault(sid, "");
+                    Integer sLand = slotLandIndices.get(sid);
+                    PvpCreatureInstance occ = (sLand != null) ? getCreatureAt(sTeam, sLand) : null;
+                    if (occ != null && occ.isAlive() && !spellEventTargets.contains(occ.getId())) {
+                        spellEventTargets.add(occ.getId());
+                    }
+                } else if (!bVal.isEmpty() && !spellEventTargets.contains(bVal)) {
+                    spellEventTargets.add(bVal);
+                }
+            }
         } else {
             for (Map<String, Object> step : steps) {
                 if (!PvpSpellSpec.ROLE_EFFECT.equals(str(step.get("role")))) continue;
@@ -598,6 +669,18 @@ public class PvpCombatEngine {
             c.setTempAtkBonusThisTurn(0);
             PvpEffectResolver.tickEndOfTurnStatuses(c);
         }
+        for (int landIdx = 0; landIdx < LAND_COUNT; landIdx++) {
+            PvpLandState land = getLandState(team, landIdx);
+            if (land != null && land.tickTurnEnd()) {
+                syncLandAurasForLand(team, landIdx);
+                events.add(Map.of(
+                        "event", "LAND_STATUS_CHANGED",
+                        "team", team,
+                        "landIndex", landIdx,
+                        "statuses", land.toStatusListMap()
+                ));
+            }
+        }
         beginTurn(getEnemyTeam(team), events);
         return new ActionOutcome(true, "", events);
     }
@@ -655,6 +738,26 @@ public class PvpCombatEngine {
             }
             if (c.isAlive()) {
                 triggerPassiveEvent(c, "ON_TURN_START", "", events);
+            }
+        }
+
+        for (int landIdx = 0; landIdx < LAND_COUNT; landIdx++) {
+            PvpLandState land = getLandState(team, landIdx);
+            if (land == null) continue;
+            PvpLandState.TurnStartResult landTick = land.tickTurnStart();
+            if (landTick.hazardDamage() > 0) {
+                PvpCreatureInstance occ = getCreatureAt(team, landIdx);
+                if (occ != null && occ.isAlive()) {
+                    applyDamageWithEventResult(occ, landTick.hazardDamage(), true, PvpEffectResolver.CHANNEL_LAND_HAZARD, events);
+                }
+            }
+            if (landTick.expired()) {
+                events.add(Map.of(
+                        "event", "LAND_STATUS_CHANGED",
+                        "team", team,
+                        "landIndex", landIdx,
+                        "statuses", land.toStatusListMap()
+                ));
             }
         }
 
@@ -955,6 +1058,41 @@ public class PvpCombatEngine {
         return new ActionOutcome(true, "", List.of());
     }
 
+    private LandCoord parseLandTarget(String casterTeam, String rawId) {
+        if (rawId == null) return null;
+        String norm = rawId.trim().toUpperCase(java.util.Locale.ROOT);
+        if (!norm.startsWith("LAND:")) return null;
+        String[] parts = norm.split(":");
+        if (parts.length != 3) return null;
+        int idx;
+        try {
+            idx = Integer.parseInt(parts[2].trim());
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+        if (idx < 0 || idx >= LAND_COUNT) return null;
+        String enemyTeam = getEnemyTeam(casterTeam);
+        String resolvedTeam = switch (parts[1].trim()) {
+            case "ALLY", "SELF", "PLAYER" -> casterTeam;
+            case "ENEMY", "OPPONENT" -> enemyTeam;
+            case TEAM_HOST -> TEAM_HOST;
+            case TEAM_GUEST -> TEAM_GUEST;
+            default -> "";
+        };
+        if (resolvedTeam.isEmpty()) return null;
+        return new LandCoord(resolvedTeam, idx);
+    }
+
+    private static boolean matchesLandSlotFilter(String casterTeam, String targetTeam, String filter) {
+        if (targetTeam == null || targetTeam.isEmpty()) return false;
+        return switch (filter == null ? "" : filter.toUpperCase(java.util.Locale.ROOT)) {
+            case "ENEMY_LAND" -> !targetTeam.equals(casterTeam);
+            case "ALLY_LAND" -> targetTeam.equals(casterTeam);
+            case "ANY_LAND" -> true;
+            default -> false;
+        };
+    }
+
     private static boolean matchesSlotFilter(String team, PvpCreatureInstance t, String filter) {
         if (t == null || !t.isAlive()) return false;
         return switch (filter == null ? "" : filter.toUpperCase(java.util.Locale.ROOT)) {
@@ -970,6 +1108,9 @@ public class PvpCombatEngine {
             case "ENEMY_CREATURE" -> "Cần chọn 1 quái vật phe địch đang sống";
             case "ALLY_CREATURE" -> "Cần chọn 1 quái vật phe ta đang sống";
             case "ANY_CREATURE" -> "Cần chọn 1 quái vật đang sống";
+            case "ENEMY_LAND" -> "Cần chọn 1 Ô Đất bên phe địch";
+            case "ALLY_LAND" -> "Cần chọn 1 Ô Đất bên phe ta";
+            case "ANY_LAND" -> "Cần chọn 1 Ô Đất trên sân";
             default -> "Mục tiêu không hợp lệ";
         };
     }
@@ -986,13 +1127,17 @@ public class PvpCombatEngine {
         String mode = str(step.get("targetMode")).toUpperCase(java.util.Locale.ROOT);
         String normFaction = PvpSpellSpec.normalizeFaction(str(step.get("faction")));
         switch (mode) {
-            case "T0" -> {
-                PvpCreatureInstance t0 = getCreatureById(boundSlots.getOrDefault("T0", ""));
-                if (t0 != null && t0.isAlive()) out.add(t0);
-            }
-            case "T1" -> {
-                PvpCreatureInstance t1 = getCreatureById(boundSlots.getOrDefault("T1", ""));
-                if (t1 != null && t1.isAlive()) out.add(t1);
+            case "T0", "T1" -> {
+                String bVal = boundSlots.getOrDefault(mode, "");
+                PvpCreatureInstance target;
+                if (bVal.startsWith("LAND:")) {
+                    String sTeam = slotTeams.getOrDefault(mode, "");
+                    Integer sLand = slotLandIndices.get(mode);
+                    target = (sLand != null) ? getCreatureAt(sTeam, sLand) : null;
+                } else {
+                    target = getCreatureById(bVal);
+                }
+                if (target != null && target.isAlive()) out.add(target);
             }
             case "ADJACENT_TO_T0" -> {
                 String t0Team = slotTeams.getOrDefault("T0", "");
@@ -1004,9 +1149,9 @@ public class PvpCombatEngine {
                     }
                 }
             }
-            case "ALL_ENEMIES" -> out.addAll(getAliveCreatures(enemyTeam));
-            case "ALL_ALLIES" -> out.addAll(getAliveCreatures(team));
-            case "ALL_CREATURES" -> {
+            case "ALL_ENEMIES", "ALL_ENEMY_LANDS" -> out.addAll(getAliveCreatures(enemyTeam));
+            case "ALL_ALLIES", "ALL_ALLY_LANDS" -> out.addAll(getAliveCreatures(team));
+            case "ALL_CREATURES", "ALL_LANDS" -> {
                 out.addAll(getAliveCreatures(team));
                 out.addAll(getAliveCreatures(enemyTeam));
             }
@@ -1032,6 +1177,63 @@ public class PvpCombatEngine {
             case "HIGHEST_ATK_ENEMY" -> { PvpCreatureInstance p = pickByStat(getAliveCreatures(enemyTeam), "ATK", false); if (p != null) out.add(p); }
             case "LOWEST_DEF_ENEMY" -> { PvpCreatureInstance p = pickByStat(getAliveCreatures(enemyTeam), "DEF", true); if (p != null) out.add(p); }
             default -> {}
+        }
+        return out;
+    }
+
+    private List<LandCoord> resolveSpellStepLands(
+            String team,
+            Map<String, Object> step,
+            Map<String, String> slotTeams,
+            Map<String, Integer> slotLandIndices
+    ) {
+        List<LandCoord> out = new ArrayList<>();
+        String enemyTeam = getEnemyTeam(team);
+        String mode = str(step.get("targetMode")).toUpperCase(java.util.Locale.ROOT);
+        switch (mode) {
+            case "T0", "T1" -> {
+                String sTeam = slotTeams.getOrDefault(mode, "");
+                Integer sLand = slotLandIndices.get(mode);
+                if (!sTeam.isEmpty() && sLand != null && sLand >= 0 && sLand < LAND_COUNT) {
+                    out.add(new LandCoord(sTeam, sLand));
+                }
+            }
+            case "ADJACENT_TO_T0" -> {
+                String t0Team = slotTeams.getOrDefault("T0", "");
+                Integer t0Land = slotLandIndices.get("T0");
+                if (!t0Team.isEmpty() && t0Land != null && t0Land >= 0) {
+                    for (int adjIdx : new int[]{t0Land - 1, t0Land + 1}) {
+                        if (adjIdx >= 0 && adjIdx < LAND_COUNT) {
+                            out.add(new LandCoord(t0Team, adjIdx));
+                        }
+                    }
+                }
+            }
+            case "ALL_ENEMY_LANDS" -> {
+                for (int i = 0; i < LAND_COUNT; i++) out.add(new LandCoord(enemyTeam, i));
+            }
+            case "ALL_ALLY_LANDS" -> {
+                for (int i = 0; i < LAND_COUNT; i++) out.add(new LandCoord(team, i));
+            }
+            case "ALL_LANDS" -> {
+                for (int i = 0; i < LAND_COUNT; i++) out.add(new LandCoord(team, i));
+                for (int i = 0; i < LAND_COUNT; i++) out.add(new LandCoord(enemyTeam, i));
+            }
+            case "ALL_ENEMIES" -> {
+                for (PvpCreatureInstance c : getAliveCreatures(enemyTeam)) out.add(new LandCoord(enemyTeam, c.getLandIndex()));
+            }
+            case "ALL_ALLIES" -> {
+                for (PvpCreatureInstance c : getAliveCreatures(team)) out.add(new LandCoord(team, c.getLandIndex()));
+            }
+            case "ALL_CREATURES" -> {
+                for (PvpCreatureInstance c : getAliveCreatures(team)) out.add(new LandCoord(team, c.getLandIndex()));
+                for (PvpCreatureInstance c : getAliveCreatures(enemyTeam)) out.add(new LandCoord(enemyTeam, c.getLandIndex()));
+            }
+            default -> {
+                for (PvpCreatureInstance c : resolveSpellStepTargets(team, step, Map.of(), slotTeams, slotLandIndices)) {
+                    out.add(new LandCoord(c.getTeam(), c.getLandIndex()));
+                }
+            }
         }
         return out;
     }
@@ -1124,6 +1326,66 @@ public class PvpCombatEngine {
                                 "amount", healed,
                                 "remainingHp", getHeroHp(healTeam)
                         ));
+                    }
+                }
+                case "APPLY_LAND_STATUS" -> {
+                    String lStatus = str(step.get("landStatus")).toUpperCase(java.util.Locale.ROOT);
+                    if (lStatus.isEmpty()) lStatus = PvpLandState.LAND_HAZARD;
+                    int lTurns = Math.max(1, asInt(step.get("turns")) > 0 ? asInt(step.get("turns")) : 2);
+                    int lVal = asInt(step.get("value"));
+                    String lStat = str(step.get("stat"));
+                    for (LandCoord lc : resolveSpellStepLands(team, step, ctx.slotTeams, ctx.slotLandIndices)) {
+                        PvpLandState ls = getLandState(lc.team(), lc.landIndex());
+                        if (ls != null && ls.applyStatus(lStatus, lTurns, lVal, lStat)) {
+                            syncLandAurasForLand(lc.team(), lc.landIndex());
+                            events.add(Map.of(
+                                    "event", "LAND_STATUS_CHANGED",
+                                    "team", lc.team(),
+                                    "landIndex", lc.landIndex(),
+                                    "statuses", ls.toStatusListMap()
+                            ));
+                        }
+                    }
+                }
+                case "CLEAR_LAND_STATUS" -> {
+                    String lFilter = str(step.get("landStatus"));
+                    for (LandCoord lc : resolveSpellStepLands(team, step, ctx.slotTeams, ctx.slotLandIndices)) {
+                        PvpLandState ls = getLandState(lc.team(), lc.landIndex());
+                        if (ls != null) {
+                            List<String> removed = ls.clearStatuses(lFilter);
+                            if (!removed.isEmpty()) {
+                                syncLandAurasForLand(lc.team(), lc.landIndex());
+                                ctx.lastRemovedStatusCount += removed.size();
+                                events.add(Map.of(
+                                        "event", "LAND_STATUS_CHANGED",
+                                        "team", lc.team(),
+                                        "landIndex", lc.landIndex(),
+                                        "statuses", ls.toStatusListMap()
+                                ));
+                            }
+                        }
+                    }
+                }
+                case "SWAP_LAND" -> {
+                    String sTeam = ctx.slotTeams.getOrDefault("T0", "");
+                    String t1Team = ctx.slotTeams.getOrDefault("T1", "");
+                    Integer landA = ctx.slotLandIndices.get("T0");
+                    Integer landB = ctx.slotLandIndices.get("T1");
+                    if (!sTeam.isEmpty() && sTeam.equals(t1Team) && landA != null && landB != null && landA.intValue() != landB.intValue()) {
+                        PvpCreatureInstance cA = getCreatureAt(sTeam, landA);
+                        PvpCreatureInstance cB = getCreatureAt(sTeam, landB);
+                        if ((cA != null && cA.isAlive()) || (cB != null && cB.isAlive())) {
+                            setCreatureAt(sTeam, landA, cB);
+                            setCreatureAt(sTeam, landB, cA);
+                            syncLandAurasForLand(sTeam, landA);
+                            syncLandAurasForLand(sTeam, landB);
+                            events.add(Map.of(
+                                    "event", "LANDS_SWAPPED",
+                                    "team", sTeam,
+                                    "landA", landA,
+                                    "landB", landB
+                            ));
+                        }
                     }
                 }
                 default -> {
@@ -1325,6 +1587,7 @@ public class PvpCombatEngine {
                 int bLand = t.getLandIndex();
                 String bCode = t.getSourceCardCode() != null ? t.getSourceCardCode() : "";
                 // Do NOT trigger ON_DEATH on bounce
+                t.removeStatModifiersBySourcePrefix(PvpLandState.AURA_SOURCE_PREFIX);
                 setCreatureAt(bTeam, bLand, null);
                 CardDefinition srcCard = cardCatalog.get(bCode);
                 boolean toDiscard = false;
@@ -1427,11 +1690,17 @@ public class PvpCombatEngine {
 
         List<Map<String, Object>> myLandsSnap = new ArrayList<>(LAND_COUNT);
         List<Map<String, Object>> oppLandsSnap = new ArrayList<>(LAND_COUNT);
+        List<Map<String, Object>> myLandStatesSnap = new ArrayList<>(LAND_COUNT);
+        List<Map<String, Object>> oppLandStatesSnap = new ArrayList<>(LAND_COUNT);
         for (int i = 0; i < LAND_COUNT; i++) {
             PvpCreatureInstance mine = getCreatureAt(viewerTeam, i);
             PvpCreatureInstance opp = getCreatureAt(enemyTeam, i);
             myLandsSnap.add(mine != null ? mine.toSnapshotMap() : null);
             oppLandsSnap.add(opp != null ? opp.toSnapshotMap() : null);
+            PvpLandState myLs = getLandState(viewerTeam, i);
+            PvpLandState oppLs = getLandState(enemyTeam, i);
+            myLandStatesSnap.add(myLs != null ? myLs.toSnapshotMap() : Map.of("team", viewerTeam, "landIndex", i, "statuses", List.of()));
+            oppLandStatesSnap.add(oppLs != null ? oppLs.toSnapshotMap() : Map.of("team", enemyTeam, "landIndex", i, "statuses", List.of()));
         }
 
         Map<String, Object> snap = new LinkedHashMap<>();
@@ -1454,6 +1723,8 @@ public class PvpCombatEngine {
         snap.put("enemyDiscardCount", oppDeck.getDiscardPile().size());
         snap.put("myLands", myLandsSnap);
         snap.put("enemyLands", oppLandsSnap);
+        snap.put("myLandStates", myLandStatesSnap);
+        snap.put("enemyLandStates", oppLandStatesSnap);
         snap.put("cardsPlayedCount", cardsPlayedCount);
         snap.put("stateHash", computeStateHashFor(viewerTeam));
         return snap;
@@ -1468,7 +1739,7 @@ public class PvpCombatEngine {
         PvpDeckManager myDeck = getDeck(viewerTeam);
         PvpDeckManager oppDeck = getDeck(enemyTeam);
 
-        StringBuilder sb = new StringBuilder(256);
+        StringBuilder sb = new StringBuilder(320);
         sb.append(viewerTeam).append('|').append(turnNumber).append('|').append(activeTeam)
                 .append('|').append(currentStep.name())
                 .append('|').append(getHeroHp(viewerTeam)).append('|').append(getHeroHp(enemyTeam))
@@ -1478,6 +1749,14 @@ public class PvpCombatEngine {
         }
         for (int i = 0; i < LAND_COUNT; i++) {
             appendCreatureHash(sb, getCreatureAt(enemyTeam, i));
+        }
+        for (int i = 0; i < LAND_COUNT; i++) {
+            PvpLandState ls = getLandState(viewerTeam, i);
+            sb.append('|').append(ls != null ? ls.toHashToken() : "_");
+        }
+        for (int i = 0; i < LAND_COUNT; i++) {
+            PvpLandState ls = getLandState(enemyTeam, i);
+            sb.append('|').append(ls != null ? ls.toHashToken() : "_");
         }
         sb.append('|').append(String.join(",", myDeck.getHandInstanceIds()));
         sb.append('|').append(oppDeck.getHand().size());
@@ -1516,8 +1795,28 @@ public class PvpCombatEngine {
 
     public PvpDeckManager getDeck(String team) { return TEAM_HOST.equals(team) ? hostDeck : guestDeck; }
     private PvpCreatureInstance[] getLands(String team) { return TEAM_HOST.equals(team) ? hostLands : guestLands; }
+    private PvpLandState[] getLandStates(String team) { return TEAM_HOST.equals(team) ? hostLandStates : guestLandStates; }
     private String getEnemyTeam(String team) { return TEAM_HOST.equals(team) ? TEAM_GUEST : TEAM_HOST; }
     private int getHeroHp(String team) { return TEAM_HOST.equals(team) ? hostHeroHp : guestHeroHp; }
+
+    public PvpLandState getLandState(String team, int landIndex) {
+        if (landIndex < 0 || landIndex >= LAND_COUNT) return null;
+        return getLandStates(team)[landIndex];
+    }
+
+    private void syncLandAurasForLand(String team, int landIndex) {
+        PvpCreatureInstance occ = getCreatureAt(team, landIndex);
+        if (occ == null || !occ.isAlive()) return;
+        occ.removeStatModifiersBySourcePrefix(PvpLandState.AURA_SOURCE_PREFIX);
+        PvpLandState ls = getLandState(team, landIndex);
+        if (ls == null) return;
+        String src = PvpLandState.AURA_SOURCE_PREFIX + landIndex;
+        for (PvpLandState.LandStatus s : ls.getStatuses()) {
+            if (PvpLandState.LAND_BLESSING.equals(s.type) && s.value > 0) {
+                occ.addStatModifier(s.stat, "ADD", s.value, -1, PvpStatusRegistry.TICK_TURN_END, src);
+            }
+        }
+    }
 
     private int damageHero(String team, int amount) {
         if (amount <= 0) return 0;

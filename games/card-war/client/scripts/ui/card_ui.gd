@@ -452,6 +452,18 @@ static func _spell_target_short(card: CardDef) -> String:
 			return "Đồng Minh Hệ"
 		"FACTION_ENEMIES":
 			return "Địch Hệ"
+		"SINGLE_ENEMY_LAND":
+			return "1 Ô Đất Địch"
+		"SINGLE_ALLY_LAND":
+			return "1 Ô Đất Ta"
+		"SINGLE_ANY_LAND":
+			return "1 Ô Đất Bất Kỳ"
+		"ALL_ENEMY_LANDS":
+			return "5 Ô Đất Địch"
+		"ALL_ALLY_LANDS":
+			return "5 Ô Đất Ta"
+		"ALL_LANDS":
+			return "Toàn Bộ Ô Đất"
 		_:
 			return "Tức Thì"
 

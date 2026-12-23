@@ -171,6 +171,15 @@ public class PvpCreatureInstance {
         return before - statModifiers.size();
     }
 
+    public int removeStatModifiersBySourcePrefix(String prefix) {
+        if (prefix == null || prefix.isEmpty() || statModifiers.isEmpty()) {
+            return 0;
+        }
+        int before = statModifiers.size();
+        statModifiers.removeIf(m -> m.source != null && m.source.startsWith(prefix));
+        return before - statModifiers.size();
+    }
+
     public void tickStatModifiers(String timing) {
         if (statModifiers.isEmpty()) {
             return;

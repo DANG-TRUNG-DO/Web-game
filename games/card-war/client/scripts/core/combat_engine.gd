@@ -29,6 +29,8 @@ signal creature_bounced(team: String, land_index: int, creature_id: String, card
 signal creature_cooldown_changed(creature_id: String, cooldown_left: int, delta: int)
 signal creature_immune(creature_id: String, status_type: String)
 signal creature_died(team: String, land_index: int, creature_id: String)
+signal land_status_changed(team: String, land_index: int, statuses: Array)
+signal lands_swapped(team: String, land_a: int, land_b: int)
 signal match_ended(winner: String, summary: Dictionary)
 
 var state: GameState
@@ -103,6 +105,9 @@ func can_summon_creature(team: String, hand_index: int, land_index: int) -> Dict
 		return {"ok": false, "reason": "Đã qua bước Đặt Quái Vật trong lượt này!"}
 	if land_index < 0 or land_index >= GameState.LAND_COUNT:
 		return {"ok": false, "reason": "Ô Land không hợp lệ"}
+	var land_st := state.get_land_state(team, land_index)
+	if land_st != null and land_st.is_sealed():
+		return {"ok": false, "reason": "Ô Đất này đang bị Phong Ấn, không thể triệu hồi!"}
 
 	var deck := state.get_deck(team)
 	if hand_index < 0 or hand_index >= deck.hand.size():
@@ -145,6 +150,7 @@ func summon_creature(team: String, hand_index: int, land_index: int, catalog: Ca
 	_next_uid += 1
 	var inst := CreatureInstance.new(uid, team, land_index, c_def, card)
 	state.set_creature_at(team, land_index, inst)
+	_sync_land_auras_for_land(team, land_index)
 
 	_apply_passive_on_summon(inst)
 
@@ -176,6 +182,7 @@ func recall_creature(team: String, land_index: int) -> bool:
 	if deck.hand.size() >= DeckManager.HAND_LIMIT:
 		return false
 
+	inst.remove_stat_modifiers_by_source_prefix(LandState.AURA_SOURCE_PREFIX)
 	# Hoàn tác các buff nội tại đã cấp cho đồng minh khi đặt nhầm
 	for buff_info in inst.granted_ally_atk_buffs:
 		var ally := state.get_creature_by_id(str(buff_info.get("creature_id", "")))
@@ -219,14 +226,17 @@ func can_start_cast_spell(team: String, hand_index: int) -> Dictionary:
 	var raw_steps: Variant = spec.get("steps", [])
 	var total_pay_hp := 0
 	var sac_cost_count := 0
+	var has_swap_land := false
 	if raw_steps is Array:
 		for item in raw_steps as Array:
 			if not (item is Dictionary):
 				continue
 			var step: Dictionary = item
+			var eff_type := str(step.get("effectType", ""))
+			if eff_type == "SWAP_LAND":
+				has_swap_land = true
 			if str(step.get("role", SpellSpec.ROLE_EFFECT)) != SpellSpec.ROLE_COST:
 				continue
-			var eff_type := str(step.get("effectType", ""))
 			if eff_type == "PAY_HERO_HP":
 				total_pay_hp += maxi(1, int(step.get("amount", 0)))
 			elif eff_type == "SACRIFICE_ALLY":
@@ -237,21 +247,34 @@ func can_start_cast_spell(team: String, hand_index: int) -> Dictionary:
 		return {"ok": false, "reason": "Cần có đồng minh để hiến tế!"}
 
 	var slots: Array = spec.get("targetSlots", []) if spec.get("targetSlots", []) is Array else []
+	if has_swap_land:
+		if slots.size() < 2:
+			return {"ok": false, "reason": "Hoán đổi Đất cần chọn 2 Ô Đất!"}
+		var flt0_sw := str((slots[0] as Dictionary).get("filter", "ALLY_LAND")).to_upper()
+		var flt1_sw := str((slots[1] as Dictionary).get("filter", "ALLY_LAND")).to_upper()
+		if (flt0_sw == "ALLY_LAND" and flt1_sw == "ENEMY_LAND") or (flt0_sw == "ENEMY_LAND" and flt1_sw == "ALLY_LAND"):
+			return {"ok": false, "reason": "Chỉ có thể hoán đổi 2 Ô Đất cùng một phe!"}
+		var can_ally_sw := flt0_sw != "ENEMY_LAND" and flt1_sw != "ENEMY_LAND" and not state.get_alive_creatures(team).is_empty()
+		var can_enemy_sw := flt0_sw != "ALLY_LAND" and flt1_sw != "ALLY_LAND" and not state.get_alive_creatures(state.get_enemy_team(team)).is_empty()
+		if not can_ally_sw and not can_enemy_sw:
+			return {"ok": false, "reason": "Cần có ít nhất 1 quái vật trên 2 Ô Đất để hoán đổi!"}
+
 	if not slots.is_empty():
-		var cands_0 := _get_valid_slot_candidates(team, str((slots[0] as Dictionary).get("filter", "ENEMY_CREATURE")))
+		var flt_0 := str((slots[0] as Dictionary).get("filter", "ENEMY_CREATURE"))
+		var cands_0 := _get_valid_slot_candidate_keys(team, flt_0)
 		if cands_0.is_empty():
-			return {"ok": false, "reason": _slot_mismatch_message(str((slots[0] as Dictionary).get("filter", "ENEMY_CREATURE")))}
+			return {"ok": false, "reason": _slot_mismatch_message(flt_0)}
 		if slots.size() >= 2:
 			var s1: Dictionary = slots[1]
 			var flt_1 := str(s1.get("filter", "ENEMY_CREATURE"))
-			var cands_1 := _get_valid_slot_candidates(team, flt_1)
+			var cands_1 := _get_valid_slot_candidate_keys(team, flt_1)
 			if cands_1.is_empty():
 				return {"ok": false, "reason": _slot_mismatch_message(flt_1)}
 			if bool(s1.get("distinct", false)):
 				var found_pair := false
 				for a in cands_0:
 					for b in cands_1:
-						if a.id != b.id:
+						if a != b:
 							found_pair = true
 							break
 					if found_pair:
@@ -303,14 +326,46 @@ func can_cast_spell(
 		var distinct := bool(slot.get("distinct", false))
 		if i >= clean_ids.size():
 			return {"ok": false, "reason": _slot_mismatch_message(flt)}
-		var t := state.get_creature_by_id(clean_ids[i])
-		if t == null or not t.is_alive() or not _matches_slot_filter(team, t, flt):
-			return {"ok": false, "reason": _slot_mismatch_message(flt)}
-		if distinct and bound_slots.values().has(t.id):
-			return {"ok": false, "reason": "Mục tiêu thứ 2 phải khác mục tiêu thứ 1"}
-		bound_slots[slot_id] = t.id
-		slot_teams[slot_id] = t.team
-		slot_land_indices[slot_id] = t.land_index
+		if SpellSpec.is_land_slot_filter(flt):
+			var parsed_land := _parse_land_target(team, clean_ids[i])
+			if parsed_land.is_empty() or not _matches_land_slot_filter(team, str(parsed_land["team"]), flt):
+				return {"ok": false, "reason": _slot_mismatch_message(flt)}
+			var canonical_key := "LAND:%s:%d" % [str(parsed_land["team"]), int(parsed_land["land_index"])]
+			if distinct and bound_slots.values().has(canonical_key):
+				return {"ok": false, "reason": "Mục tiêu thứ 2 phải khác mục tiêu thứ 1"}
+			bound_slots[slot_id] = canonical_key
+			slot_teams[slot_id] = str(parsed_land["team"])
+			slot_land_indices[slot_id] = int(parsed_land["land_index"])
+		else:
+			var t := state.get_creature_by_id(clean_ids[i])
+			if t == null or not t.is_alive() or not _matches_slot_filter(team, t, flt):
+				return {"ok": false, "reason": _slot_mismatch_message(flt)}
+			if distinct and bound_slots.values().has(t.id):
+				return {"ok": false, "reason": "Mục tiêu thứ 2 phải khác mục tiêu thứ 1"}
+			bound_slots[slot_id] = t.id
+			slot_teams[slot_id] = t.team
+			slot_land_indices[slot_id] = t.land_index
+
+	# Tiền kiểm tra các bước SWAP_LAND
+	for item in steps:
+		if not (item is Dictionary):
+			continue
+		var step_sw: Dictionary = item
+		if str(step_sw.get("effectType", "")) == "SWAP_LAND":
+			var t0_team := str(slot_teams.get("T0", ""))
+			var t1_team := str(slot_teams.get("T1", ""))
+			var t0_land := int(slot_land_indices.get("T0", -1))
+			var t1_land := int(slot_land_indices.get("T1", -1))
+			if t0_team.is_empty() or t1_team.is_empty() or t0_land < 0 or t1_land < 0:
+				return {"ok": false, "reason": "Hoán đổi Đất cần chọn 2 Ô Đất!"}
+			if t0_team != t1_team:
+				return {"ok": false, "reason": "Chỉ có thể hoán đổi 2 Ô Đất cùng một phe!"}
+			if t0_land == t1_land:
+				return {"ok": false, "reason": "Cần chọn 2 Ô Đất khác nhau để hoán đổi!"}
+			var c_a := state.get_creature_at(t0_team, t0_land)
+			var c_b := state.get_creature_at(t0_team, t1_land)
+			if (c_a == null or not c_a.is_alive()) and (c_b == null or not c_b.is_alive()):
+				return {"ok": false, "reason": "Cần có ít nhất 1 quái vật trên 2 Ô Đất để hoán đổi!"}
 
 	# Tiền kiểm tra cộng dồn tất cả bước COST
 	var total_pay_hp := 0
@@ -390,16 +445,32 @@ func cast_spell(
 	for i in range(slots.size()):
 		var slot: Dictionary = slots[i]
 		var slot_id := str(slot.get("id", "T%d" % i))
-		var t := state.get_creature_by_id(clean_ids[i])
-		if t != null:
-			bound_slots[slot_id] = t.id
-			slot_teams[slot_id] = t.team
-			slot_land_indices[slot_id] = t.land_index
+		var flt := str(slot.get("filter", "ENEMY_CREATURE"))
+		if SpellSpec.is_land_slot_filter(flt):
+			var parsed_land := _parse_land_target(team, clean_ids[i])
+			if not parsed_land.is_empty():
+				var l_team := str(parsed_land["team"])
+				var l_idx := int(parsed_land["land_index"])
+				bound_slots[slot_id] = "LAND:%s:%d" % [l_team, l_idx]
+				slot_teams[slot_id] = l_team
+				slot_land_indices[slot_id] = l_idx
+		else:
+			var t := state.get_creature_by_id(clean_ids[i])
+			if t != null:
+				bound_slots[slot_id] = t.id
+				slot_teams[slot_id] = t.team
+				slot_land_indices[slot_id] = t.land_index
 
 	var event_target_ids := PackedStringArray()
 	if not bound_slots.is_empty():
 		for k in bound_slots.keys():
-			event_target_ids.append(str(bound_slots[k]))
+			var b_val := str(bound_slots[k])
+			if b_val.begins_with("LAND:"):
+				var occ := state.get_creature_at(str(slot_teams.get(k, "")), int(slot_land_indices.get(k, -1)))
+				if occ != null and occ.is_alive() and not event_target_ids.has(occ.id):
+					event_target_ids.append(occ.id)
+			elif not b_val.is_empty() and not event_target_ids.has(b_val):
+				event_target_ids.append(b_val)
 	else:
 		for item in steps:
 			if not (item is Dictionary):
@@ -735,6 +806,20 @@ func _begin_turn(team: String) -> void:
 		if c.is_alive():
 			_trigger_passive_event(c, "ON_TURN_START", "")
 
+	# Xử lý hiệu ứng địa hình đầu lượt (LAND_HAZARD)
+	for land_idx in range(GameState.LAND_COUNT):
+		var ls := state.get_land_state(team, land_idx)
+		if ls == null:
+			continue
+		var land_tick := ls.tick_turn_start()
+		var haz_dmg := int(land_tick.get("hazard_damage", 0))
+		if haz_dmg > 0:
+			var occ := state.get_creature_at(team, land_idx)
+			if occ != null and occ.is_alive():
+				_apply_damage_with_event(occ, haz_dmg, true, EffectResolver.CHANNEL_LAND_HAZARD)
+		if bool(land_tick.get("expired", false)):
+			land_status_changed.emit(team, land_idx, ls.to_statuses_copy())
+
 	board_updated.emit()
 	if _check_win_condition():
 		return
@@ -747,6 +832,11 @@ func _end_turn_cleanup(team: String) -> void:
 		c.summoned_this_turn = false
 		c.temp_atk_bonus_this_turn = 0
 		EffectResolver.tick_end_of_turn_statuses(c)
+	for land_idx in range(GameState.LAND_COUNT):
+		var ls := state.get_land_state(team, land_idx)
+		if ls != null and ls.tick_turn_end():
+			_sync_land_auras_for_land(team, land_idx)
+			land_status_changed.emit(team, land_idx, ls.to_statuses_copy())
 
 
 func _lock_summoned_creatures(team: String) -> void:
@@ -1033,14 +1123,18 @@ func _check_no_slot_dead_cast(team: String, spec: Dictionary) -> Dictionary:
 		if str(step.get("runIf", SpellSpec.RUN_ALWAYS)) != SpellSpec.RUN_ALWAYS:
 			continue
 		var tm := str(step.get("targetMode", ""))
-		if tm in ["SELF_PLAYER", "SELF_HERO", "ENEMY_HERO"]:
+		var eff_t := str(step.get("effectType", ""))
+		if tm in ["SELF_PLAYER", "SELF_HERO", "ENEMY_HERO", "ALL_ENEMY_LANDS", "ALL_ALLY_LANDS", "ALL_LANDS"]:
 			has_global_effect = true
 			break
 		if tm == "ALL_ENEMIES":
 			saw_all_enemies = true
 		if tm == "ALL_ALLIES":
 			saw_all_allies = true
-		if not _resolve_spell_step_targets(team, step, empty_map, empty_map, empty_map).is_empty():
+		if eff_t == "APPLY_LAND_STATUS" or eff_t == "CLEAR_LAND_STATUS":
+			if not _resolve_spell_step_lands(team, step, empty_map, empty_map).is_empty():
+				any_creature_target = true
+		elif not _resolve_spell_step_targets(team, step, empty_map, empty_map, empty_map).is_empty():
 			any_creature_target = true
 	if not has_global_effect and not any_creature_target:
 		if saw_all_enemies and state.get_alive_creatures(state.get_enemy_team(team)).is_empty():
@@ -1063,6 +1157,53 @@ func _normalize_target_ids(target_id: String, target_ids: PackedStringArray) -> 
 	return out
 
 
+func _parse_land_target(caster_team: String, raw_id: String) -> Dictionary:
+	var norm := raw_id.strip_edges().to_upper()
+	if not norm.begins_with("LAND:"):
+		return {}
+	var parts := norm.split(":")
+	if parts.size() != 3:
+		return {}
+	var idx_str := parts[2].strip_edges()
+	if not idx_str.is_valid_int():
+		return {}
+	var idx := int(idx_str)
+	if idx < 0 or idx >= GameState.LAND_COUNT:
+		return {}
+	var enemy_team := state.get_enemy_team(caster_team)
+	var resolved_team := ""
+	match parts[1].strip_edges():
+		"ALLY", "SELF":
+			resolved_team = caster_team
+		"ENEMY", "OPPONENT":
+			resolved_team = enemy_team
+		GameState.TEAM_PLAYER:
+			resolved_team = GameState.TEAM_PLAYER
+		GameState.TEAM_ENEMY:
+			resolved_team = GameState.TEAM_ENEMY
+		"HOST":
+			resolved_team = GameState.TEAM_PLAYER
+		"GUEST":
+			resolved_team = GameState.TEAM_ENEMY
+		_:
+			return {}
+	return {"team": resolved_team, "land_index": idx}
+
+
+func _matches_land_slot_filter(caster_team: String, target_team: String, flt: String) -> bool:
+	if target_team.is_empty():
+		return false
+	match flt.to_upper():
+		"ENEMY_LAND":
+			return target_team != caster_team
+		"ALLY_LAND":
+			return target_team == caster_team
+		"ANY_LAND":
+			return true
+		_:
+			return false
+
+
 func _matches_slot_filter(team: String, t: CreatureInstance, flt: String) -> bool:
 	if t == null or not t.is_alive():
 		return false
@@ -1077,14 +1218,24 @@ func _matches_slot_filter(team: String, t: CreatureInstance, flt: String) -> boo
 			return false
 
 
-func _get_valid_slot_candidates(team: String, flt: String) -> Array[CreatureInstance]:
-	var out: Array[CreatureInstance] = []
+func _get_valid_slot_candidate_keys(team: String, flt: String) -> PackedStringArray:
+	var out := PackedStringArray()
+	var enemy_team := state.get_enemy_team(team)
+	var norm := flt.to_upper()
+	if SpellSpec.is_land_slot_filter(norm):
+		if norm == "ALLY_LAND" or norm == "ANY_LAND":
+			for i in range(GameState.LAND_COUNT):
+				out.append("LAND:%s:%d" % [team, i])
+		if norm == "ENEMY_LAND" or norm == "ANY_LAND":
+			for i in range(GameState.LAND_COUNT):
+				out.append("LAND:%s:%d" % [enemy_team, i])
+		return out
 	for c in state.get_alive_creatures(team):
-		if _matches_slot_filter(team, c, flt):
-			out.append(c)
-	for c in state.get_alive_creatures(state.get_enemy_team(team)):
-		if _matches_slot_filter(team, c, flt):
-			out.append(c)
+		if _matches_slot_filter(team, c, norm):
+			out.append(c.id)
+	for c in state.get_alive_creatures(enemy_team):
+		if _matches_slot_filter(team, c, norm):
+			out.append(c.id)
 	return out
 
 
@@ -1096,6 +1247,12 @@ func _slot_mismatch_message(flt: String) -> String:
 			return "Cần chọn 1 quái vật phe ta đang sống"
 		"ANY_CREATURE":
 			return "Cần chọn 1 quái vật đang sống"
+		"ENEMY_LAND":
+			return "Cần chọn 1 Ô Đất bên phe địch"
+		"ALLY_LAND":
+			return "Cần chọn 1 Ô Đất bên phe ta"
+		"ANY_LAND":
+			return "Cần chọn 1 Ô Đất trên sân"
 		_:
 			return "Mục tiêu không hợp lệ"
 
@@ -1112,16 +1269,15 @@ func _resolve_spell_step_targets(
 	var mode := str(step.get("targetMode", "")).to_upper()
 	var norm_faction := SpellSpec.normalize_faction(str(step.get("faction", "")))
 	match mode:
-		"T0":
-			var id0 := str(bound_slots.get("T0", ""))
-			var t0 := state.get_creature_by_id(id0)
-			if t0 != null and t0.is_alive():
-				out.append(t0)
-		"T1":
-			var id1 := str(bound_slots.get("T1", ""))
-			var t1 := state.get_creature_by_id(id1)
-			if t1 != null and t1.is_alive():
-				out.append(t1)
+		"T0", "T1":
+			var b_val := str(bound_slots.get(mode, ""))
+			var target: CreatureInstance = null
+			if b_val.begins_with("LAND:"):
+				target = state.get_creature_at(str(slot_teams.get(mode, "")), int(slot_land_indices.get(mode, -1)))
+			else:
+				target = state.get_creature_by_id(b_val)
+			if target != null and target.is_alive():
+				out.append(target)
 		"ADJACENT_TO_T0":
 			var t0_team := str(slot_teams.get("T0", ""))
 			var t0_land := int(slot_land_indices.get("T0", -1))
@@ -1130,11 +1286,11 @@ func _resolve_spell_step_targets(
 					var adj := state.get_creature_at(t0_team, adj_idx)
 					if adj != null and adj.is_alive():
 						out.append(adj)
-		"ALL_ENEMIES":
+		"ALL_ENEMIES", "ALL_ENEMY_LANDS":
 			out = state.get_alive_creatures(enemy_team)
-		"ALL_ALLIES":
+		"ALL_ALLIES", "ALL_ALLY_LANDS":
 			out = state.get_alive_creatures(team)
-		"ALL_CREATURES":
+		"ALL_CREATURES", "ALL_LANDS":
 			for c in state.get_alive_creatures(team):
 				out.append(c)
 			for c in state.get_alive_creatures(enemy_team):
@@ -1175,6 +1331,57 @@ func _resolve_spell_step_targets(
 			var p := _pick_by_stat(state.get_alive_creatures(enemy_team), "DEF", true)
 			if p != null:
 				out.append(p)
+	return out
+
+
+func _resolve_spell_step_lands(
+	team: String,
+	step: Dictionary,
+	slot_teams: Dictionary,
+	slot_land_indices: Dictionary
+) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var enemy_team := state.get_enemy_team(team)
+	var mode := str(step.get("targetMode", "")).to_upper()
+	match mode:
+		"T0", "T1":
+			var s_team := str(slot_teams.get(mode, ""))
+			var s_land := int(slot_land_indices.get(mode, -1))
+			if not s_team.is_empty() and s_land >= 0 and s_land < GameState.LAND_COUNT:
+				out.append({"team": s_team, "land_index": s_land})
+		"ADJACENT_TO_T0":
+			var t0_team := str(slot_teams.get("T0", ""))
+			var t0_land := int(slot_land_indices.get("T0", -1))
+			if not t0_team.is_empty() and t0_land >= 0:
+				for adj_idx in [t0_land - 1, t0_land + 1]:
+					if adj_idx >= 0 and adj_idx < GameState.LAND_COUNT:
+						out.append({"team": t0_team, "land_index": adj_idx})
+		"ALL_ENEMY_LANDS":
+			for i in range(GameState.LAND_COUNT):
+				out.append({"team": enemy_team, "land_index": i})
+		"ALL_ALLY_LANDS":
+			for i in range(GameState.LAND_COUNT):
+				out.append({"team": team, "land_index": i})
+		"ALL_LANDS":
+			for i in range(GameState.LAND_COUNT):
+				out.append({"team": team, "land_index": i})
+			for i in range(GameState.LAND_COUNT):
+				out.append({"team": enemy_team, "land_index": i})
+		"ALL_ENEMIES":
+			for c in state.get_alive_creatures(enemy_team):
+				out.append({"team": enemy_team, "land_index": c.land_index})
+		"ALL_ALLIES":
+			for c in state.get_alive_creatures(team):
+				out.append({"team": team, "land_index": c.land_index})
+		"ALL_CREATURES":
+			for c in state.get_alive_creatures(team):
+				out.append({"team": team, "land_index": c.land_index})
+			for c in state.get_alive_creatures(enemy_team):
+				out.append({"team": enemy_team, "land_index": c.land_index})
+		_:
+			var empty_slots: Dictionary = {}
+			for c in _resolve_spell_step_targets(team, step, empty_slots, slot_teams, slot_land_indices):
+				out.append({"team": c.team, "land_index": c.land_index})
 	return out
 
 
@@ -1240,6 +1447,47 @@ func _execute_spell_v2(team: String, card: CardDef, spec: Dictionary, ctx: Dicti
 				var healed_h := state.heal_hero(heal_team, maxi(0, amount))
 				if healed_h > 0:
 					hero_healed.emit(heal_team, healed_h, state.get_hero_hp(heal_team))
+			"APPLY_LAND_STATUS":
+				var l_status := str(step.get("landStatus", LandState.LAND_HAZARD)).to_upper()
+				if l_status.is_empty():
+					l_status = LandState.LAND_HAZARD
+				var raw_l_turns := int(step.get("turns", 0))
+				var l_turns := maxi(1, raw_l_turns if raw_l_turns > 0 else 2)
+				var l_val := int(step.get("value", 0))
+				var l_stat := str(step.get("stat", ""))
+				for lc in _resolve_spell_step_lands(team, step, slot_teams, slot_land_indices):
+					var lc_team := str(lc["team"])
+					var lc_idx := int(lc["land_index"])
+					var ls := state.get_land_state(lc_team, lc_idx)
+					if ls != null and ls.apply_status(l_status, l_turns, l_val, l_stat):
+						_sync_land_auras_for_land(lc_team, lc_idx)
+						land_status_changed.emit(lc_team, lc_idx, ls.to_statuses_copy())
+			"CLEAR_LAND_STATUS":
+				var l_filter := str(step.get("landStatus", ""))
+				for lc in _resolve_spell_step_lands(team, step, slot_teams, slot_land_indices):
+					var lc_team := str(lc["team"])
+					var lc_idx := int(lc["land_index"])
+					var ls := state.get_land_state(lc_team, lc_idx)
+					if ls != null:
+						var removed_ls := ls.clear_statuses(l_filter)
+						if not removed_ls.is_empty():
+							_sync_land_auras_for_land(lc_team, lc_idx)
+							ctx["last_removed_status_count"] = int(ctx["last_removed_status_count"]) + removed_ls.size()
+							land_status_changed.emit(lc_team, lc_idx, ls.to_statuses_copy())
+			"SWAP_LAND":
+				var s_team := str(slot_teams.get("T0", ""))
+				var t1_team := str(slot_teams.get("T1", ""))
+				var land_a := int(slot_land_indices.get("T0", -1))
+				var land_b := int(slot_land_indices.get("T1", -1))
+				if not s_team.is_empty() and s_team == t1_team and land_a >= 0 and land_b >= 0 and land_a != land_b:
+					var c_a := state.get_creature_at(s_team, land_a)
+					var c_b := state.get_creature_at(s_team, land_b)
+					if (c_a != null and c_a.is_alive()) or (c_b != null and c_b.is_alive()):
+						state.set_creature_at(s_team, land_a, c_b)
+						state.set_creature_at(s_team, land_b, c_a)
+						_sync_land_auras_for_land(s_team, land_a)
+						_sync_land_auras_for_land(s_team, land_b)
+						lands_swapped.emit(s_team, land_a, land_b)
 			_:
 				var targets := _resolve_spell_step_targets(team, step, bound_slots, slot_teams, slot_land_indices)
 				var hostile := SpellSpec.is_step_hostile(step)
@@ -1402,12 +1650,31 @@ func _apply_spell_step_to_creature(
 			var b_land := t.land_index
 			var b_code := t.source_card.code if t.source_card != null else ""
 			# Không kích hoạt ON_DEATH khi bị đẩy về tay
+			t.remove_stat_modifiers_by_source_prefix(LandState.AURA_SOURCE_PREFIX)
 			state.set_creature_at(b_team, b_land, null)
 			var to_discard := false
 			if t.source_card != null:
 				to_discard = state.get_deck(b_team).add_to_hand_or_discard(t.source_card)
 			bounced_teams[b_team] = true
 			creature_bounced.emit(b_team, b_land, t.id, b_code, to_discard)
+
+
+func _sync_land_auras_for_land(team: String, land_index: int) -> void:
+	if state == null:
+		return
+	var occ := state.get_creature_at(team, land_index)
+	if occ == null or not occ.is_alive():
+		return
+	occ.remove_stat_modifiers_by_source_prefix(LandState.AURA_SOURCE_PREFIX)
+	var ls := state.get_land_state(team, land_index)
+	if ls == null:
+		return
+	var src := "%s%d" % [LandState.AURA_SOURCE_PREFIX, land_index]
+	for s in ls.statuses:
+		if str(s.get("type", "")).to_upper() == LandState.LAND_BLESSING:
+			var val := int(s.get("value", 0))
+			if val > 0:
+				occ.add_stat_modifier(str(s.get("stat", "ATK")), "ADD", val, -1, StatusRegistry.TICK_TURN_END, src)
 
 
 func _apply_damage_with_event(target: CreatureInstance, raw_dmg: int, armor_pierce: bool, source_type: String) -> void:

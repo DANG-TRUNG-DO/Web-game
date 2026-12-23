@@ -277,9 +277,25 @@ func apply_snapshot(snap: Dictionary) -> void:
 
 	var my_lands: Array = snap.get("myLands", [])
 	var opp_lands: Array = snap.get("enemyLands", [])
+	var raw_my_ls: Variant = snap.get("myLandStates", [])
+	var raw_opp_ls: Variant = snap.get("enemyLandStates", [])
+	var my_ls_arr: Array = raw_my_ls as Array if raw_my_ls is Array else []
+	var opp_ls_arr: Array = raw_opp_ls as Array if raw_opp_ls is Array else []
 	for i in range(GameState.LAND_COUNT):
 		st.set_creature_at(GameState.TEAM_PLAYER, i, hydrate_creature(my_lands[i] if i < my_lands.size() else null, GameState.TEAM_PLAYER, i))
 		st.set_creature_at(GameState.TEAM_ENEMY, i, hydrate_creature(opp_lands[i] if i < opp_lands.size() else null, GameState.TEAM_ENEMY, i))
+		var p_ls := st.get_land_state(GameState.TEAM_PLAYER, i)
+		if p_ls != null:
+			if i < my_ls_arr.size() and my_ls_arr[i] is Dictionary:
+				p_ls.hydrate_from_array((my_ls_arr[i] as Dictionary).get("statuses", []))
+			else:
+				p_ls.clear_all()
+		var e_ls := st.get_land_state(GameState.TEAM_ENEMY, i)
+		if e_ls != null:
+			if i < opp_ls_arr.size() and opp_ls_arr[i] is Dictionary:
+				e_ls.hydrate_from_array((opp_ls_arr[i] as Dictionary).get("statuses", []))
+			else:
+				e_ls.clear_all()
 
 	var expected_hash := str(snap.get("stateHash", ""))
 	if not expected_hash.is_empty() and not _hand_instance_ids.is_empty():
@@ -307,6 +323,12 @@ func compute_local_state_hash(server_active_team: String, server_step: String) -
 	for i in range(GameState.LAND_COUNT):
 		var c := st.get_creature_at(GameState.TEAM_ENEMY, i)
 		parts.append("_" if c == null else "%s:%d:%d:%d:%d" % [c.id, c.hp, c.shield, c.get_effective_atk(), c.get_effective_defense()])
+	for i in range(GameState.LAND_COUNT):
+		var ls_p := st.get_land_state(GameState.TEAM_PLAYER, i)
+		parts.append("_" if ls_p == null else ls_p.to_hash_token())
+	for i in range(GameState.LAND_COUNT):
+		var ls_e := st.get_land_state(GameState.TEAM_ENEMY, i)
+		parts.append("_" if ls_e == null else ls_e.to_hash_token())
 	parts.append(",".join(PackedStringArray(_hand_instance_ids)))
 	parts.append(str(_enemy_hand_count))
 	var canonical := "|".join(parts)
@@ -506,6 +528,22 @@ func enqueue_events(events: Array) -> void:
 					"type": "immune",
 					"creature_id": str(ev.get("creatureId", "")),
 					"status_type": str(ev.get("statusType", "")),
+				})
+			"LAND_STATUS_CHANGED":
+				var raw_l_st: Variant = ev.get("statuses", [])
+				var l_st_arr: Array = (raw_l_st as Array).duplicate(true) if raw_l_st is Array else []
+				anim_enqueued.emit({
+					"type": "land_status_changed",
+					"team": team_to_local(str(ev.get("team", ""))),
+					"land_index": int(ev.get("landIndex", 0)),
+					"statuses": l_st_arr,
+				})
+			"LANDS_SWAPPED":
+				anim_enqueued.emit({
+					"type": "lands_swapped",
+					"team": team_to_local(str(ev.get("team", ""))),
+					"land_a": int(ev.get("landA", 0)),
+					"land_b": int(ev.get("landB", 0)),
 				})
 			"CREATURE_DIED":
 				anim_enqueued.emit({"type": "death", "creature_id": str(ev.get("creatureId", ""))})

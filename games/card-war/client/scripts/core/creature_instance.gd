@@ -138,6 +138,20 @@ func remove_stat_modifiers_by_source(source: String) -> int:
 	return removed
 
 
+func remove_stat_modifiers_by_source_prefix(prefix: String) -> int:
+	if prefix.is_empty() or stat_modifiers.is_empty():
+		return 0
+	var kept: Array[Dictionary] = []
+	var removed := 0
+	for m in stat_modifiers:
+		if str(m.get("source", "")).begins_with(prefix):
+			removed += 1
+		else:
+			kept.append(m)
+	stat_modifiers = kept
+	return removed
+
+
 func tick_stat_modifiers(timing: String) -> void:
 	if stat_modifiers.is_empty():
 		return
