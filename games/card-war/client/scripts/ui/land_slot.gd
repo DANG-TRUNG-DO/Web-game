@@ -15,6 +15,7 @@ var land_index: int = 0
 var _bg_panel: Panel
 var _empty_label: Label
 var _creature_holder: Control
+var _land_vfx: StatusVfxLayer
 var _land_status_bar: HBoxContainer
 var _action_bar: HBoxContainer
 var _recall_btn: Button
@@ -59,6 +60,13 @@ func _build_ui() -> void:
 	_set_transparent_style()
 	add_child(_bg_panel)
 
+	_land_vfx = StatusVfxLayer.new()
+	_land_vfx.name = "LandVfxLayer"
+	_land_vfx.target_kind = StatusVfxLayer.TARGET_LAND
+	_land_vfx.z_index = 2
+	_land_vfx.visible = false
+	add_child(_land_vfx)
+
 	_empty_label = Label.new()
 	_empty_label.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_empty_label.text = ""
@@ -77,7 +85,7 @@ func _build_ui() -> void:
 	_land_status_bar.offset_left = 4
 	_land_status_bar.offset_right = -4
 	_land_status_bar.offset_top = 3
-	_land_status_bar.offset_bottom = 21
+	_land_status_bar.offset_bottom = 23
 	_land_status_bar.alignment = BoxContainer.ALIGNMENT_CENTER
 	_land_status_bar.add_theme_constant_override("separation", 3)
 	_land_status_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -135,6 +143,9 @@ func _update_responsive_layout() -> void:
 	if size.x <= 1.0 or size.y <= 1.0:
 		return
 	pivot_offset = size * 0.5
+	if _land_vfx != null:
+		_land_vfx.position = size * 0.5
+		_land_vfx.set_area(size)
 	# Chừa khoảng action_h giống hệt nhau cho cả Địch và Ta để kích thước model 2 bên bằng nhau tuyệt đối
 	const ACTION_H := 30.0
 	var holder_h := maxf(40.0, size.y - ACTION_H - 4.0)
@@ -212,12 +223,15 @@ func bind_land_statuses_raw(raw_statuses: Array) -> void:
 	_idle_land_style = null
 	if raw_statuses.is_empty():
 		_land_status_bar.visible = false
+		if _land_vfx != null:
+			_land_vfx.set_statuses([])
 		if not _is_highlighted:
 			_apply_idle_or_transparent_style()
 		return
 
 	var primary_col := Color(0, 0, 0, 0)
 	var has_any := false
+	var vfx_codes: Array[String] = []
 	for item in raw_statuses:
 		if not (item is Dictionary):
 			continue
@@ -226,6 +240,7 @@ func bind_land_statuses_raw(raw_statuses: Array) -> void:
 		if not LandState.is_valid_status(st_type):
 			continue
 		has_any = true
+		vfx_codes.append(st_type)
 		var turns := int(d.get("turns", 1))
 		var val := int(d.get("value", 0))
 		var stat_name := str(d.get("stat", "ATK")).to_upper()
@@ -243,27 +258,29 @@ func bind_land_statuses_raw(raw_statuses: Array) -> void:
 			_:
 				if StatusRegistry.is_elemental(st_type):
 					if st_type == StatusRegistry.CHILL:
-						txt = "%s -%d ATK/%dL" % [StatusRegistry.get_label(st_type), val, turns]
+						txt = "-%d ATK/%dL" % [val, turns]
 					elif val > 0:
-						txt = "%s %d/%dL" % [StatusRegistry.get_label(st_type), val, turns]
+						txt = "%d/%dL" % [val, turns]
 					else:
-						txt = "%s %dL" % [StatusRegistry.get_label(st_type), turns]
+						txt = "%dL" % turns
 				else:
 					txt = "%s %dL" % [st_type, turns]
-		_land_status_bar.add_child(_make_land_badge_pill(txt, col))
+		_land_status_bar.add_child(_make_land_badge_pill(st_type, txt, col))
 
 	_land_status_bar.visible = has_any
+	if _land_vfx != null:
+		_land_vfx.set_statuses(vfx_codes)
 	if has_any:
 		_idle_land_style = _get_or_build_border_style(primary_col, 2, Color(primary_col.r, primary_col.g, primary_col.b, 0.13))
 	if not _is_highlighted:
 		_apply_idle_or_transparent_style()
 
 
-func _make_land_badge_pill(txt: String, col: Color) -> PanelContainer:
+func _make_land_badge_pill(st_type: String, txt: String, col: Color) -> PanelContainer:
 	var pill := PanelContainer.new()
 	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.08, 0.10, 0.16, 0.86)
+	sb.bg_color = Color(0.08, 0.10, 0.16, 0.88)
 	sb.border_width_left = 1
 	sb.border_width_top = 1
 	sb.border_width_right = 1
@@ -273,17 +290,34 @@ func _make_land_badge_pill(txt: String, col: Color) -> PanelContainer:
 	sb.corner_radius_top_right = 5
 	sb.corner_radius_bottom_left = 5
 	sb.corner_radius_bottom_right = 5
-	sb.content_margin_left = 5
+	sb.content_margin_left = 4
 	sb.content_margin_right = 5
 	sb.content_margin_top = 1
 	sb.content_margin_bottom = 1
 	pill.add_theme_stylebox_override("panel", sb)
+
+	var hb := HBoxContainer.new()
+	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hb.add_theme_constant_override("separation", 3)
+	hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	pill.add_child(hb)
+
+	var tex := StatusVfxLayer.get_icon_texture(st_type)
+	if tex != null:
+		var ico := TextureRect.new()
+		ico.texture = tex
+		ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ico.custom_minimum_size = Vector2(14, 14)
+		ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hb.add_child(ico)
+
 	var lbl := Label.new()
 	lbl.text = txt
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	lbl.add_theme_font_size_override("font_size", 9)
 	lbl.add_theme_color_override("font_color", Color(col.r, col.g, col.b).lightened(0.22))
-	pill.add_child(lbl)
+	hb.add_child(lbl)
 	return pill
 
 
