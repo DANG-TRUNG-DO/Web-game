@@ -67,6 +67,7 @@ const MAIN_EFFECT_TYPES := [
 	"APPLY_LAND_STATUS",
 	"CLEAR_LAND_STATUS",
 	"SWAP_LAND",
+	"REVIVE",
 ]
 
 const ALL_EFFECT_TYPES := [
@@ -88,6 +89,7 @@ const ALL_EFFECT_TYPES := [
 	"APPLY_LAND_STATUS",
 	"CLEAR_LAND_STATUS",
 	"SWAP_LAND",
+	"REVIVE",
 ]
 
 const TARGET_MODES := [
@@ -421,12 +423,21 @@ static func _normalize_step(raw: Dictionary) -> Dictionary:
 		step["restoreOncePerMatch"] = _b(raw.get("restoreOncePerMatch", false))
 	if raw.has("faction"):
 		step["faction"] = normalize_faction(_s(raw.get("faction", "")))
+	if eff_type == "REVIVE":
+		var pool := _upper(raw.get("revivePool", "SELF"), "SELF")
+		if pool != "ENEMY" and pool != "ANY":
+			pool = "SELF"
+		step["revivePool"] = pool
+		var raw_pct := _i(raw.get("hpPct", 100), 100)
+		step["hpPct"] = clampi(raw_pct if raw_pct > 0 else 100, 1, 100)
+		step["atkBonus"] = _i(raw.get("atkBonus", 0), 0)
+		step["defBonus"] = _i(raw.get("defBonus", 0), 0)
 	return step
 
 
 static func _default_target_for_effect(eff_type: String) -> String:
 	match eff_type:
-		"DRAW":
+		"DRAW", "REVIVE":
 			return "SELF_PLAYER"
 		"PAY_HERO_HP", "HEAL_HERO":
 			return "SELF_HERO"
@@ -814,6 +825,18 @@ static func _describe_step_vi(st: Dictionary) -> String:
 				body = "xóa mọi hiệu ứng đất trên %s" % tm
 		"SWAP_LAND":
 			body = "hoán đổi vị trí quái giữa T0 & T1"
+		"REVIVE":
+			var r_pool := _upper(st.get("revivePool", "SELF"), "SELF")
+			var pool_lbl := "mộ ta" if r_pool == "SELF" else ("mộ địch" if r_pool == "ENEMY" else "2 mộ")
+			var r_pct := clampi(_i(st.get("hpPct", 100), 100), 1, 100)
+			var r_atk := _i(st.get("atkBonus", 0), 0)
+			var r_def := _i(st.get("defBonus", 0), 0)
+			var bonus := ""
+			if r_atk != 0:
+				bonus += " +%d ATK" % r_atk if r_atk > 0 else " %d ATK" % r_atk
+			if r_def != 0:
+				bonus += " +%d DEF" % r_def if r_def > 0 else " %d DEF" % r_def
+			body = "hồi sinh 1 quái từ %s (%d%% HP%s)" % [pool_lbl, r_pct, bonus]
 		_:
 			return ""
 	return prefix + body

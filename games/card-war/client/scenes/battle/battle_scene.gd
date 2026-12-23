@@ -49,6 +49,12 @@ var _banner_label: Label
 var _hint_label: Label
 var _end_turn_btn: Button
 var _attack_all_btn: Button
+var _grave_btn: Button
+var _grave_modal: ColorRect
+var _grave_title_lbl: Label
+var _grave_list_box: VBoxContainer
+var _pending_revive_hand_index: int = -1
+var _pending_revive_grave_id: String = ""
 
 var _hand_container: HBoxContainer
 var _hand_card_uis: Array[CardUI] = []
@@ -202,6 +208,14 @@ func _build_layout() -> void:
 	_deck_label = _make_hud_label("Kho: 10 | Bỏ: 0", Color(1.0, 0.95, 0.86), 12)
 	hud_row.add_child(_deck_label)
 
+	_grave_btn = Button.new()
+	_grave_btn.text = "Mộ: 0/0"
+	_grave_btn.tooltip_text = "Xem nghĩa địa quái vật đã bị phá hủy của cả 2 bên"
+	_grave_btn.custom_minimum_size = Vector2(78, 34)
+	CartoonUITheme.style_small_button(_grave_btn, "paper", "", 12)
+	_grave_btn.pressed.connect(func(): _open_graveyard_modal(false, "ANY"))
+	hud_row.add_child(_grave_btn)
+
 	_attack_all_btn = Button.new()
 	_attack_all_btn.text = "Đánh Hết"
 	_attack_all_btn.custom_minimum_size = Vector2(106, 36)
@@ -296,6 +310,7 @@ func _build_layout() -> void:
 	add_child(_drag_overlay)
 
 	_build_result_overlay()
+	_build_graveyard_modal()
 
 
 func _layout_battlefield_map() -> void:
@@ -319,6 +334,130 @@ func _layout_battlefield_map() -> void:
 		_player_land_slots[i].position = p_rect.position
 		_player_land_slots[i].size = p_rect.size
 		_player_land_slots[i].set_map_slot_style(_active_map.slot_style)
+
+
+func _build_graveyard_modal() -> void:
+	_grave_modal = ColorRect.new()
+	_grave_modal.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_grave_modal.color = Color(0.04, 0.05, 0.10, 0.78)
+	_grave_modal.visible = false
+	_grave_modal.z_index = 240
+	add_child(_grave_modal)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_grave_modal.add_child(center)
+
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(560, 380)
+	card.add_theme_stylebox_override("panel", CartoonUITheme.make_card_panel_style(22, 18))
+	center.add_child(card)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	card.add_child(vbox)
+
+	_grave_title_lbl = Label.new()
+	_grave_title_lbl.text = "NGHĨA ĐỊA"
+	_grave_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_grave_title_lbl.add_theme_font_size_override("font_size", 20)
+	_grave_title_lbl.add_theme_color_override("font_color", CartoonUITheme.INK_DARK)
+	vbox.add_child(_grave_title_lbl)
+
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(520, 265)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.add_child(scroll)
+
+	_grave_list_box = VBoxContainer.new()
+	_grave_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_grave_list_box.add_theme_constant_override("separation", 6)
+	scroll.add_child(_grave_list_box)
+
+	var close_btn := Button.new()
+	close_btn.text = "Đóng"
+	close_btn.custom_minimum_size = Vector2(120, 36)
+	close_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	CartoonUITheme.style_small_button(close_btn, "paper", "", 14)
+	close_btn.pressed.connect(func():
+		_grave_modal.visible = false
+		_pending_revive_hand_index = -1
+		_pending_revive_grave_id = ""
+		_selected_hand_index = -1
+		_refresh_highlights()
+	)
+	vbox.add_child(close_btn)
+
+
+func _get_revive_pool_for_card(card: CardDef) -> String:
+	if card == null or not card.is_spell_card():
+		return ""
+	var spec := card.get_spell_spec()
+	var raw_steps: Variant = spec.get("steps", [])
+	if raw_steps is Array:
+		for item in raw_steps as Array:
+			if item is Dictionary and str((item as Dictionary).get("effectType", "")).to_upper() == "REVIVE":
+				var p := str((item as Dictionary).get("revivePool", "SELF")).to_upper()
+				return "SELF" if p.is_empty() else p
+	return ""
+
+
+func _open_graveyard_modal(pick_mode: bool, pool: String) -> void:
+	if _grave_modal == null or _engine == null or _engine.state == null:
+		return
+	for ch in _grave_list_box.get_children():
+		ch.queue_free()
+	var p_grave: Array[Dictionary] = _engine.state.player_deck.graveyard if _engine.state.player_deck != null else []
+	var e_grave: Array[Dictionary] = _engine.state.enemy_deck.graveyard if _engine.state.enemy_deck != null else []
+	_grave_title_lbl.text = "CHỌN QUÁI VẬT ĐỂ HỒI SINH" if pick_mode else "NGHĨA ĐỊA (TA: %d  |  ĐỊCH: %d)" % [p_grave.size(), e_grave.size()]
+
+	if not pick_mode or pool == "SELF" or pool == "ANY":
+		_append_grave_section("Mộ Của Bạn", p_grave, pick_mode)
+	if not pick_mode or pool == "ENEMY" or pool == "ANY":
+		_append_grave_section("Mộ Đối Thủ", e_grave, pick_mode)
+	_grave_modal.visible = true
+
+
+func _append_grave_section(title: String, entries: Array[Dictionary], pick_mode: bool) -> void:
+	var hdr := Label.new()
+	hdr.text = "%s (%d)" % [title, entries.size()]
+	hdr.add_theme_font_size_override("font_size", 14)
+	hdr.add_theme_color_override("font_color", Color(0.28, 0.22, 0.16))
+	_grave_list_box.add_child(hdr)
+	if entries.is_empty():
+		var empty_lbl := Label.new()
+		empty_lbl.text = "  (Trống)"
+		empty_lbl.add_theme_font_size_override("font_size", 12)
+		empty_lbl.add_theme_color_override("font_color", Color(0.45, 0.45, 0.48))
+		_grave_list_box.add_child(empty_lbl)
+		return
+	for e in entries:
+		var gid := str(e.get("graveId", ""))
+		var cr_code := str(e.get("creatureCode", ""))
+		var cdef := _catalog.get_creature(cr_code) if _catalog != null else null
+		var d_name := cdef.display_name if cdef != null else cr_code
+		var stats := "HP %d | ATK %d | DEF %d" % [cdef.base_hp, cdef.base_atk, cdef.base_def] if cdef != null else cr_code
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		var info := Label.new()
+		info.text = "• %s  (%s) — Lượt mất: %d" % [d_name, stats, int(e.get("diedTurn", 0))]
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info.add_theme_font_size_override("font_size", 13)
+		info.add_theme_color_override("font_color", CartoonUITheme.INK_DARK)
+		row.add_child(info)
+		if pick_mode:
+			var pick_btn := Button.new()
+			pick_btn.text = "Chọn"
+			pick_btn.custom_minimum_size = Vector2(72, 28)
+			CartoonUITheme.style_small_button(pick_btn, "green", "", 12)
+			pick_btn.pressed.connect(func():
+				_pending_revive_grave_id = gid
+				_grave_modal.visible = false
+				_banner_label.text = "Đã chọn [%s] — Bấm vào 1 Ô Đất trống (không bị Phong Ấn) phe ta để hồi sinh!" % d_name
+				_refresh_highlights()
+			)
+			row.add_child(pick_btn)
+		_grave_list_box.add_child(row)
 
 
 func _build_result_overlay() -> void:
@@ -429,6 +568,7 @@ func _start_stage(stage_index: int) -> void:
 	_engine.creature_died.connect(_on_creature_died)
 	_engine.land_status_changed.connect(_on_land_status_changed)
 	_engine.lands_swapped.connect(_on_lands_swapped)
+	_engine.creature_revived.connect(_on_creature_revived)
 	_engine.match_ended.connect(_on_match_ended)
 
 	var stage := _catalog.stages[_current_stage_index]
@@ -719,6 +859,16 @@ func _on_lands_swapped(team: String, land_a: int, land_b: int) -> void:
 		"team": team,
 		"land_a": land_a,
 		"land_b": land_b,
+	})
+
+
+func _on_creature_revived(team: String, land_idx: int, grave_id: String, inst: CreatureInstance) -> void:
+	_enqueue_anim({
+		"type": "revive",
+		"team": team,
+		"land_index": land_idx,
+		"grave_id": grave_id,
+		"creature": inst,
 	})
 
 
@@ -1087,6 +1237,24 @@ func _process_anim_queue() -> void:
 						CombatVfx.spawn_spell_vfx(_fx_layer, c_pos, "ARCANE")
 						FloatingText.spawn(_fx_layer, c_pos + Vector2(0, -18), "ĐỔI VỊ TRÍ!", Color(0.76, 0.66, 1.0))
 				await get_tree().create_timer(0.16).timeout
+			"revive", "pvp_revive":
+				var rv_team := str(ev.get("team", GameState.TEAM_PLAYER))
+				var rv_idx := int(ev.get("land_index", 0))
+				var rv_inst: CreatureInstance = null
+				if str(ev.get("type", "")) == "pvp_revive" and _pvp_presenter != null:
+					rv_inst = _pvp_presenter.hydrate_creature(ev.get("creature", null), rv_team, rv_idx)
+					if rv_inst != null and _engine != null and _engine.state != null:
+						_engine.state.set_creature_at(rv_team, rv_idx, rv_inst)
+				else:
+					rv_inst = ev.get("creature", null)
+				_sync_board_slots()
+				var rv_slots := _player_land_slots if rv_team == GameState.TEAM_PLAYER else _enemy_land_slots
+				if rv_idx >= 0 and rv_idx < rv_slots.size() and is_instance_valid(rv_slots[rv_idx]):
+					rv_slots[rv_idx].play_summon_drop_anim()
+					var r_pos := rv_slots[rv_idx].get_global_rect().get_center()
+					CombatVfx.spawn_spell_vfx(_fx_layer, r_pos, "HOLY")
+					FloatingText.spawn(_fx_layer, r_pos + Vector2(0, -20), "HỒI SINH!", Color(0.42, 1.0, 0.64))
+				await get_tree().create_timer(0.20).timeout
 			"match_end":
 				_show_result_overlay(str(ev["winner"]), ev["summary"])
 			"pvp_match_end":
@@ -1301,6 +1469,17 @@ func _on_card_clicked(hand_index: int) -> void:
 	_pending_skill_caster_id = ""
 	var card: CardDef = hand[hand_index]
 	if card.is_spell_card():
+		var rev_pool := _get_revive_pool_for_card(card)
+		if not rev_pool.is_empty():
+			var rv_chk := _engine.can_start_cast_spell(GameState.TEAM_PLAYER, hand_index)
+			if not bool(rv_chk["ok"]):
+				_banner_label.text = str(rv_chk.get("reason", "Không thể hồi sinh lúc này"))
+				return
+			_pending_revive_hand_index = hand_index
+			_pending_revive_grave_id = ""
+			_selected_hand_index = hand_index
+			_open_graveyard_modal(true, rev_pool)
+			return
 		if not card.requires_target():
 			_cast_spell_now(hand_index, PackedStringArray())
 			return
@@ -1603,6 +1782,17 @@ func _on_creature_card_dropped_on_land(hand_index: int, land_index: int) -> void
 
 func _on_land_clicked(land_index: int, team: String) -> void:
 	if not _can_player_act():
+		return
+	if _pending_revive_hand_index >= 0 and not _pending_revive_grave_id.is_empty():
+		if team != GameState.TEAM_PLAYER:
+			_banner_label.text = "Hãy chọn 1 Ô Đất trống phe ta để hồi sinh!"
+			return
+		var rev_tok := "GRAVE:%s:%d" % [_pending_revive_grave_id, land_index]
+		var r_idx := _pending_revive_hand_index
+		if _cast_spell_now(r_idx, PackedStringArray([rev_tok])):
+			_pending_revive_hand_index = -1
+			_pending_revive_grave_id = ""
+			_refresh_highlights()
 		return
 	if _selected_hand_index < 0 or _selected_hand_index >= _engine.state.player_deck.hand.size():
 		return
@@ -1962,6 +2152,10 @@ func _refresh_hud() -> void:
 		_turn_label.text = "LƯỢT %d" % s.turn_number
 	_step_label.text = "Bước: %s" % TurnManager.step_label(_engine.turn_manager.current_step)
 	_deck_label.text = "Kho: %d | Bỏ: %d" % [s.player_deck.draw_pile.size(), s.player_deck.discard_pile.size()]
+	if _grave_btn != null:
+		var pg_cnt := s.player_deck.graveyard.size() if s.player_deck != null else 0
+		var eg_cnt := s.enemy_deck.graveyard.size() if s.enemy_deck != null else 0
+		_grave_btn.text = "Mộ: %d/%d" % [pg_cnt, eg_cnt]
 	_update_controls_enabled()
 
 
@@ -1977,6 +2171,12 @@ func _refresh_highlights() -> void:
 		var e_slot := _enemy_land_slots[i]
 		p_slot.set_land_highlight(false)
 		e_slot.set_land_highlight(false)
+		if _pending_revive_hand_index >= 0 and not _pending_revive_grave_id.is_empty():
+			var rv_occ := _engine.state.get_creature_at(GameState.TEAM_PLAYER, i)
+			var rv_ls := _engine.state.get_land_state(GameState.TEAM_PLAYER, i)
+			if (rv_occ == null or not rv_occ.is_alive()) and (rv_ls == null or not rv_ls.is_sealed()):
+				p_slot.set_land_highlight(true, Color(0.42, 1.0, 0.64))
+			continue
 		if selected_card != null and selected_card.is_creature_card():
 			var chk := _engine.can_summon_creature(GameState.TEAM_PLAYER, _selected_hand_index, i)
 			if chk["ok"]:

@@ -6,7 +6,10 @@ const HAND_LIMIT: int = 7
 var draw_pile: Array[CardDef] = []
 var hand: Array[CardDef] = []
 var discard_pile: Array[CardDef] = []
+## Danh sách quái vật đã bị phá hủy: {"graveId": String, "cardCode": String, "creatureCode": String, "ownerTeam": String, "diedTurn": int}
+var graveyard: Array[Dictionary] = []
 var _rng: RandomNumberGenerator
+var _next_grave_uid: int = 1
 
 
 func _init(initial_cards: Array[CardDef] = [], rng: RandomNumberGenerator = null) -> void:
@@ -20,6 +23,8 @@ func reset(initial_cards: Array[CardDef]) -> void:
 	draw_pile.clear()
 	hand.clear()
 	discard_pile.clear()
+	graveyard.clear()
+	_next_grave_uid = 1
 	for c in initial_cards:
 		draw_pile.append(c)
 	shuffle_draw_pile()
@@ -68,6 +73,63 @@ func add_to_hand_or_discard(card: CardDef) -> bool:
 		return true
 	hand.append(card)
 	return false
+
+
+func add_to_graveyard(card_code: String, creature_code: String, owner_team: String, died_turn: int) -> Dictionary:
+	var gid := "G_%s_%d" % [owner_team, _next_grave_uid]
+	_next_grave_uid += 1
+	var entry := {
+		"graveId": gid,
+		"cardCode": card_code,
+		"creatureCode": creature_code,
+		"ownerTeam": owner_team,
+		"diedTurn": died_turn,
+	}
+	graveyard.append(entry)
+	return entry
+
+
+func find_grave_entry(grave_id: String) -> Dictionary:
+	if grave_id.is_empty():
+		return {}
+	for e in graveyard:
+		if str(e.get("graveId", "")) == grave_id:
+			return e
+	return {}
+
+
+func remove_grave_entry(grave_id: String) -> Dictionary:
+	if grave_id.is_empty():
+		return {}
+	for i in range(graveyard.size()):
+		if str(graveyard[i].get("graveId", "")) == grave_id:
+			var removed: Dictionary = graveyard[i]
+			graveyard.remove_at(i)
+			return removed
+	return {}
+
+
+func hydrate_graveyard(raw_entries: Variant) -> void:
+	graveyard.clear()
+	if not (raw_entries is Array):
+		return
+	for item in raw_entries as Array:
+		if item is Dictionary:
+			var d: Dictionary = item
+			graveyard.append({
+				"graveId": str(d.get("graveId", "")),
+				"cardCode": str(d.get("cardCode", "")),
+				"creatureCode": str(d.get("creatureCode", "")),
+				"ownerTeam": str(d.get("ownerTeam", "")),
+				"diedTurn": int(d.get("diedTurn", 0)),
+			})
+
+
+func get_graveyard_ids() -> PackedStringArray:
+	var ids := PackedStringArray()
+	for e in graveyard:
+		ids.append(str(e.get("graveId", "")))
+	return ids
 
 
 func _recycle_discard_into_draw() -> void:

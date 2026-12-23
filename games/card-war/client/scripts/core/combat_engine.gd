@@ -31,12 +31,15 @@ signal creature_immune(creature_id: String, status_type: String)
 signal creature_died(team: String, land_index: int, creature_id: String)
 signal land_status_changed(team: String, land_index: int, statuses: Array)
 signal lands_swapped(team: String, land_a: int, land_b: int)
+signal creature_revived(team: String, land_index: int, grave_id: String, creature: CreatureInstance)
 signal match_ended(winner: String, summary: Dictionary)
 
 var state: GameState
 var turn_manager: TurnManager
 var _rng: RandomNumberGenerator
 var _next_uid: int = 1
+var _grave_def_cache: Dictionary = {}
+var _grave_card_cache: Dictionary = {}
 
 
 func _init(rng_seed: int = -1) -> void:
@@ -367,6 +370,34 @@ func can_cast_spell(
 			if (c_a == null or not c_a.is_alive()) and (c_b == null or not c_b.is_alive()):
 				return {"ok": false, "reason": "Cần có ít nhất 1 quái vật trên 2 Ô Đất để hoán đổi!"}
 
+	# Tiền kiểm tra các bước REVIVE
+	var grave_pick := _parse_grave_selection(clean_ids)
+	for item_r in steps:
+		if not (item_r is Dictionary):
+			continue
+		var step_r: Dictionary = item_r
+		if str(step_r.get("effectType", "")) == "REVIVE":
+			var pool_r := str(step_r.get("revivePool", "SELF")).to_upper()
+			if pool_r.is_empty():
+				pool_r = "SELF"
+			if state.get_summonable_empty_land_indices(team).is_empty():
+				return {"ok": false, "reason": "Không còn Ô Đất trống (chưa bị Phong Ấn) để hồi sinh!"}
+			if not _has_eligible_grave(team, pool_r):
+				return {"ok": false, "reason": "Không có quái vật phù hợp trong Mộ để hồi sinh!"}
+			if grave_pick.is_empty():
+				return {"ok": false, "reason": "Hãy chọn 1 quái vật trong Mộ và 1 Ô Đất trống để hồi sinh!"}
+			var r_land := int(grave_pick["land_index"])
+			if r_land < 0 or r_land >= GameState.LAND_COUNT:
+				return {"ok": false, "reason": "Ô Đất hồi sinh không hợp lệ!"}
+			var r_ls := state.get_land_state(team, r_land)
+			if r_ls != null and r_ls.is_sealed():
+				return {"ok": false, "reason": "Ô Đất đang bị Phong Ấn, không thể hồi sinh lên ô này!"}
+			var r_occ := state.get_creature_at(team, r_land)
+			if r_occ != null and r_occ.is_alive():
+				return {"ok": false, "reason": "Ô Đất đã có quái vật, hãy chọn Ô Đất trống!"}
+			if _find_grave_in_pool(team, pool_r, str(grave_pick["grave_id"])).is_empty():
+				return {"ok": false, "reason": "Quái vật đã chọn không tồn tại trong Mộ hợp lệ!"}
+
 	# Tiền kiểm tra cộng dồn tất cả bước COST
 	var total_pay_hp := 0
 	var claimed_sac_ids: Dictionary = {}
@@ -494,6 +525,7 @@ func cast_spell(
 		"slots": bound_slots,
 		"slot_teams": slot_teams,
 		"slot_land_indices": slot_land_indices,
+		"grave_pick": _parse_grave_selection(clean_ids),
 		"last_damage_dealt": 0,
 		"total_damage_dealt": 0,
 		"last_killed_count": 0,
@@ -1124,7 +1156,7 @@ func _check_no_slot_dead_cast(team: String, spec: Dictionary) -> Dictionary:
 			continue
 		var tm := str(step.get("targetMode", ""))
 		var eff_t := str(step.get("effectType", ""))
-		if tm in ["SELF_PLAYER", "SELF_HERO", "ENEMY_HERO", "ALL_ENEMY_LANDS", "ALL_ALLY_LANDS", "ALL_LANDS"]:
+		if tm in ["SELF_PLAYER", "SELF_HERO", "ENEMY_HERO", "ALL_ENEMY_LANDS", "ALL_ALLY_LANDS", "ALL_LANDS"] or eff_t == "REVIVE":
 			has_global_effect = true
 			break
 		if tm == "ALL_ENEMIES":
@@ -1488,6 +1520,45 @@ func _execute_spell_v2(team: String, card: CardDef, spec: Dictionary, ctx: Dicti
 						_sync_land_auras_for_land(s_team, land_a)
 						_sync_land_auras_for_land(s_team, land_b)
 						lands_swapped.emit(s_team, land_a, land_b)
+			"REVIVE":
+				var g_pick: Dictionary = ctx.get("grave_pick", {}) if ctx.get("grave_pick", {}) is Dictionary else {}
+				if g_pick.is_empty():
+					continue
+				var r_pool := str(step.get("revivePool", "SELF")).to_upper()
+				if r_pool.is_empty():
+					r_pool = "SELF"
+				var r_land := int(g_pick.get("land_index", -1))
+				if r_land < 0 or r_land >= GameState.LAND_COUNT:
+					continue
+				var r_ls := state.get_land_state(team, r_land)
+				if r_ls != null and r_ls.is_sealed():
+					continue
+				var r_occ := state.get_creature_at(team, r_land)
+				if r_occ != null and r_occ.is_alive():
+					continue
+				var g_entry := _remove_grave_in_pool(team, r_pool, str(g_pick.get("grave_id", "")))
+				if g_entry.is_empty():
+					continue
+				var cr_code := str(g_entry.get("creatureCode", ""))
+				var c_def: CreatureDef = _grave_def_cache.get(cr_code, null)
+				if c_def == null:
+					continue
+				var src_card: CardDef = _grave_card_cache.get(str(g_entry.get("cardCode", "")), null)
+				var raw_pct := int(step.get("hpPct", 100))
+				var hp_pct := clampi(raw_pct if raw_pct > 0 else 100, 1, 100)
+				var atk_bonus := int(step.get("atkBonus", 0))
+				var def_bonus := int(step.get("defBonus", 0))
+				var revived := CreatureInstance.new(_gen_uid("C"), team, r_land, c_def, src_card)
+				var rev_hp := maxi(1, int(ceil(float(revived.max_hp) * float(hp_pct) / 100.0)))
+				revived.hp = rev_hp
+				if atk_bonus != 0:
+					revived.atk = maxi(1, revived.atk + atk_bonus)
+				if def_bonus != 0:
+					revived.defense = maxi(0, revived.defense + def_bonus)
+				revived.summoned_this_turn = true
+				state.set_creature_at(team, r_land, revived)
+				_sync_land_auras_for_land(team, r_land)
+				creature_revived.emit(team, r_land, str(g_entry.get("graveId", "")), revived)
 			_:
 				var targets := _resolve_spell_step_targets(team, step, bound_slots, slot_teams, slot_land_indices)
 				var hostile := SpellSpec.is_step_hostile(step)
@@ -1710,9 +1781,57 @@ func _handle_creature_death(c: CreatureInstance, was_silenced: bool = false) -> 
 	var dead_land := c.land_index
 	var dead_team := c.team
 	state.set_creature_at(dead_team, dead_land, null)
+	if c.def != null and not c.def.code.is_empty():
+		_grave_def_cache[c.def.code] = c.def
+	var src_code := ""
+	if c.source_card != null and not c.source_card.code.is_empty():
+		src_code = c.source_card.code
+		_grave_card_cache[src_code] = c.source_card
+	var cr_code := c.def.code if c.def != null else ""
+	state.get_deck(dead_team).add_to_graveyard(src_code, cr_code, dead_team, state.turn_number)
 	if not was_silenced:
 		_trigger_passive_event(c, "ON_DEATH", "")
 	creature_died.emit(dead_team, dead_land, c.id)
+
+
+func _parse_grave_selection(clean_ids: PackedStringArray) -> Dictionary:
+	for raw in clean_ids:
+		var trimmed := raw.strip_edges()
+		if trimmed.to_upper().begins_with("GRAVE:"):
+			var parts := trimmed.split(":")
+			if parts.size() == 3 and not parts[1].is_empty() and parts[2].is_valid_int():
+				return {"grave_id": parts[1], "land_index": int(parts[2])}
+	return {}
+
+
+func _has_eligible_grave(team: String, pool: String) -> bool:
+	if pool == "SELF" or pool == "ANY":
+		if not state.get_deck(team).graveyard.is_empty():
+			return true
+	if pool == "ENEMY" or pool == "ANY":
+		if not state.get_deck(state.get_enemy_team(team)).graveyard.is_empty():
+			return true
+	return false
+
+
+func _find_grave_in_pool(team: String, pool: String, grave_id: String) -> Dictionary:
+	if pool == "SELF" or pool == "ANY":
+		var e := state.get_deck(team).find_grave_entry(grave_id)
+		if not e.is_empty():
+			return e
+	if pool == "ENEMY" or pool == "ANY":
+		return state.get_deck(state.get_enemy_team(team)).find_grave_entry(grave_id)
+	return {}
+
+
+func _remove_grave_in_pool(team: String, pool: String, grave_id: String) -> Dictionary:
+	if pool == "SELF" or pool == "ANY":
+		var e := state.get_deck(team).remove_grave_entry(grave_id)
+		if not e.is_empty():
+			return e
+	if pool == "ENEMY" or pool == "ANY":
+		return state.get_deck(state.get_enemy_team(team)).remove_grave_entry(grave_id)
+	return {}
 
 
 func _check_win_condition() -> bool:

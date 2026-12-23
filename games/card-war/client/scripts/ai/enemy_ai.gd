@@ -99,6 +99,7 @@ static func pick_next_spell(state: GameState, team: String) -> Dictionary:
 		var total_pay_hp := 0
 		var sac_count := 0
 		var has_swap_land := false
+		var revive_pool := ""
 		for s_item in steps:
 			if not (s_item is Dictionary):
 				continue
@@ -106,6 +107,10 @@ static func pick_next_spell(state: GameState, team: String) -> Dictionary:
 			var c_eff := str(s_cost.get("effectType", ""))
 			if c_eff == "SWAP_LAND":
 				has_swap_land = true
+			elif c_eff == "REVIVE":
+				revive_pool = str(s_cost.get("revivePool", "SELF")).to_upper()
+				if revive_pool.is_empty():
+					revive_pool = "SELF"
 			if str(s_cost.get("role", SpellSpec.ROLE_EFFECT)) != SpellSpec.ROLE_COST:
 				continue
 			if c_eff == "PAY_HERO_HP":
@@ -124,7 +129,16 @@ static func pick_next_spell(state: GameState, team: String) -> Dictionary:
 		var picked_ids := PackedStringArray()
 		var slots_ok := true
 		var swap_bonus_score := 0.0
-		if has_swap_land:
+		if not revive_pool.is_empty():
+			var rev_empty := state.get_summonable_empty_land_indices(team)
+			var rev_entry := _pick_ai_revive_entry(state, team, revive_pool)
+			if rev_empty.is_empty() or rev_entry.is_empty():
+				slots_ok = false
+			else:
+				var rev_land := _pick_best_land_to_summon(state, team, rev_empty)
+				picked_ids.append("GRAVE:%s:%d" % [str(rev_entry.get("graveId", "")), rev_land])
+				swap_bonus_score += 28.0
+		elif has_swap_land:
 			var swap_pick := _pick_ai_swap_lands(state, team, slots, steps)
 			if swap_pick.is_empty():
 				slots_ok = false
@@ -163,6 +177,19 @@ static func pick_next_spell(state: GameState, team: String) -> Dictionary:
 			}
 
 	return best
+
+
+static func _pick_ai_revive_entry(state: GameState, team: String, pool: String) -> Dictionary:
+	var cands: Array[Dictionary] = []
+	if pool == "SELF" or pool == "ANY":
+		for e in state.get_deck(team).graveyard:
+			cands.append(e)
+	if pool == "ENEMY" or pool == "ANY":
+		for e in state.get_deck(state.get_enemy_team(team)).graveyard:
+			cands.append(e)
+	if cands.is_empty():
+		return {}
+	return cands[cands.size() - 1]
 
 
 static func _ai_spell_condition_met(state: GameState, team: String, allies: Array[CreatureInstance], spec: Dictionary) -> bool:

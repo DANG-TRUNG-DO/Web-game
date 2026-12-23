@@ -47,7 +47,8 @@ public final class PvpSpellSpec {
             "DAMAGE", "DAMAGE_HERO", "EXECUTE", "HEAL", "HEAL_HERO",
             "STAT_BUFF", "STAT_DEBUFF", "APPLY_STATUS", "CLEANSE", "DISPEL",
             "MODIFY_COOLDOWN", "BOUNCE", "DRAW",
-            "APPLY_LAND_STATUS", "CLEAR_LAND_STATUS", "SWAP_LAND"
+            "APPLY_LAND_STATUS", "CLEAR_LAND_STATUS", "SWAP_LAND",
+            "REVIVE"
     );
 
     public static final Set<String> TARGET_MODES = Set.of(
@@ -347,12 +348,21 @@ public final class PvpSpellSpec {
         if (raw.containsKey("delta")) step.put("delta", asInt(raw.get("delta")));
         if (raw.containsKey("restoreOncePerMatch")) step.put("restoreOncePerMatch", asBool(raw.get("restoreOncePerMatch")));
         if (raw.containsKey("faction")) step.put("faction", normalizeFaction(str(raw.get("faction"))));
+        if ("REVIVE".equals(effType)) {
+            String pool = upper(raw.get("revivePool"), "SELF");
+            if (!"ENEMY".equals(pool) && !"ANY".equals(pool)) pool = "SELF";
+            step.put("revivePool", pool);
+            int rawPct = asInt(raw.get("hpPct"));
+            step.put("hpPct", Math.max(1, Math.min(100, rawPct > 0 ? rawPct : 100)));
+            step.put("atkBonus", asInt(raw.get("atkBonus")));
+            step.put("defBonus", asInt(raw.get("defBonus")));
+        }
         return step;
     }
 
     private static String defaultTargetForEffect(String effType) {
         return switch (effType) {
-            case "DRAW" -> "SELF_PLAYER";
+            case "DRAW", "REVIVE" -> "SELF_PLAYER";
             case "PAY_HERO_HP", "HEAL_HERO" -> "SELF_HERO";
             case "DAMAGE_HERO" -> "ENEMY_HERO";
             default -> "T0";

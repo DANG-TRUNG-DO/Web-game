@@ -276,6 +276,38 @@ public class PvpCombatEngine {
             }
         }
 
+        // Pre-validate REVIVE steps
+        GravePick gravePick = parseGraveSelection(cleanTargetIds);
+        for (Map<String, Object> step : steps) {
+            if ("REVIVE".equals(str(step.get("effectType")))) {
+                String pool = str(step.get("revivePool")).toUpperCase(java.util.Locale.ROOT);
+                if (pool.isEmpty()) pool = "SELF";
+                if (getSummonableEmptyLandIndices(team).isEmpty()) {
+                    return fail("Không còn Ô Đất trống (chưa bị Phong Ấn) để hồi sinh!");
+                }
+                if (!hasEligibleGrave(team, pool)) {
+                    return fail("Không có quái vật phù hợp trong Mộ để hồi sinh!");
+                }
+                if (gravePick == null) {
+                    return fail("Hãy chọn 1 quái vật trong Mộ và 1 Ô Đất trống để hồi sinh!");
+                }
+                int rLand = gravePick.landIndex();
+                if (rLand < 0 || rLand >= LAND_COUNT) {
+                    return fail("Ô Đất hồi sinh không hợp lệ!");
+                }
+                PvpLandState rLs = getLandState(team, rLand);
+                if (rLs != null && rLs.isSealed()) {
+                    return fail("Ô Đất đang bị Phong Ấn, không thể hồi sinh lên ô này!");
+                }
+                if (getCreatureAt(team, rLand) != null && getCreatureAt(team, rLand).isAlive()) {
+                    return fail("Ô Đất đã có quái vật, hãy chọn Ô Đất trống!");
+                }
+                if (findGraveEntryInPool(team, pool, gravePick.graveId()) == null) {
+                    return fail("Quái vật đã chọn không tồn tại trong Mộ hợp lệ!");
+                }
+            }
+        }
+
         // Pre-validate all COST steps cumulatively
         int totalPayHpCost = 0;
         java.util.Set<String> claimedSacIds = new java.util.HashSet<>();
@@ -402,6 +434,7 @@ public class PvpCombatEngine {
         ));
 
         SpellContext ctx = new SpellContext(boundSlots, slotTeams, slotLandIndices);
+        ctx.gravePick = gravePick;
         executeSpellV2(team, card, spec, ctx, events);
         checkWinCondition(events);
         return new ActionOutcome(true, "", events);
@@ -1007,6 +1040,7 @@ public class PvpCombatEngine {
         int lastKilledCount = 0;
         boolean anyKilled = false;
         int lastRemovedStatusCount = 0;
+        GravePick gravePick = null;
 
         SpellContext(Map<String, String> slots, Map<String, String> slotTeams, Map<String, Integer> slotLandIndices) {
             this.slots = slots;
@@ -1388,6 +1422,41 @@ public class PvpCombatEngine {
                         }
                     }
                 }
+                case "REVIVE" -> {
+                    if (ctx.gravePick == null) break;
+                    String pool = str(step.get("revivePool")).toUpperCase(java.util.Locale.ROOT);
+                    if (pool.isEmpty()) pool = "SELF";
+                    int rLand = ctx.gravePick.landIndex();
+                    if (rLand < 0 || rLand >= LAND_COUNT) break;
+                    PvpLandState rLs = getLandState(team, rLand);
+                    if (rLs != null && rLs.isSealed()) break;
+                    if (getCreatureAt(team, rLand) != null && getCreatureAt(team, rLand).isAlive()) break;
+                    PvpDeckManager.GraveEntry gEntry = removeGraveEntryInPool(team, pool, ctx.gravePick.graveId());
+                    if (gEntry == null) break;
+                    CreatureDefinition cDef = creatureCatalog.get(gEntry.creatureCode());
+                    if (cDef == null) break;
+                    int rawPct = asInt(step.get("hpPct"));
+                    int hpPct = Math.max(1, Math.min(100, rawPct > 0 ? rawPct : 100));
+                    int atkBonus = asInt(step.get("atkBonus"));
+                    int defBonus = asInt(step.get("defBonus"));
+                    PvpCreatureInstance revived = new PvpCreatureInstance(
+                            "C_" + (nextUid++), team, rLand, cDef, gEntry.cardCode()
+                    );
+                    int revHp = Math.max(1, (revived.getMaxHp() * hpPct + 99) / 100);
+                    revived.setHp(revHp);
+                    if (atkBonus != 0) revived.setAtk(Math.max(1, revived.getAtk() + atkBonus));
+                    if (defBonus != 0) revived.setDefense(Math.max(0, revived.getDefense() + defBonus));
+                    revived.setSummonedThisTurn(true);
+                    setCreatureAt(team, rLand, revived);
+                    syncLandAurasForLand(team, rLand);
+                    events.add(Map.of(
+                            "event", "CREATURE_REVIVED",
+                            "team", team,
+                            "landIndex", rLand,
+                            "graveId", gEntry.graveId(),
+                            "creature", revived.toSnapshotMap()
+                    ));
+                }
                 default -> {
                     List<PvpCreatureInstance> targets = resolveSpellStepTargets(team, step, ctx.slots, ctx.slotTeams, ctx.slotLandIndices);
                     boolean hostile = PvpSpellSpec.isStepHostile(step);
@@ -1656,10 +1725,21 @@ public class PvpCombatEngine {
 
     private void handleCreatureDeath(PvpCreatureInstance c, boolean wasSilenced, List<Map<String, Object>> events) {
         setCreatureAt(c.getTeam(), c.getLandIndex(), null);
+        String srcCode = c.getSourceCardCode() != null ? c.getSourceCardCode() : "";
+        String crCode = c.getDef() != null ? c.getDef().getCode() : "";
+        PvpDeckManager.GraveEntry gEntry = getDeck(c.getTeam()).addToGraveyard(srcCode, crCode, c.getTeam(), turnNumber);
         if (!wasSilenced) {
             triggerPassiveEvent(c, "ON_DEATH", "", events);
         }
-        events.add(Map.of("event", "CREATURE_DIED", "team", c.getTeam(), "landIndex", c.getLandIndex(), "creatureId", c.getId()));
+        events.add(Map.of(
+                "event", "CREATURE_DIED",
+                "team", c.getTeam(),
+                "landIndex", c.getLandIndex(),
+                "creatureId", c.getId(),
+                "graveId", gEntry.graveId(),
+                "cardCode", srcCode,
+                "creatureCode", crCode
+        ));
     }
 
     private boolean checkWinCondition(List<Map<String, Object>> events) {
@@ -1725,6 +1805,8 @@ public class PvpCombatEngine {
         snap.put("enemyLands", oppLandsSnap);
         snap.put("myLandStates", myLandStatesSnap);
         snap.put("enemyLandStates", oppLandStatesSnap);
+        snap.put("myGraveyard", myDeck.toGraveyardSnapshot());
+        snap.put("enemyGraveyard", oppDeck.toGraveyardSnapshot());
         snap.put("cardsPlayedCount", cardsPlayedCount);
         snap.put("stateHash", computeStateHashFor(viewerTeam));
         return snap;
@@ -1739,7 +1821,7 @@ public class PvpCombatEngine {
         PvpDeckManager myDeck = getDeck(viewerTeam);
         PvpDeckManager oppDeck = getDeck(enemyTeam);
 
-        StringBuilder sb = new StringBuilder(320);
+        StringBuilder sb = new StringBuilder(384);
         sb.append(viewerTeam).append('|').append(turnNumber).append('|').append(activeTeam)
                 .append('|').append(currentStep.name())
                 .append('|').append(getHeroHp(viewerTeam)).append('|').append(getHeroHp(enemyTeam))
@@ -1758,6 +1840,8 @@ public class PvpCombatEngine {
             PvpLandState ls = getLandState(enemyTeam, i);
             sb.append('|').append(ls != null ? ls.toHashToken() : "_");
         }
+        sb.append('|').append(String.join(",", myDeck.getGraveyardIds()));
+        sb.append('|').append(String.join(",", oppDeck.getGraveyardIds()));
         sb.append('|').append(String.join(",", myDeck.getHandInstanceIds()));
         sb.append('|').append(oppDeck.getHand().size());
         try {
@@ -1891,6 +1975,72 @@ public class PvpCombatEngine {
                 }
             }
         }
+    }
+
+    public record GravePick(String graveId, int landIndex) {}
+
+    private static GravePick parseGraveSelection(List<String> targetIds) {
+        if (targetIds == null) return null;
+        for (String raw : targetIds) {
+            if (raw == null) continue;
+            String trimmed = raw.trim();
+            if (trimmed.toUpperCase(java.util.Locale.ROOT).startsWith("GRAVE:")) {
+                String[] parts = trimmed.split(":");
+                if (parts.length == 3 && !parts[1].isBlank()) {
+                    try {
+                        int idx = Integer.parseInt(parts[2]);
+                        return new GravePick(parts[1], idx);
+                    } catch (NumberFormatException ignored) {
+                        return null;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    public List<Integer> getSummonableEmptyLandIndices(String team) {
+        List<Integer> out = new ArrayList<>();
+        for (int i = 0; i < LAND_COUNT; i++) {
+            PvpCreatureInstance c = getCreatureAt(team, i);
+            PvpLandState ls = getLandState(team, i);
+            if ((c == null || !c.isAlive()) && (ls == null || !ls.isSealed())) {
+                out.add(i);
+            }
+        }
+        return out;
+    }
+
+    private boolean hasEligibleGrave(String casterTeam, String pool) {
+        if ("SELF".equals(pool) || "ANY".equals(pool)) {
+            if (!getDeck(casterTeam).getGraveyard().isEmpty()) return true;
+        }
+        if ("ENEMY".equals(pool) || "ANY".equals(pool)) {
+            if (!getDeck(getEnemyTeam(casterTeam)).getGraveyard().isEmpty()) return true;
+        }
+        return false;
+    }
+
+    private PvpDeckManager.GraveEntry findGraveEntryInPool(String casterTeam, String pool, String graveId) {
+        if ("SELF".equals(pool) || "ANY".equals(pool)) {
+            PvpDeckManager.GraveEntry e = getDeck(casterTeam).findGraveEntry(graveId);
+            if (e != null) return e;
+        }
+        if ("ENEMY".equals(pool) || "ANY".equals(pool)) {
+            return getDeck(getEnemyTeam(casterTeam)).findGraveEntry(graveId);
+        }
+        return null;
+    }
+
+    private PvpDeckManager.GraveEntry removeGraveEntryInPool(String casterTeam, String pool, String graveId) {
+        if ("SELF".equals(pool) || "ANY".equals(pool)) {
+            PvpDeckManager.GraveEntry e = getDeck(casterTeam).removeGraveEntry(graveId);
+            if (e != null) return e;
+        }
+        if ("ENEMY".equals(pool) || "ANY".equals(pool)) {
+            return getDeck(getEnemyTeam(casterTeam)).removeGraveEntry(graveId);
+        }
+        return null;
     }
 
     private static ActionOutcome fail(String reason) { return new ActionOutcome(false, reason, List.of()); }

@@ -297,6 +297,11 @@ func apply_snapshot(snap: Dictionary) -> void:
 			else:
 				e_ls.clear_all()
 
+	if st.player_deck != null:
+		st.player_deck.hydrate_graveyard(snap.get("myGraveyard", []))
+	if st.enemy_deck != null:
+		st.enemy_deck.hydrate_graveyard(snap.get("enemyGraveyard", []))
+
 	var expected_hash := str(snap.get("stateHash", ""))
 	if not expected_hash.is_empty() and not _hand_instance_ids.is_empty():
 		var local_hash := compute_local_state_hash(str(snap.get("activeTeam", "")), step_str)
@@ -329,6 +334,8 @@ func compute_local_state_hash(server_active_team: String, server_step: String) -
 	for i in range(GameState.LAND_COUNT):
 		var ls_e := st.get_land_state(GameState.TEAM_ENEMY, i)
 		parts.append("_" if ls_e == null else ls_e.to_hash_token())
+	parts.append(",".join(st.player_deck.get_graveyard_ids()) if st.player_deck != null else "")
+	parts.append(",".join(st.enemy_deck.get_graveyard_ids()) if st.enemy_deck != null else "")
 	parts.append(",".join(PackedStringArray(_hand_instance_ids)))
 	parts.append(str(_enemy_hand_count))
 	var canonical := "|".join(parts)
@@ -544,6 +551,14 @@ func enqueue_events(events: Array) -> void:
 					"team": team_to_local(str(ev.get("team", ""))),
 					"land_a": int(ev.get("landA", 0)),
 					"land_b": int(ev.get("landB", 0)),
+				})
+			"CREATURE_REVIVED":
+				anim_enqueued.emit({
+					"type": "pvp_revive",
+					"team": team_to_local(str(ev.get("team", ""))),
+					"land_index": int(ev.get("landIndex", 0)),
+					"grave_id": str(ev.get("graveId", "")),
+					"creature": ev.get("creature", {}),
 				})
 			"CREATURE_DIED":
 				anim_enqueued.emit({"type": "death", "creature_id": str(ev.get("creatureId", ""))})

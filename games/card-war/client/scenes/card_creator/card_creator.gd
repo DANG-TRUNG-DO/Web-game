@@ -372,6 +372,7 @@ const SPELL_PRESETS := [
 	{"code": "LAND_SEAL", "label": "Ô Đất: Phong Ấn Đất Địch"},
 	{"code": "LAND_HAZARD", "label": "Ô Đất: Đầm Lầy Độc Địa"},
 	{"code": "LAND_BLESS_SWAP", "label": "Ô Đất: Thánh Địa & Đổi Chỗ"},
+	{"code": "REVIVE", "label": "Hồi Sinh: Gọi Quái Từ Mộ"},
 ]
 
 
@@ -1848,7 +1849,7 @@ func _default_spell_step_for_type(eff_type: String, role: String = "EFFECT", def
 	var tm := default_tm
 	var has_t0 := _sp_t0_opt != null and _sp_t0_opt.selected > 0
 	match eff_type:
-		"DRAW":
+		"DRAW", "REVIVE":
 			tm = "SELF_PLAYER"
 		"PAY_HERO_HP", "HEAL_HERO":
 			tm = "SELF_HERO"
@@ -1915,6 +1916,11 @@ func _default_spell_step_for_type(eff_type: String, role: String = "EFFECT", def
 			step["landStatus"] = "DEBUFF"
 		"SWAP_LAND":
 			pass
+		"REVIVE":
+			step["revivePool"] = "SELF"
+			step["hpPct"] = 100
+			step["atkBonus"] = 0
+			step["defBonus"] = 0
 	return step
 
 
@@ -2023,6 +2029,16 @@ func _apply_spell_preset(code: String, do_refresh: bool = true) -> void:
 				"steps": [
 					{"role": "EFFECT", "runIf": "ALWAYS", "effectType": "APPLY_LAND_STATUS", "targetMode": "T0", "landStatus": "LAND_BLESSING", "turns": 3, "value": 4, "stat": "ATK"},
 					{"role": "EFFECT", "runIf": "ALWAYS", "effectType": "SWAP_LAND", "targetMode": "T0"},
+				],
+			}
+		"REVIVE":
+			preset_spec = {
+				"schemaVersion": 2,
+				"vfxStyle": "HOLY",
+				"castCondition": {"type": "NONE", "value": 0, "faction": ""},
+				"targetSlots": [],
+				"steps": [
+					{"role": "EFFECT", "runIf": "ALWAYS", "effectType": "REVIVE", "targetMode": "SELF_PLAYER", "revivePool": "SELF", "hpPct": 80, "atkBonus": 2, "defBonus": 0},
 				],
 			}
 		_:
@@ -2622,6 +2638,33 @@ func _build_single_spell_step_card(idx: int, step: Dictionary) -> PanelContainer
 			sw_hint.add_theme_font_size_override("font_size", 11)
 			sw_hint.add_theme_color_override("font_color", Color(0.28, 0.34, 0.48))
 			params.add_child(sw_hint)
+		"REVIVE":
+			var rp_opt := OptionButton.new()
+			rp_opt.custom_minimum_size = Vector2(150, 28)
+			for po in [["SELF", "Mộ Phe Ta"], ["ENEMY", "Mộ Đối Thủ"], ["ANY", "Cả 2 Mộ"]]:
+				rp_opt.add_item(str(po[1]))
+				rp_opt.set_item_metadata(rp_opt.item_count - 1, str(po[0]))
+			_select_opt_by_meta(rp_opt, str(step.get("revivePool", "SELF")).to_upper())
+			rp_opt.item_selected.connect(func(sel: int):
+				_spell_steps_data[idx]["revivePool"] = str(rp_opt.get_item_metadata(sel))
+				_refresh_preview()
+			)
+			params.add_child(rp_opt)
+			var w_hp := _add_compact_spin_wrap(params, "% HP hồi sinh:", 1, 100, clampi(int(step.get("hpPct", 100)), 1, 100))
+			(w_hp["spin"] as SpinBox).value_changed.connect(func(v: float):
+				_spell_steps_data[idx]["hpPct"] = int(v)
+				_refresh_preview()
+			)
+			var w_ra := _add_compact_spin_wrap(params, "+ATK:", -10, 30, int(step.get("atkBonus", 0)))
+			(w_ra["spin"] as SpinBox).value_changed.connect(func(v: float):
+				_spell_steps_data[idx]["atkBonus"] = int(v)
+				_refresh_preview()
+			)
+			var w_rd := _add_compact_spin_wrap(params, "+DEF:", -10, 30, int(step.get("defBonus", 0)))
+			(w_rd["spin"] as SpinBox).value_changed.connect(func(v: float):
+				_spell_steps_data[idx]["defBonus"] = int(v)
+				_refresh_preview()
+			)
 	return panel
 
 
