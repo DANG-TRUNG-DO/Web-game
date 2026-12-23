@@ -70,9 +70,12 @@ func get_effective_atk() -> int:
 			last_set_val = int(m.get("value", 0))
 		else:
 			add_sum += int(m.get("value", 0))
+	var chill_pen := 0
+	if has_status(StatusRegistry.CHILL):
+		chill_pen = get_status_value(StatusRegistry.CHILL, StatusRegistry.get_default_value(StatusRegistry.CHILL))
 	if has_set:
-		return maxi(1, last_set_val)
-	return maxi(1, atk + temp_atk_bonus_this_turn + add_sum)
+		return maxi(1, last_set_val - chill_pen)
+	return maxi(1, atk + temp_atk_bonus_this_turn + add_sum - chill_pen)
 
 
 func get_effective_defense() -> int:

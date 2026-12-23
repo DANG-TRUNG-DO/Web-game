@@ -500,4 +500,88 @@ class PvpPhase3LandSystemTest {
         assertThat(c1.getHp()).isEqualTo(28);
         assertThat(engine.getLandState(PvpCombatEngine.TEAM_HOST, 0).getStatuses().get(0).turns).isEqualTo(1);
     }
+
+    @Test
+    void wetChillShockMechanicsAndLandPropagation() {
+        assertThat(PvpStatusRegistry.isElemental(PvpStatusRegistry.WET)).isTrue();
+        assertThat(PvpStatusRegistry.isElemental(PvpStatusRegistry.CHILL)).isTrue();
+        assertThat(PvpStatusRegistry.isElemental(PvpStatusRegistry.SHOCK)).isTrue();
+
+        CreatureDefinition unit = makeCreature("unit", "ĐỒNG BẰNG", 40, 10, 5);
+        CardDefinition cUnit = makeMonsterCard("c_unit", "unit");
+        CardDefinition wetLandSpell = makeSpellCard("spl_wet_land", 0, Map.of(
+                "schemaVersion", 2,
+                "vfxStyle", "ICE",
+                "targetSlots", List.of(Map.of("id", "T0", "filter", "ALLY_LAND", "label", "1 Ô Đất Ta", "distinct", false)),
+                "steps", List.of(step("role", "EFFECT", "effectType", "APPLY_LAND_STATUS", "targetMode", "T0", "landStatus", "WET", "turns", 2))
+        ));
+        CardDefinition chillLandSpell = makeSpellCard("spl_chill_land", 0, Map.of(
+                "schemaVersion", 2,
+                "vfxStyle", "ICE",
+                "targetSlots", List.of(Map.of("id", "T0", "filter", "ALLY_LAND", "label", "1 Ô Đất Ta", "distinct", false)),
+                "steps", List.of(step("role", "EFFECT", "effectType", "APPLY_LAND_STATUS", "targetMode", "T0", "landStatus", "CHILL", "turns", 2, "value", 3))
+        ));
+        CardDefinition shockLandSpell = makeSpellCard("spl_shock_land", 0, Map.of(
+                "schemaVersion", 2,
+                "vfxStyle", "LIGHTNING",
+                "targetSlots", List.of(Map.of("id", "T0", "filter", "ALLY_LAND", "label", "1 Ô Đất Ta", "distinct", false)),
+                "steps", List.of(step("role", "EFFECT", "effectType", "APPLY_LAND_STATUS", "targetMode", "T0", "landStatus", "SHOCK", "turns", 2, "value", 2))
+        ));
+
+        Map<String, CardDefinition> cards = Map.of(
+                "c_unit", cUnit,
+                "spl_wet_land", wetLandSpell,
+                "spl_chill_land", chillLandSpell,
+                "spl_shock_land", shockLandSpell
+        );
+        List<CardDefinition> deck = new ArrayList<>();
+        for (int i = 0; i < 10; i++) deck.add(cUnit);
+
+        PvpCombatEngine engine = newEngine(Map.of("unit", unit), cards, deck);
+        int u0 = putCardInHand(engine, PvpCombatEngine.TEAM_HOST, cUnit);
+        assertThat(engine.summonCreature(PvpCombatEngine.TEAM_HOST, u0, 0).ok()).isTrue();
+        int u1 = putCardInHand(engine, PvpCombatEngine.TEAM_HOST, cUnit);
+        assertThat(engine.summonCreature(PvpCombatEngine.TEAM_HOST, u1, 1).ok()).isTrue();
+        int u2 = putCardInHand(engine, PvpCombatEngine.TEAM_HOST, cUnit);
+        assertThat(engine.summonCreature(PvpCombatEngine.TEAM_HOST, u2, 2).ok()).isTrue();
+
+        PvpCreatureInstance c0 = engine.getCreatureAt(PvpCombatEngine.TEAM_HOST, 0);
+        PvpCreatureInstance c1 = engine.getCreatureAt(PvpCombatEngine.TEAM_HOST, 1);
+        PvpCreatureInstance c2 = engine.getCreatureAt(PvpCombatEngine.TEAM_HOST, 2);
+
+        // Apply WET to land 0 (value=0, ticks at TURN_END)
+        int wIdx = putCardInHand(engine, PvpCombatEngine.TEAM_HOST, wetLandSpell);
+        assertThat(engine.castSpell(PvpCombatEngine.TEAM_HOST, wIdx, "", List.of("LAND:ALLY:0")).ok()).isTrue();
+        assertThat(engine.getLandState(PvpCombatEngine.TEAM_HOST, 0).getStatuses().get(0).value).isEqualTo(0);
+        assertThat(c0.hasStatus(PvpStatusRegistry.WET)).isTrue();
+
+        // Apply CHILL(-3 ATK) to land 1 -> c1 ATK drops from 10 to 7 immediately
+        int chIdx = putCardInHand(engine, PvpCombatEngine.TEAM_HOST, chillLandSpell);
+        assertThat(engine.castSpell(PvpCombatEngine.TEAM_HOST, chIdx, "", List.of("LAND:ALLY:1")).ok()).isTrue();
+        assertThat(c1.hasStatus(PvpStatusRegistry.CHILL)).isTrue();
+        assertThat(c1.getEffectiveAtk()).isEqualTo(7);
+
+        // Apply SHOCK(2 DoT, +1 CD) to land 2 -> c2 gets SHOCK; give c2 cooldown 1 to verify disruption
+        c2.setSkillCooldownLeft(1);
+        int shIdx = putCardInHand(engine, PvpCombatEngine.TEAM_HOST, shockLandSpell);
+        assertThat(engine.castSpell(PvpCombatEngine.TEAM_HOST, shIdx, "", List.of("LAND:ALLY:2")).ok()).isTrue();
+        assertThat(c2.hasStatus(PvpStatusRegistry.SHOCK)).isTrue();
+
+        // End host turn: WET & CHILL tick down on TURN_END (2 -> 1), SHOCK stays 2
+        assertThat(engine.endTurn(PvpCombatEngine.TEAM_HOST).ok()).isTrue();
+        assertThat(engine.getLandState(PvpCombatEngine.TEAM_HOST, 0).getStatuses().get(0).turns).isEqualTo(1);
+        assertThat(engine.getLandState(PvpCombatEngine.TEAM_HOST, 1).getStatuses().get(0).turns).isEqualTo(1);
+        assertThat(engine.getLandState(PvpCombatEngine.TEAM_HOST, 2).getStatuses().get(0).turns).isEqualTo(2);
+
+        // Guest ends turn -> Host turn starts: SHOCK deals 2 piercing DoT and adds +1 CD (1 - 1 + 1 = 1)
+        assertThat(engine.endTurn(PvpCombatEngine.TEAM_GUEST).ok()).isTrue();
+        assertThat(c2.getHp()).isEqualTo(38);
+        assertThat(c2.getSkillCooldownLeft()).isEqualTo(1);
+        assertThat(engine.getLandState(PvpCombatEngine.TEAM_HOST, 2).getStatuses().get(0).turns).isEqualTo(1);
+
+        // Cleanse CHILL from c1 -> ATK restores to 10 immediately
+        PvpEffectResolver.cleanseDebuffs(c1, "ELEMENTAL", 0);
+        assertThat(c1.hasStatus(PvpStatusRegistry.CHILL)).isFalse();
+        assertThat(c1.getEffectiveAtk()).isEqualTo(10);
+    }
 }

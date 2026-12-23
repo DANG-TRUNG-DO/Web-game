@@ -19,6 +19,9 @@ const BLOCK_HEAL := "HEAL"
 
 const BURN := "BURN"
 const POISON := "POISON"
+const WET := "WET"
+const CHILL := "CHILL"
+const SHOCK := "SHOCK"
 const REGEN := "REGEN"
 const STUN := "STUN"
 const DISARM := "DISARM"
@@ -61,6 +64,42 @@ static func _ensure_init() -> void:
 			"label": "ĐỘC",
 			"floating_text": "TRÚNG ĐỘC!",
 			"color": Color(0.56, 0.94, 0.34),
+		},
+		WET: {
+			"code": WET,
+			"polarity": POLARITY_DEBUFF,
+			"tick_timing": TICK_TURN_END,
+			"tags": ["WATER", "ELEMENTAL", "DEBUFF"],
+			"blocks": [],
+			"input_fields": ["turns"],
+			"default_value": 0,
+			"label": "ƯỚT",
+			"floating_text": "BỊ ƯỚT!",
+			"color": Color(0.24, 0.72, 1.0),
+		},
+		CHILL: {
+			"code": CHILL,
+			"polarity": POLARITY_DEBUFF,
+			"tick_timing": TICK_TURN_END,
+			"tags": ["ICE", "STAT_DEBUFF", "ELEMENTAL", "DEBUFF"],
+			"blocks": [],
+			"input_fields": ["turns", "value"],
+			"default_value": 2,
+			"label": "GIÁ LẠNH",
+			"floating_text": "GIÁ LẠNH!",
+			"color": Color(0.58, 0.90, 1.0),
+		},
+		SHOCK: {
+			"code": SHOCK,
+			"polarity": POLARITY_DEBUFF,
+			"tick_timing": TICK_TURN_START,
+			"tags": ["DOT", "ELECTRIC", "ELEMENTAL", "DEBUFF"],
+			"blocks": [],
+			"input_fields": ["turns", "value"],
+			"default_value": 2,
+			"label": "NHIỄM ĐIỆN",
+			"floating_text": "NHIỄM ĐIỆN!",
+			"color": Color(0.98, 0.90, 0.30),
 		},
 		REGEN: {
 			"code": REGEN,

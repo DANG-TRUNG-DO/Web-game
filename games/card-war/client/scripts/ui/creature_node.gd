@@ -653,6 +653,9 @@ func play_hit_anim(hp_dmg: int, shield_abs: int, source_type: String, fx_layer: 
 		elif source_type == "POISON":
 			prefix = "ĐỘC "
 			col = Color(0.68, 0.38, 1.0)
+		elif source_type == "SHOCK":
+			prefix = "ĐIỆN "
+			col = Color(0.98, 0.90, 0.30)
 		FloatingText.spawn(fx_layer, fx_pos + Vector2(0, -28), "%s-%d" % [prefix, hp_dmg], col)
 
 	var knock_y := -15.0 if (creature != null and creature.team == GameState.TEAM_ENEMY) else 15.0

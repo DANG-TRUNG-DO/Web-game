@@ -21,10 +21,26 @@ public final class PvpReactionSystem {
             String incomingStatus,
             int bonusDamage,
             boolean consumeExisting,
+            boolean consumeIncoming,
+            int splashDamage,
             String applyStatus,
             int applyTurns,
             int applyValue
-    ) {}
+    ) {
+        public ReactionRule(
+                String id,
+                String labelVi,
+                String existingStatus,
+                String incomingStatus,
+                int bonusDamage,
+                boolean consumeExisting,
+                String applyStatus,
+                int applyTurns,
+                int applyValue
+        ) {
+            this(id, labelVi, existingStatus, incomingStatus, bonusDamage, consumeExisting, false, 0, applyStatus, applyTurns, applyValue);
+        }
+    }
 
     public record QueuedReaction(
             ReactionRule rule,
@@ -63,6 +79,110 @@ public final class PvpReactionSystem {
                     false,
                     "",
                     0,
+                    0
+            ),
+            new ReactionRule(
+                    "VAPORIZE",
+                    "Bốc Hơi",
+                    PvpStatusRegistry.WET,
+                    PvpStatusRegistry.BURN,
+                    6,
+                    true,
+                    true,
+                    0,
+                    "",
+                    0,
+                    0
+            ),
+            new ReactionRule(
+                    "VAPORIZE",
+                    "Bốc Hơi",
+                    PvpStatusRegistry.BURN,
+                    PvpStatusRegistry.WET,
+                    6,
+                    true,
+                    true,
+                    0,
+                    "",
+                    0,
+                    0
+            ),
+            new ReactionRule(
+                    "FREEZE",
+                    "Đóng Băng",
+                    PvpStatusRegistry.WET,
+                    PvpStatusRegistry.CHILL,
+                    3,
+                    true,
+                    false,
+                    0,
+                    PvpStatusRegistry.STUN,
+                    1,
+                    0
+            ),
+            new ReactionRule(
+                    "FREEZE",
+                    "Đóng Băng",
+                    PvpStatusRegistry.CHILL,
+                    PvpStatusRegistry.WET,
+                    3,
+                    false,
+                    true,
+                    0,
+                    PvpStatusRegistry.STUN,
+                    1,
+                    0
+            ),
+            new ReactionRule(
+                    "ELECTRO_CHARGE",
+                    "Điện Giật",
+                    PvpStatusRegistry.WET,
+                    PvpStatusRegistry.SHOCK,
+                    6,
+                    false,
+                    false,
+                    3,
+                    PvpStatusRegistry.SKILL_LOCK,
+                    1,
+                    0
+            ),
+            new ReactionRule(
+                    "ELECTRO_CHARGE",
+                    "Điện Giật",
+                    PvpStatusRegistry.SHOCK,
+                    PvpStatusRegistry.WET,
+                    6,
+                    false,
+                    false,
+                    3,
+                    PvpStatusRegistry.SKILL_LOCK,
+                    1,
+                    0
+            ),
+            new ReactionRule(
+                    "MELT",
+                    "Tan Chảy",
+                    PvpStatusRegistry.CHILL,
+                    PvpStatusRegistry.BURN,
+                    6,
+                    true,
+                    true,
+                    0,
+                    PvpStatusRegistry.WET,
+                    2,
+                    0
+            ),
+            new ReactionRule(
+                    "MELT",
+                    "Tan Chảy",
+                    PvpStatusRegistry.BURN,
+                    PvpStatusRegistry.CHILL,
+                    6,
+                    true,
+                    true,
+                    0,
+                    PvpStatusRegistry.WET,
+                    2,
                     0
             )
     );

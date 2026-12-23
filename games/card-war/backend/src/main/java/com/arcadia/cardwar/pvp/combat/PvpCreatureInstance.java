@@ -118,10 +118,14 @@ public class PvpCreatureInstance {
                 addSum += m.value;
             }
         }
-        if (hasSet) {
-            return Math.max(1, lastSetVal);
+        int chillPen = 0;
+        if (hasStatus(PvpStatusRegistry.CHILL)) {
+            chillPen = getStatusValue(PvpStatusRegistry.CHILL, PvpStatusRegistry.getDefaultValue(PvpStatusRegistry.CHILL));
         }
-        return Math.max(1, atk + tempAtkBonusThisTurn + addSum);
+        if (hasSet) {
+            return Math.max(1, lastSetVal - chillPen);
+        }
+        return Math.max(1, atk + tempAtkBonusThisTurn + addSum - chillPen);
     }
 
     public int getEffectiveDefense() {

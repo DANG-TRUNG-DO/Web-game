@@ -132,7 +132,10 @@ func apply_status(status_type: String, turns: int, value: int = 0, stat: String 
 	elif StatusRegistry.is_elemental(norm):
 		norm_stat = ""
 		var def_val := StatusRegistry.get_default_value(norm)
-		eff_val = maxi(1, value if value > 0 else def_val)
+		if def_val > 0:
+			eff_val = maxi(1, value if value > 0 else def_val)
+		else:
+			eff_val = 0
 	else:
 		norm_stat = ""
 		eff_val = 0
@@ -198,7 +201,7 @@ func tick_turn_start() -> Dictionary:
 			var updated := s.duplicate(true)
 			updated["turns"] = left
 			kept.append(updated)
-		elif StatusRegistry.is_elemental(st_type):
+		elif StatusRegistry.is_elemental(st_type) and StatusRegistry.get_tick_timing(st_type) == StatusRegistry.TICK_TURN_START:
 			var left_e := _i(s.get("turns", 0)) - 1
 			changed = true
 			if left_e <= 0:
@@ -219,7 +222,7 @@ func tick_turn_end() -> bool:
 	var kept: Array[Dictionary] = []
 	for s in statuses:
 		var st_type := _upper(s.get("type", ""))
-		if st_type == LAND_SEAL or st_type == LAND_BLESSING:
+		if st_type == LAND_SEAL or st_type == LAND_BLESSING or (StatusRegistry.is_elemental(st_type) and StatusRegistry.get_tick_timing(st_type) == StatusRegistry.TICK_TURN_END):
 			var left := _i(s.get("turns", 0)) - 1
 			changed = true
 			if left <= 0:

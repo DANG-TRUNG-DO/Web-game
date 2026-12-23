@@ -1061,7 +1061,7 @@ public class PvpCombatEngine {
         if (durMode.isEmpty()) durMode = "TURNS";
         String statusType = str(spec.get("status"));
         int statusTurns = Math.max(1, asInt(spec.get("statusTurns")));
-        int statusVal = Math.max(1, asInt(spec.get("statusValue")));
+        int statusVal = Math.max(0, asInt(spec.get("statusValue")));
 
         if ("ENEMY_HERO".equals(targetMode)) {
             if ("DAMAGE_DEBUFF".equals(effType) && hpVal > 0) {
@@ -1900,14 +1900,19 @@ public class PvpCombatEngine {
             // Trigger data-driven status reactions through bounded FIFO queue
             java.util.Deque<PvpReactionSystem.QueuedReaction> rQueue = PvpReactionSystem.createInitialQueue(target, normType);
             int processed = 0;
+            String targetTeam = target.getTeam();
+            int targetLand = target.getLandIndex();
             while (!rQueue.isEmpty() && target.isAlive() && processed < PvpReactionSystem.MAX_REACTION_DEPTH) {
                 PvpReactionSystem.QueuedReaction qr = rQueue.pollFirst();
                 PvpReactionSystem.ReactionRule rule = qr.rule();
                 if (qr.depth() > PvpReactionSystem.MAX_REACTION_DEPTH) break;
-                if (!target.hasStatus(rule.existingStatus())) continue;
+                if (!target.hasStatus(rule.existingStatus()) || !target.hasStatus(rule.incomingStatus())) continue;
                 processed++;
                 if (rule.consumeExisting()) {
                     target.removeStatus(rule.existingStatus());
+                }
+                if (rule.consumeIncoming()) {
+                    target.removeStatus(rule.incomingStatus());
                 }
                 events.add(Map.of(
                         "event", "REACTION_TRIGGERED",
@@ -1918,6 +1923,16 @@ public class PvpCombatEngine {
                 ));
                 if (rule.bonusDamage() > 0) {
                     applyDamageWithEventResult(target, rule.bonusDamage(), true, "REACTION", events);
+                }
+                if (rule.splashDamage() > 0) {
+                    for (int adjIdx : new int[]{targetLand - 1, targetLand + 1}) {
+                        if (adjIdx >= 0 && adjIdx < LAND_COUNT) {
+                            PvpCreatureInstance adj = getCreatureAt(targetTeam, adjIdx);
+                            if (adj != null && adj.isAlive()) {
+                                applyDamageWithEventResult(adj, rule.splashDamage(), true, "REACTION", events);
+                            }
+                        }
+                    }
                 }
                 if (target.isAlive() && rule.applyStatus() != null && !rule.applyStatus().isBlank() && qr.depth() < PvpReactionSystem.MAX_REACTION_DEPTH) {
                     PvpEffectResolver.StatusApplyResult chained = PvpEffectResolver.applyStatus(target, rule.applyStatus(), rule.applyTurns(), rule.applyValue(), 0);

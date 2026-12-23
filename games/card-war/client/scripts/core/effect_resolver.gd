@@ -18,7 +18,7 @@ static func normalize_channel(channel: String) -> String:
 			return CHANNEL_COMBAT_ATTACK
 		"SKILL":
 			return CHANNEL_ACTIVE_SKILL
-		"BURN", "POISON":
+		"BURN", "POISON", "SHOCK":
 			return CHANNEL_STATUS_DOT
 		_:
 			return ch
@@ -281,6 +281,8 @@ static func tick_statuses(target: CreatureInstance) -> Array[Dictionary]:
 					"died": dmg_res["died"],
 					"was_silenced": bool(dmg_res.get("was_silenced", false)),
 				})
+			if s_type == StatusRegistry.SHOCK and target.is_alive():
+				target.skill_cooldown_left += 1
 		elif StatusRegistry.has_tag(s_type, "HOT") and s_val > 0:
 			var healed := apply_heal(target, s_val)
 			if healed > 0:

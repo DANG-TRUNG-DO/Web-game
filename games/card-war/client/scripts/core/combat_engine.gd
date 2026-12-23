@@ -1166,7 +1166,7 @@ func _execute_skill_spec(caster: CreatureInstance, spec: Dictionary, manual_targ
 					if d_def != 0:
 						creature_buffed.emit(t.id, "DEF", d_def)
 				if not status_type.is_empty():
-					_apply_status_with_event(t, status_type, maxi(1, status_turns), maxi(1, status_val))
+					_apply_status_with_event(t, status_type, maxi(1, status_turns), maxi(0, status_val))
 			"BUFF":
 				if max_hp_val > 0:
 					var g_max := EffectResolver.apply_max_hp_buff(t, max_hp_val)
@@ -1942,6 +1942,8 @@ func _apply_status_with_event(target: CreatureInstance, status_type: String, tur
 		# Kích hoạt phản ứng trạng thái theo dữ liệu qua hàng đợi FIFO giới hạn độ sâu
 		var r_queue := ReactionSystem.create_initial_queue(target, norm_type)
 		var processed := 0
+		var target_team := target.team
+		var target_land := target.land_index
 		while not r_queue.is_empty() and target.is_alive() and processed < ReactionSystem.MAX_REACTION_DEPTH:
 			var qr: Dictionary = r_queue.pop_front()
 			var rule: Dictionary = qr["rule"]
@@ -1949,15 +1951,25 @@ func _apply_status_with_event(target: CreatureInstance, status_type: String, tur
 			if depth > ReactionSystem.MAX_REACTION_DEPTH:
 				break
 			var req_existing := str(rule["existingStatus"])
-			if not target.has_status(req_existing):
+			var req_incoming := str(rule["incomingStatus"])
+			if not target.has_status(req_existing) or not target.has_status(req_incoming):
 				continue
 			processed += 1
 			if bool(rule["consumeExisting"]):
 				target.remove_status(req_existing)
+			if bool(rule.get("consumeIncoming", false)):
+				target.remove_status(req_incoming)
 			var bonus_dmg := int(rule["bonusDamage"])
 			reaction_triggered.emit(target.id, str(rule["id"]), str(rule["labelVi"]), bonus_dmg)
 			if bonus_dmg > 0:
 				_apply_damage_with_event_result(target, bonus_dmg, true, "REACTION")
+			var splash_dmg := int(rule.get("splashDamage", 0))
+			if splash_dmg > 0:
+				for adj_idx in [target_land - 1, target_land + 1]:
+					if adj_idx >= 0 and adj_idx < GameState.LAND_COUNT:
+						var adj := state.get_creature_at(target_team, adj_idx)
+						if adj != null and adj.is_alive():
+							_apply_damage_with_event_result(adj, splash_dmg, true, "REACTION")
 			var chain_st := str(rule["applyStatus"])
 			if target.is_alive() and not chain_st.is_empty() and depth < ReactionSystem.MAX_REACTION_DEPTH:
 				var chain_turns := int(rule["applyTurns"])

@@ -581,6 +581,10 @@ static func _normalize_v1(eff: Dictionary, card_power: int) -> Dictionary:
 		vfx = "FIRE"
 	elif status_type == StatusRegistry.POISON:
 		vfx = "POISON"
+	elif status_type == StatusRegistry.CHILL or status_type == StatusRegistry.WET:
+		vfx = "ICE"
+	elif status_type == StatusRegistry.SHOCK:
+		vfx = "LIGHTNING"
 	elif card_power <= 0 and (heal_amt > 0 or max_hp_buff > 0 or atk_buff > 0):
 		vfx = "HOLY"
 
@@ -818,7 +822,12 @@ static func _describe_step_vi(st: Dictionary) -> String:
 				body = "đặt đất độc %s (%d ST/%dL)" % [tm, maxi(1, l_val if l_val > 0 else LandState.DEFAULT_HAZARD_DAMAGE), l_turns]
 			elif StatusRegistry.is_elemental(lst):
 				var el_def := StatusRegistry.get_default_value(lst)
-				body = "nhiễm %s lên %s (%d ST/%dL)" % [StatusRegistry.get_label(lst), tm, maxi(1, l_val if l_val > 0 else el_def), l_turns]
+				if lst == StatusRegistry.CHILL:
+					body = "nhiễm %s lên %s (-%d ATK/%dL)" % [StatusRegistry.get_label(lst), tm, maxi(1, l_val if l_val > 0 else el_def), l_turns]
+				elif el_def > 0:
+					body = "nhiễm %s lên %s (%d ST/%dL)" % [StatusRegistry.get_label(lst), tm, maxi(1, l_val if l_val > 0 else el_def), l_turns]
+				else:
+					body = "nhiễm %s lên %s (%dL)" % [StatusRegistry.get_label(lst), tm, l_turns]
 			else:
 				var l_stat := "DEF" if _upper(st.get("stat", "ATK"), "ATK") == "DEF" else "ATK"
 				body = "ban thánh địa %s (+%d %s/%dL)" % [tm, maxi(1, l_val if l_val > 0 else LandState.DEFAULT_BLESSING_VALUE), l_stat, l_turns]
@@ -828,6 +837,8 @@ static func _describe_step_vi(st: Dictionary) -> String:
 				body = "thanh tẩy hiệu ứng xấu đất trên %s" % tm
 			elif cls == "BUFF":
 				body = "xóa thánh địa trên %s" % tm
+			elif cls == "ELEMENTAL":
+				body = "xóa hiệu ứng nguyên tố trên %s" % tm
 			elif not cls.is_empty():
 				body = "xóa %s trên %s" % [LandState.get_label(cls).to_lower(), tm]
 			else:

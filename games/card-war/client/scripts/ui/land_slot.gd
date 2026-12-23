@@ -242,7 +242,12 @@ func bind_land_statuses_raw(raw_statuses: Array) -> void:
 				txt = "+%d %s/%dL" % [val, "THỦ" if stat_name == "DEF" else "CÔNG", turns]
 			_:
 				if StatusRegistry.is_elemental(st_type):
-					txt = "%s %d/%dL" % [StatusRegistry.get_label(st_type), val, turns]
+					if st_type == StatusRegistry.CHILL:
+						txt = "%s -%d ATK/%dL" % [StatusRegistry.get_label(st_type), val, turns]
+					elif val > 0:
+						txt = "%s %d/%dL" % [StatusRegistry.get_label(st_type), val, turns]
+					else:
+						txt = "%s %dL" % [StatusRegistry.get_label(st_type), turns]
 				else:
 					txt = "%s %dL" % [st_type, turns]
 		_land_status_bar.add_child(_make_land_badge_pill(txt, col))

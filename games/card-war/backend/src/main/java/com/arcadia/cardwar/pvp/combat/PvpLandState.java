@@ -81,6 +81,9 @@ public class PvpLandState {
             return switch (norm) {
                 case PvpStatusRegistry.BURN -> "THIÊU ĐỐT";
                 case PvpStatusRegistry.POISON -> "ĐỘC";
+                case PvpStatusRegistry.WET -> "ƯỚT";
+                case PvpStatusRegistry.CHILL -> "GIÁ LẠNH";
+                case PvpStatusRegistry.SHOCK -> "NHIỄM ĐIỆN";
                 default -> norm;
             };
         }
@@ -159,7 +162,7 @@ public class PvpLandState {
         } else if (PvpStatusRegistry.isElemental(norm)) {
             normStat = "";
             int defVal = PvpStatusRegistry.getDefaultValue(norm);
-            effVal = Math.max(1, value > 0 ? value : defVal);
+            effVal = defVal > 0 ? Math.max(1, value > 0 ? value : defVal) : 0;
         } else {
             normStat = "";
             effVal = 0;
@@ -222,7 +225,8 @@ public class PvpLandState {
                 if (s.turns <= 0) {
                     it.remove();
                 }
-            } else if (PvpStatusRegistry.isElemental(stType)) {
+            } else if (PvpStatusRegistry.isElemental(stType)
+                    && PvpStatusRegistry.TICK_TURN_START.equals(PvpStatusRegistry.getTickTiming(stType))) {
                 s.turns -= 1;
                 changed = true;
                 if (s.turns <= 0) {
@@ -242,7 +246,9 @@ public class PvpLandState {
         while (it.hasNext()) {
             LandStatus s = it.next();
             String stType = upper(s.type);
-            if (LAND_SEAL.equals(stType) || LAND_BLESSING.equals(stType)) {
+            if (LAND_SEAL.equals(stType) || LAND_BLESSING.equals(stType)
+                    || (PvpStatusRegistry.isElemental(stType)
+                        && PvpStatusRegistry.TICK_TURN_END.equals(PvpStatusRegistry.getTickTiming(stType)))) {
                 s.turns -= 1;
                 changed = true;
                 if (s.turns <= 0) {

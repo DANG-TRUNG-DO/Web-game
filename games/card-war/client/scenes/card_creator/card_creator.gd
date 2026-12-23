@@ -215,6 +215,9 @@ const SKILL_STATUS_OPTIONS := [
 	{"code": "", "label": "Không có hiệu ứng"},
 	{"code": "BURN", "label": "Thiêu Đốt (BURN)"},
 	{"code": "POISON", "label": "Độc (POISON)"},
+	{"code": "WET", "label": "Ướt (WET)"},
+	{"code": "CHILL", "label": "Giá Lạnh (CHILL)"},
+	{"code": "SHOCK", "label": "Nhiễm Điện (SHOCK)"},
 	{"code": "REGEN", "label": "Hồi Phục (REGEN)"},
 	{"code": "STUN", "label": "Choáng (STUN)"},
 	{"code": "DISARM", "label": "Cấm Đánh (DISARM)"},
@@ -355,22 +358,28 @@ const SPELL_LAND_STATUS_OPTS := [
 	{"code": "LAND_HAZARD", "label": "Đất Độc — ST đầu lượt (LAND_HAZARD)"},
 	{"code": "BURN", "label": "Thiêu Đốt — nguyên tố Lửa, lây lên quái (BURN)"},
 	{"code": "POISON", "label": "Độc — nguyên tố Độc, lây lên quái (POISON)"},
+	{"code": "WET", "label": "Ướt — nguyên tố Nước, chất dẫn phản ứng (WET)"},
+	{"code": "CHILL", "label": "Giá Lạnh — nguyên tố Băng, giảm ATK (CHILL)"},
+	{"code": "SHOCK", "label": "Nhiễm Điện — nguyên tố Sét, DoT & +1 CD (SHOCK)"},
 	{"code": "LAND_BLESSING", "label": "Thánh Địa — aura chỉ số (LAND_BLESSING)"},
 ]
 const SPELL_LAND_CLEAR_OPTS := [
 	{"code": "", "label": "Tất cả hiệu ứng đất"},
 	{"code": "DEBUFF", "label": "Hiệu ứng xấu (Phong Ấn, Đất Độc & Nguyên tố xấu)"},
-	{"code": "ELEMENTAL", "label": "Nhóm Nguyên tố (Thiêu Đốt & Độc)"},
+	{"code": "ELEMENTAL", "label": "Nhóm Nguyên tố (Lửa, Độc, Nước, Băng, Sét)"},
 	{"code": "BUFF", "label": "Thánh Địa (Buff đất)"},
 	{"code": "LAND_SEAL", "label": "Chỉ Phong Ấn"},
 	{"code": "LAND_HAZARD", "label": "Chỉ Đất Độc"},
 	{"code": "BURN", "label": "Chỉ Thiêu Đốt"},
 	{"code": "POISON", "label": "Chỉ Độc"},
+	{"code": "WET", "label": "Chỉ Ướt"},
+	{"code": "CHILL", "label": "Chỉ Giá Lạnh"},
+	{"code": "SHOCK", "label": "Chỉ Nhiễm Điện"},
 	{"code": "LAND_BLESSING", "label": "Chỉ Thánh Địa"},
 ]
 const SPELL_TAG_OPTS := [
 	{"code": "", "label": "Tất cả"},
-	{"code": "ELEMENTAL", "label": "Nguyên tố (Thiêu Đốt & Độc)"},
+	{"code": "ELEMENTAL", "label": "Nguyên tố (Lửa, Độc, Nước, Băng, Sét)"},
 	{"code": "DOT", "label": "DOT (Sát thương theo lượt)"},
 	{"code": "CROWD_CONTROL", "label": "Khống chế (CC)"},
 	{"code": "IMMUNITY", "label": "Miễn nhiễm / Kháng"},
@@ -1584,6 +1593,8 @@ func _sync_custom_skill_ui() -> void:
 		var sk_lbl := "ST/lượt:"
 		if st == StatusRegistry.REGEN:
 			sk_lbl = "Hồi/lượt:"
+		elif st == StatusRegistry.CHILL:
+			sk_lbl = "-ATK:"
 		elif st == StatusRegistry.VULNERABLE or st == StatusRegistry.FORTIFY:
 			sk_lbl = "% giá trị:"
 		(_sk_status_val_wrap["label"] as Label).text = sk_lbl
@@ -1624,6 +1635,8 @@ func _sync_custom_passive_ui() -> void:
 		var ps_lbl := "ST/lượt:"
 		if st == StatusRegistry.REGEN:
 			ps_lbl = "Hồi/lượt:"
+		elif st == StatusRegistry.CHILL:
+			ps_lbl = "-ATK:"
 		elif st == StatusRegistry.VULNERABLE or st == StatusRegistry.FORTIFY:
 			ps_lbl = "% giá trị:"
 		(_ps_status_val_wrap["label"] as Label).text = ps_lbl
@@ -2671,9 +2684,10 @@ func _build_single_spell_step_card(idx: int, step: Dictionary) -> PanelContainer
 				_spell_steps_data[idx]["turns"] = int(v)
 				_refresh_preview()
 			)
-			if cur_ls == LandState.LAND_HAZARD or StatusRegistry.is_elemental(cur_ls):
+			if cur_ls == LandState.LAND_HAZARD or (StatusRegistry.is_elemental(cur_ls) and StatusRegistry.get_default_value(cur_ls) > 0):
 				var def_lv := maxi(1, LandState.get_default_value(cur_ls))
-				var w_lv := _add_compact_spin_wrap(params, "ST/lượt:", 1, 50, maxi(1, int(step.get("value", def_lv))))
+				var lv_lbl := "-ATK:" if cur_ls == StatusRegistry.CHILL else "ST/lượt:"
+				var w_lv := _add_compact_spin_wrap(params, lv_lbl, 1, 50, maxi(1, int(step.get("value", def_lv))))
 				(w_lv["spin"] as SpinBox).value_changed.connect(func(v: float):
 					_spell_steps_data[idx]["value"] = int(v)
 					_refresh_preview()
@@ -3201,6 +3215,8 @@ func _format_spec_summary(spec: Dictionary, is_passive: bool) -> String:
 					var st_v := int(spec.get("statusValue", StatusRegistry.get_default_value(st)))
 					if st == StatusRegistry.VULNERABLE or st == StatusRegistry.FORTIFY:
 						d.append("%s %d%%/%dL" % [st_lbl, st_v, st_t])
+					elif st == StatusRegistry.CHILL:
+						d.append("%s -%d ATK/%dL" % [st_lbl, st_v, st_t])
 					else:
 						d.append("%s %d/%dL" % [st_lbl, st_v, st_t])
 				else:
