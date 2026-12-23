@@ -148,6 +148,7 @@ public class PvpCombatEngine {
                 "landIndex", landIndex,
                 "creature", inst.toSnapshotMap()
         ));
+        propagateLandElementalsToCreature(team, landIndex, events);
         applyPassiveOnSummon(inst, events);
         return new ActionOutcome(true, "", events);
     }
@@ -845,6 +846,10 @@ public class PvpCombatEngine {
             getDeck(team).draw(TURN_DRAW);
         }
 
+        for (int landIdx = 0; landIdx < LAND_COUNT; landIdx++) {
+            propagateLandElementalsToCreature(team, landIdx, events);
+        }
+
         for (PvpCreatureInstance c : getAliveCreatures(team)) {
             c.setSummonedThisTurn(false);
             c.setHasAttackedThisTurn(false);
@@ -1484,6 +1489,9 @@ public class PvpCombatEngine {
                                     "landIndex", lc.landIndex(),
                                     "statuses", ls.toStatusListMap()
                             ));
+                            if (PvpStatusRegistry.isElemental(lStatus)) {
+                                propagateLandElementalsToCreature(lc.team(), lc.landIndex(), events);
+                            }
                         }
                     }
                 }
@@ -1525,6 +1533,8 @@ public class PvpCombatEngine {
                                     "landA", landA,
                                     "landB", landB
                             ));
+                            propagateLandElementalsToCreature(sTeam, landA, events);
+                            propagateLandElementalsToCreature(sTeam, landB, events);
                         }
                     }
                 }
@@ -1562,6 +1572,7 @@ public class PvpCombatEngine {
                             "graveId", gEntry.graveId(),
                             "creature", revived.toSnapshotMap()
                     ));
+                    propagateLandElementalsToCreature(team, rLand, events);
                 }
                 case "REVEAL_ZONE" -> {
                     int rvTurns = Math.max(1, asInt(step.get("turns")) > 0 ? asInt(step.get("turns")) : 1);
@@ -2105,6 +2116,19 @@ public class PvpCombatEngine {
             if (PvpLandState.LAND_BLESSING.equals(s.type) && s.value > 0) {
                 occ.addStatModifier(s.stat, "ADD", s.value, -1, PvpStatusRegistry.TICK_TURN_END, src);
             }
+        }
+    }
+
+    private void propagateLandElementalsToCreature(String team, int landIndex, List<Map<String, Object>> events) {
+        PvpCreatureInstance occ = getCreatureAt(team, landIndex);
+        if (occ == null || !occ.isAlive()) return;
+        PvpLandState ls = getLandState(team, landIndex);
+        if (ls == null) return;
+        for (PvpLandState.LandStatus s : ls.getElementalStatuses()) {
+            if (!occ.isAlive()) break;
+            String stType = s.type == null ? "" : s.type.toUpperCase(java.util.Locale.ROOT);
+            int stTurns = Math.max(1, s.turns);
+            applyStatusWithEvent(occ, stType, stTurns, s.value, events);
         }
     }
 

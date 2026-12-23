@@ -42,7 +42,7 @@ static func _ensure_init() -> void:
 			"code": BURN,
 			"polarity": POLARITY_DEBUFF,
 			"tick_timing": TICK_TURN_START,
-			"tags": ["DOT", "FIRE", "DEBUFF"],
+			"tags": ["DOT", "FIRE", "ELEMENTAL", "DEBUFF"],
 			"blocks": [],
 			"input_fields": ["turns", "value"],
 			"default_value": 3,
@@ -54,7 +54,7 @@ static func _ensure_init() -> void:
 			"code": POISON,
 			"polarity": POLARITY_DEBUFF,
 			"tick_timing": TICK_TURN_START,
-			"tags": ["DOT", "TOXIC", "DEBUFF"],
+			"tags": ["DOT", "TOXIC", "ELEMENTAL", "DEBUFF"],
 			"blocks": [],
 			"input_fields": ["turns", "value"],
 			"default_value": 3,
@@ -242,6 +242,10 @@ static func has_tag(status_type: String, tag: String) -> bool:
 		if str(t) == target_tag:
 			return true
 	return false
+
+
+static func is_elemental(status_type: String) -> bool:
+	return has_tag(status_type, "ELEMENTAL")
 
 
 static func blocks_action(status_type: String, action: String) -> bool:

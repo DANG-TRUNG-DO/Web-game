@@ -32,18 +32,24 @@ func _init(p_team: String = "", p_land_index: int = 0) -> void:
 
 
 static func is_valid_status(code: String) -> bool:
-	return _upper(code) in ALL_STATUS_TYPES
+	var norm := _upper(code)
+	return norm in ALL_STATUS_TYPES or StatusRegistry.is_elemental(norm)
 
 
 static func get_polarity(code: String) -> String:
 	var norm := _upper(code)
+	if StatusRegistry.is_elemental(norm):
+		return StatusRegistry.get_polarity(norm)
 	if norm == LAND_BLESSING:
 		return "BUFF"
 	return "DEBUFF"
 
 
 static func get_label(code: String) -> String:
-	match _upper(code):
+	var norm := _upper(code)
+	if StatusRegistry.is_elemental(norm):
+		return StatusRegistry.get_label(norm)
+	match norm:
 		LAND_SEAL:
 			return "PHONG ẤN"
 		LAND_HAZARD:
@@ -51,11 +57,14 @@ static func get_label(code: String) -> String:
 		LAND_BLESSING:
 			return "THÁNH ĐỊA"
 		_:
-			return _upper(code)
+			return norm
 
 
 static func get_color(code: String) -> Color:
-	match _upper(code):
+	var norm := _upper(code)
+	if StatusRegistry.is_elemental(norm):
+		return StatusRegistry.get_color(norm)
+	match norm:
 		LAND_SEAL:
 			return Color(0.76, 0.36, 0.96)
 		LAND_HAZARD:
@@ -67,7 +76,10 @@ static func get_color(code: String) -> Color:
 
 
 static func get_default_value(code: String) -> int:
-	match _upper(code):
+	var norm := _upper(code)
+	if StatusRegistry.is_elemental(norm):
+		return StatusRegistry.get_default_value(norm)
+	match norm:
 		LAND_HAZARD:
 			return DEFAULT_HAZARD_DAMAGE
 		LAND_BLESSING:
@@ -96,6 +108,14 @@ func get_hazard_damage() -> int:
 	return total
 
 
+func get_elemental_statuses() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for s in statuses:
+		if StatusRegistry.is_elemental(_upper(s.get("type", ""))):
+			out.append(s.duplicate(true))
+	return out
+
+
 func apply_status(status_type: String, turns: int, value: int = 0, stat: String = "") -> bool:
 	var norm := _upper(status_type)
 	if not is_valid_status(norm):
@@ -109,6 +129,10 @@ func apply_status(status_type: String, turns: int, value: int = 0, stat: String 
 	elif norm == LAND_HAZARD:
 		norm_stat = ""
 		eff_val = maxi(1, value if value > 0 else DEFAULT_HAZARD_DAMAGE)
+	elif StatusRegistry.is_elemental(norm):
+		norm_stat = ""
+		var def_val := StatusRegistry.get_default_value(norm)
+		eff_val = maxi(1, value if value > 0 else def_val)
 	else:
 		norm_stat = ""
 		eff_val = 0
@@ -144,9 +168,11 @@ func clear_statuses(filter_str: String = "") -> PackedStringArray:
 		if norm.is_empty():
 			match_rm = true
 		elif norm == "DEBUFF":
-			match_rm = (st_type == LAND_SEAL or st_type == LAND_HAZARD)
+			match_rm = (st_type == LAND_SEAL or st_type == LAND_HAZARD or StatusRegistry.is_elemental(st_type) and StatusRegistry.is_debuff(st_type))
 		elif norm == "BUFF":
-			match_rm = (st_type == LAND_BLESSING)
+			match_rm = (st_type == LAND_BLESSING or StatusRegistry.is_elemental(st_type) and StatusRegistry.is_buff(st_type))
+		elif norm == "ELEMENTAL":
+			match_rm = StatusRegistry.is_elemental(st_type)
 		else:
 			match_rm = (st_type == norm)
 		if match_rm:
@@ -172,6 +198,14 @@ func tick_turn_start() -> Dictionary:
 			var updated := s.duplicate(true)
 			updated["turns"] = left
 			kept.append(updated)
+		elif StatusRegistry.is_elemental(st_type):
+			var left_e := _i(s.get("turns", 0)) - 1
+			changed = true
+			if left_e <= 0:
+				continue
+			var updated_e := s.duplicate(true)
+			updated_e["turns"] = left_e
+			kept.append(updated_e)
 		else:
 			kept.append(s)
 	statuses = kept
@@ -233,6 +267,10 @@ func hydrate_from_array(raw_statuses: Variant) -> void:
 			norm_stat = ""
 			if eff_val <= 0:
 				eff_val = DEFAULT_HAZARD_DAMAGE
+		elif StatusRegistry.is_elemental(st_type):
+			norm_stat = ""
+			if eff_val <= 0:
+				eff_val = StatusRegistry.get_default_value(st_type)
 		else:
 			norm_stat = ""
 			eff_val = 0

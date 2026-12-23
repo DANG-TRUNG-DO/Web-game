@@ -362,4 +362,142 @@ class PvpPhase3LandSystemTest {
         // Legacy myLands/enemyLands remain untouched (5 nullable creature maps)
         assertThat((List<Object>) hostSnap.get("enemyLands")).hasSize(5);
     }
+
+    @Test
+    void elementalTagAndLandStatusPropagateOnSummonRespectImmunityAndClear() {
+        assertThat(PvpStatusRegistry.isElemental(PvpStatusRegistry.BURN)).isTrue();
+        assertThat(PvpStatusRegistry.isElemental(PvpStatusRegistry.POISON)).isTrue();
+        assertThat(PvpStatusRegistry.isElemental(PvpStatusRegistry.STUN)).isFalse();
+        assertThat(PvpStatusRegistry.isElemental(PvpLandState.LAND_SEAL)).isFalse();
+
+        CreatureDefinition normalUnit = makeCreature("normal", "NGÔ", 30, 8, 2);
+        CreatureDefinition immuneUnit = makeCreature("immune", "ĐẦM LẦY", 30, 8, 2);
+        immuneUnit.setPassiveCode("VENOM_SKIN");
+        CardDefinition cNormal = makeMonsterCard("c_normal", "normal");
+        CardDefinition cImmune = makeMonsterCard("c_immune", "immune");
+
+        CardDefinition poisonLandSpell = makeSpellCard("spl_poison_land", 0, Map.of(
+                "schemaVersion", 2,
+                "vfxStyle", "POISON",
+                "targetSlots", List.of(Map.of("id", "T0", "filter", "ALLY_LAND", "label", "1 Ô Đất Ta", "distinct", false)),
+                "steps", List.of(step("role", "EFFECT", "effectType", "APPLY_LAND_STATUS", "targetMode", "T0", "landStatus", "POISON", "turns", 3, "value", 5))
+        ));
+        CardDefinition sealSpell = makeSpellCard("spl_seal", 0, Map.of(
+                "schemaVersion", 2,
+                "vfxStyle", "SHADOW",
+                "targetSlots", List.of(Map.of("id", "T0", "filter", "ALLY_LAND", "label", "1 Ô Đất Ta", "distinct", false)),
+                "steps", List.of(step("role", "EFFECT", "effectType", "APPLY_LAND_STATUS", "targetMode", "T0", "landStatus", "LAND_SEAL", "turns", 2))
+        ));
+        CardDefinition clearElemSpell = makeSpellCard("spl_clear_elem", 0, Map.of(
+                "schemaVersion", 2,
+                "vfxStyle", "HOLY",
+                "targetSlots", List.of(Map.of("id", "T0", "filter", "ALLY_LAND", "label", "1 Ô Đất Ta", "distinct", false)),
+                "steps", List.of(step("role", "EFFECT", "effectType", "CLEAR_LAND_STATUS", "targetMode", "T0", "landStatus", "ELEMENTAL"))
+        ));
+
+        Map<String, CardDefinition> cards = Map.of(
+                "c_normal", cNormal,
+                "c_immune", cImmune,
+                "spl_poison_land", poisonLandSpell,
+                "spl_seal", sealSpell,
+                "spl_clear_elem", clearElemSpell
+        );
+        List<CardDefinition> deck = new ArrayList<>();
+        for (int i = 0; i < 10; i++) deck.add(cNormal);
+
+        PvpCombatEngine engine = newEngine(Map.of("normal", normalUnit, "immune", immuneUnit), cards, deck);
+        int plIdx = putCardInHand(engine, PvpCombatEngine.TEAM_HOST, poisonLandSpell);
+        assertThat(engine.castSpell(PvpCombatEngine.TEAM_HOST, plIdx, "", List.of("LAND:ALLY:0")).ok()).isTrue();
+        int plIdx2 = putCardInHand(engine, PvpCombatEngine.TEAM_HOST, poisonLandSpell);
+        assertThat(engine.castSpell(PvpCombatEngine.TEAM_HOST, plIdx2, "", List.of("LAND:ALLY:1")).ok()).isTrue();
+        assertThat(engine.getLandState(PvpCombatEngine.TEAM_HOST, 0).hasStatus(PvpStatusRegistry.POISON)).isTrue();
+        assertThat(engine.getLandState(PvpCombatEngine.TEAM_HOST, 1).hasStatus(PvpStatusRegistry.POISON)).isTrue();
+
+        // Advance back to host SUMMON step (lands still have 2 turns of POISON left)
+        assertThat(engine.endTurn(PvpCombatEngine.TEAM_HOST).ok()).isTrue();
+        assertThat(engine.endTurn(PvpCombatEngine.TEAM_GUEST).ok()).isTrue();
+
+        // Summon normal unit on infected land 0 -> inherits POISON immediately
+        int uNormIdx = putCardInHand(engine, PvpCombatEngine.TEAM_HOST, cNormal);
+        assertThat(engine.summonCreature(PvpCombatEngine.TEAM_HOST, uNormIdx, 0).ok()).isTrue();
+        PvpCreatureInstance normInst = engine.getCreatureAt(PvpCombatEngine.TEAM_HOST, 0);
+        assertThat(normInst.hasStatus(PvpStatusRegistry.POISON)).isTrue();
+        assertThat(normInst.getStatusValue(PvpStatusRegistry.POISON, 0)).isEqualTo(5);
+
+        // Summon VENOM_SKIN unit on infected land 1 -> immune to propagated POISON
+        int uImmIdx = putCardInHand(engine, PvpCombatEngine.TEAM_HOST, cImmune);
+        assertThat(engine.summonCreature(PvpCombatEngine.TEAM_HOST, uImmIdx, 1).ok()).isTrue();
+        assertThat(engine.getCreatureAt(PvpCombatEngine.TEAM_HOST, 1).hasStatus(PvpStatusRegistry.POISON)).isFalse();
+
+        // CLEAR_LAND_STATUS with ELEMENTAL clears POISON but preserves LAND_SEAL
+        int sIdx = putCardInHand(engine, PvpCombatEngine.TEAM_HOST, sealSpell);
+        assertThat(engine.castSpell(PvpCombatEngine.TEAM_HOST, sIdx, "", List.of("LAND:ALLY:0")).ok()).isTrue();
+        int cIdx = putCardInHand(engine, PvpCombatEngine.TEAM_HOST, clearElemSpell);
+        assertThat(engine.castSpell(PvpCombatEngine.TEAM_HOST, cIdx, "", List.of("LAND:ALLY:0")).ok()).isTrue();
+        assertThat(engine.getLandState(PvpCombatEngine.TEAM_HOST, 0).hasStatus(PvpStatusRegistry.POISON)).isFalse();
+        assertThat(engine.getLandState(PvpCombatEngine.TEAM_HOST, 0).isSealed()).isTrue();
+    }
+
+    @Test
+    void elementalLandSpreadOnSwapTriggersReactionAndTicksOncePerTurn() {
+        CreatureDefinition unit = makeCreature("unit", "NGÔ", 40, 8, 2);
+        CardDefinition cUnit = makeMonsterCard("c_unit", "unit");
+        CardDefinition burnLandSpell = makeSpellCard("spl_burn_land", 0, Map.of(
+                "schemaVersion", 2,
+                "vfxStyle", "FIRE",
+                "targetSlots", List.of(Map.of("id", "T0", "filter", "ALLY_LAND", "label", "1 Ô Đất Ta", "distinct", false)),
+                "steps", List.of(step("role", "EFFECT", "effectType", "APPLY_LAND_STATUS", "targetMode", "T0", "landStatus", "BURN", "turns", 2, "value", 4))
+        ));
+        CardDefinition poisonSpell = makeSpellCard("spl_poison", 0, Map.of(
+                "schemaVersion", 2,
+                "vfxStyle", "POISON",
+                "targetSlots", List.of(Map.of("id", "T0", "filter", "ALLY_CREATURE", "label", "1 Đồng Minh", "distinct", false)),
+                "steps", List.of(step("role", "EFFECT", "effectType", "APPLY_STATUS", "targetMode", "T0", "status", "POISON", "turns", 2, "value", 3))
+        ));
+        CardDefinition swapSpell = makeSpellCard("spl_swap", 0, Map.of(
+                "schemaVersion", 2,
+                "vfxStyle", "ARCANE",
+                "targetSlots", List.of(
+                        Map.of("id", "T0", "filter", "ALLY_LAND", "label", "1 Ô Đất Ta", "distinct", false),
+                        Map.of("id", "T1", "filter", "ALLY_LAND", "label", "1 Ô Đất Ta", "distinct", true)
+                ),
+                "steps", List.of(step("role", "EFFECT", "effectType", "SWAP_LAND", "targetMode", "T0"))
+        ));
+
+        Map<String, CardDefinition> cards = Map.of(
+                "c_unit", cUnit,
+                "spl_burn_land", burnLandSpell,
+                "spl_poison", poisonSpell,
+                "spl_swap", swapSpell
+        );
+        List<CardDefinition> deck = new ArrayList<>();
+        for (int i = 0; i < 10; i++) deck.add(cUnit);
+
+        PvpCombatEngine engine = newEngine(Map.of("unit", unit), cards, deck);
+        int uIdx = putCardInHand(engine, PvpCombatEngine.TEAM_HOST, cUnit);
+        assertThat(engine.summonCreature(PvpCombatEngine.TEAM_HOST, uIdx, 1).ok()).isTrue();
+        PvpCreatureInstance c1 = engine.getCreatureAt(PvpCombatEngine.TEAM_HOST, 1);
+
+        int blIdx = putCardInHand(engine, PvpCombatEngine.TEAM_HOST, burnLandSpell);
+        assertThat(engine.castSpell(PvpCombatEngine.TEAM_HOST, blIdx, "", List.of("LAND:ALLY:0")).ok()).isTrue();
+
+        int pIdx = putCardInHand(engine, PvpCombatEngine.TEAM_HOST, poisonSpell);
+        assertThat(engine.castSpell(PvpCombatEngine.TEAM_HOST, pIdx, "", List.of(c1.getId())).ok()).isTrue();
+        assertThat(c1.hasStatus(PvpStatusRegistry.POISON)).isTrue();
+
+        // Swap poisoned creature onto BURN land -> triggers VENOM_EXPLOSION (+8 bonus dmg, consumes POISON)
+        int swIdx = putCardInHand(engine, PvpCombatEngine.TEAM_HOST, swapSpell);
+        PvpCombatEngine.ActionOutcome swRes = engine.castSpell(PvpCombatEngine.TEAM_HOST, swIdx, "", List.of("LAND:ALLY:0", "LAND:ALLY:1"));
+        assertThat(swRes.ok()).isTrue();
+        assertThat(c1.hasStatus(PvpStatusRegistry.BURN)).isTrue();
+        assertThat(c1.hasStatus(PvpStatusRegistry.POISON)).isFalse();
+        assertThat(c1.getHp()).isEqualTo(32);
+
+        // Next host turn: BURN deals 4 damage ONCE (not double)
+        assertThat(engine.endTurn(PvpCombatEngine.TEAM_HOST).ok()).isTrue();
+        PvpCombatEngine.ActionOutcome backToHost = engine.endTurn(PvpCombatEngine.TEAM_GUEST);
+        assertThat(backToHost.ok()).isTrue();
+        assertThat(c1.getHp()).isEqualTo(28);
+        assertThat(engine.getLandState(PvpCombatEngine.TEAM_HOST, 0).getStatuses().get(0).turns).isEqualTo(1);
+    }
 }

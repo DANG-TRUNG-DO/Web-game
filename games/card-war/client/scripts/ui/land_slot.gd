@@ -241,7 +241,10 @@ func bind_land_statuses_raw(raw_statuses: Array) -> void:
 			LandState.LAND_BLESSING:
 				txt = "+%d %s/%dL" % [val, "THỦ" if stat_name == "DEF" else "CÔNG", turns]
 			_:
-				txt = "%s %dL" % [st_type, turns]
+				if StatusRegistry.is_elemental(st_type):
+					txt = "%s %d/%dL" % [StatusRegistry.get_label(st_type), val, turns]
+				else:
+					txt = "%s %dL" % [st_type, turns]
 		_land_status_bar.add_child(_make_land_badge_pill(txt, col))
 
 	_land_status_bar.visible = has_any

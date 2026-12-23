@@ -206,7 +206,7 @@ static func _is_step_offensive_for_ui(step: Dictionary) -> bool:
 		return true
 	if eff_type == "APPLY_LAND_STATUS":
 		var lst := _upper(step.get("landStatus", LandState.LAND_HAZARD), LandState.LAND_HAZARD)
-		return lst == LandState.LAND_SEAL or lst == LandState.LAND_HAZARD
+		return lst == LandState.LAND_SEAL or lst == LandState.LAND_HAZARD or (StatusRegistry.is_elemental(lst) and StatusRegistry.is_debuff(lst))
 	if eff_type == "CLEAR_LAND_STATUS":
 		var cl := _upper(step.get("landStatus", ""), "")
 		return cl == "BUFF" or cl == LandState.LAND_BLESSING
@@ -408,7 +408,7 @@ static func _normalize_step(raw: Dictionary) -> Dictionary:
 		step["landStatus"] = lst
 	elif eff_type == "CLEAR_LAND_STATUS":
 		var cls := _upper(raw.get("landStatus", ""), "")
-		if not cls.is_empty() and cls != "DEBUFF" and cls != "BUFF" and not LandState.is_valid_status(cls):
+		if not cls.is_empty() and cls != "DEBUFF" and cls != "BUFF" and cls != "ELEMENTAL" and not LandState.is_valid_status(cls):
 			cls = ""
 		step["landStatus"] = cls
 	elif raw.has("landStatus"):
@@ -816,6 +816,9 @@ static func _describe_step_vi(st: Dictionary) -> String:
 				body = "phong ấn %s (%dL)" % [tm, l_turns]
 			elif lst == LandState.LAND_HAZARD:
 				body = "đặt đất độc %s (%d ST/%dL)" % [tm, maxi(1, l_val if l_val > 0 else LandState.DEFAULT_HAZARD_DAMAGE), l_turns]
+			elif StatusRegistry.is_elemental(lst):
+				var el_def := StatusRegistry.get_default_value(lst)
+				body = "nhiễm %s lên %s (%d ST/%dL)" % [StatusRegistry.get_label(lst), tm, maxi(1, l_val if l_val > 0 else el_def), l_turns]
 			else:
 				var l_stat := "DEF" if _upper(st.get("stat", "ATK"), "ATK") == "DEF" else "ATK"
 				body = "ban thánh địa %s (+%d %s/%dL)" % [tm, maxi(1, l_val if l_val > 0 else LandState.DEFAULT_BLESSING_VALUE), l_stat, l_turns]

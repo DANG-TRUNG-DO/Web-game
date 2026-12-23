@@ -159,6 +159,7 @@ func summon_creature(team: String, hand_index: int, land_index: int, catalog: Ca
 	var inst := CreatureInstance.new(uid, team, land_index, c_def, card)
 	state.set_creature_at(team, land_index, inst)
 	_sync_land_auras_for_land(team, land_index)
+	_propagate_land_elementals_to_creature(team, land_index)
 
 	_apply_passive_on_summon(inst)
 
@@ -905,6 +906,10 @@ func _begin_turn(team: String) -> void:
 		state.get_deck(team).draw(TURN_DRAW)
 		hand_updated.emit(team)
 
+	# Lây hiệu ứng nguyên tố từ ô đất sang quái TRƯỚC khi tick DoT để tránh mất máu 2 lần trong cùng 1 lượt
+	for land_idx in range(GameState.LAND_COUNT):
+		_propagate_land_elementals_to_creature(team, land_idx)
+
 	# Reset trạng thái lượt cho quái vật của phe đang đi & xử lý hồi chiêu / trạng thái
 	for c in state.get_alive_creatures(team):
 		c.summoned_this_turn = false
@@ -1581,6 +1586,8 @@ func _execute_spell_v2(team: String, card: CardDef, spec: Dictionary, ctx: Dicti
 					if ls != null and ls.apply_status(l_status, l_turns, l_val, l_stat):
 						_sync_land_auras_for_land(lc_team, lc_idx)
 						land_status_changed.emit(lc_team, lc_idx, ls.to_statuses_copy())
+						if StatusRegistry.is_elemental(l_status):
+							_propagate_land_elementals_to_creature(lc_team, lc_idx)
 			"CLEAR_LAND_STATUS":
 				var l_filter := str(step.get("landStatus", ""))
 				for lc in _resolve_spell_step_lands(team, step, slot_teams, slot_land_indices):
@@ -1607,6 +1614,8 @@ func _execute_spell_v2(team: String, card: CardDef, spec: Dictionary, ctx: Dicti
 						_sync_land_auras_for_land(s_team, land_a)
 						_sync_land_auras_for_land(s_team, land_b)
 						lands_swapped.emit(s_team, land_a, land_b)
+						_propagate_land_elementals_to_creature(s_team, land_a)
+						_propagate_land_elementals_to_creature(s_team, land_b)
 			"REVIVE":
 				var g_pick: Dictionary = ctx.get("grave_pick", {}) if ctx.get("grave_pick", {}) is Dictionary else {}
 				if g_pick.is_empty():
@@ -1646,6 +1655,7 @@ func _execute_spell_v2(team: String, card: CardDef, spec: Dictionary, ctx: Dicti
 				state.set_creature_at(team, r_land, revived)
 				_sync_land_auras_for_land(team, r_land)
 				creature_revived.emit(team, r_land, str(g_entry.get("graveId", "")), revived)
+				_propagate_land_elementals_to_creature(team, r_land)
 			"REVEAL_ZONE":
 				var raw_rv_turns := int(step.get("turns", 1))
 				var rv_turns := maxi(1, raw_rv_turns if raw_rv_turns > 0 else 1)
@@ -1882,6 +1892,24 @@ func _sync_land_auras_for_land(team: String, land_index: int) -> void:
 			var val := int(s.get("value", 0))
 			if val > 0:
 				occ.add_stat_modifier(str(s.get("stat", "ATK")), "ADD", val, -1, StatusRegistry.TICK_TURN_END, src)
+
+
+func _propagate_land_elementals_to_creature(team: String, land_index: int) -> void:
+	if state == null:
+		return
+	var occ := state.get_creature_at(team, land_index)
+	if occ == null or not occ.is_alive():
+		return
+	var ls := state.get_land_state(team, land_index)
+	if ls == null:
+		return
+	for s in ls.get_elemental_statuses():
+		if not occ.is_alive():
+			break
+		var st_type := str(s.get("type", "")).to_upper()
+		var st_turns := maxi(1, int(s.get("turns", 1)))
+		var st_val := int(s.get("value", 0))
+		_apply_status_with_event(occ, st_type, st_turns, st_val)
 
 
 func _apply_damage_with_event(target: CreatureInstance, raw_dmg: int, armor_pierce: bool, source_type: String) -> void:

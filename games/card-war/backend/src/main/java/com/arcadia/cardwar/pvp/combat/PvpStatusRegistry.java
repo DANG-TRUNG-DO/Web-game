@@ -56,9 +56,9 @@ public final class PvpStatusRegistry {
     static {
         Map<String, StatusMeta> map = new LinkedHashMap<>();
         register(map, new StatusMeta(BURN, POLARITY_DEBUFF, TICK_TURN_START,
-                Set.of("DOT", "FIRE", "DEBUFF"), Set.of(), List.of("turns", "value"), 3));
+                Set.of("DOT", "FIRE", "ELEMENTAL", "DEBUFF"), Set.of(), List.of("turns", "value"), 3));
         register(map, new StatusMeta(POISON, POLARITY_DEBUFF, TICK_TURN_START,
-                Set.of("DOT", "TOXIC", "DEBUFF"), Set.of(), List.of("turns", "value"), 3));
+                Set.of("DOT", "TOXIC", "ELEMENTAL", "DEBUFF"), Set.of(), List.of("turns", "value"), 3));
         register(map, new StatusMeta(REGEN, POLARITY_BUFF, TICK_TURN_START,
                 Set.of("HOT", "HEAL", "BUFF"), Set.of(), List.of("turns", "value"), 3));
         register(map, new StatusMeta(STUN, POLARITY_DEBUFF, TICK_TURN_END,
@@ -125,6 +125,10 @@ public final class PvpStatusRegistry {
             return false;
         }
         return meta.tags().contains(tag.toUpperCase(Locale.ROOT));
+    }
+
+    public static boolean isElemental(String statusType) {
+        return hasTag(statusType, "ELEMENTAL");
     }
 
     public static boolean blocksAction(String statusType, String action) {
