@@ -15,6 +15,7 @@ var land_index: int = 0
 var _bg_panel: Panel
 var _empty_label: Label
 var _creature_holder: Control
+var _land_status_bar: HBoxContainer
 var _action_bar: HBoxContainer
 var _recall_btn: Button
 var _skill_btn: Button
@@ -26,6 +27,8 @@ var is_skill_ready: bool = false
 var _drag_hovering: bool = false
 var _last_skill_ready_visual: int = -1 # -1 unset, 0 false, 1 true
 var _map_slot_style: StyleBox = null
+var _is_highlighted: bool = false
+var _idle_land_style: StyleBoxFlat = null
 
 static var _cached_transparent_style: StyleBoxFlat = null
 static var _cached_skill_norm: StyleBoxFlat = null
@@ -68,6 +71,18 @@ func _build_ui() -> void:
 	_creature_holder.size = Vector2(216, 202)
 	_creature_holder.mouse_filter = Control.MOUSE_FILTER_PASS
 	add_child(_creature_holder)
+
+	_land_status_bar = HBoxContainer.new()
+	_land_status_bar.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_land_status_bar.offset_left = 4
+	_land_status_bar.offset_right = -4
+	_land_status_bar.offset_top = 3
+	_land_status_bar.offset_bottom = 21
+	_land_status_bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	_land_status_bar.add_theme_constant_override("separation", 3)
+	_land_status_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_land_status_bar.visible = false
+	add_child(_land_status_bar)
 
 	if team == GameState.TEAM_PLAYER:
 		_action_bar = HBoxContainer.new()
@@ -182,6 +197,88 @@ func clear_creature() -> void:
 		_action_bar.visible = false
 
 
+func bind_land_state(land_state: LandState) -> void:
+	if land_state == null:
+		bind_land_statuses_raw([])
+		return
+	bind_land_statuses_raw(land_state.statuses)
+
+
+func bind_land_statuses_raw(raw_statuses: Array) -> void:
+	if _land_status_bar == null:
+		return
+	for ch in _land_status_bar.get_children():
+		ch.queue_free()
+	_idle_land_style = null
+	if raw_statuses.is_empty():
+		_land_status_bar.visible = false
+		if not _is_highlighted:
+			_apply_idle_or_transparent_style()
+		return
+
+	var primary_col := Color(0, 0, 0, 0)
+	var has_any := false
+	for item in raw_statuses:
+		if not (item is Dictionary):
+			continue
+		var d: Dictionary = item
+		var st_type := str(d.get("type", "")).to_upper()
+		if not LandState.is_valid_status(st_type):
+			continue
+		has_any = true
+		var turns := int(d.get("turns", 1))
+		var val := int(d.get("value", 0))
+		var stat_name := str(d.get("stat", "ATK")).to_upper()
+		var col := LandState.get_color(st_type)
+		if primary_col.a <= 0.01 or st_type == LandState.LAND_SEAL:
+			primary_col = col
+		var txt := ""
+		match st_type:
+			LandState.LAND_SEAL:
+				txt = "PHONG ẤN %dL" % turns
+			LandState.LAND_HAZARD:
+				txt = "ĐỘC %d/%dL" % [val, turns]
+			LandState.LAND_BLESSING:
+				txt = "+%d %s/%dL" % [val, "THỦ" if stat_name == "DEF" else "CÔNG", turns]
+			_:
+				txt = "%s %dL" % [st_type, turns]
+		_land_status_bar.add_child(_make_land_badge_pill(txt, col))
+
+	_land_status_bar.visible = has_any
+	if has_any:
+		_idle_land_style = _get_or_build_border_style(primary_col, 2, Color(primary_col.r, primary_col.g, primary_col.b, 0.13))
+	if not _is_highlighted:
+		_apply_idle_or_transparent_style()
+
+
+func _make_land_badge_pill(txt: String, col: Color) -> PanelContainer:
+	var pill := PanelContainer.new()
+	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.08, 0.10, 0.16, 0.86)
+	sb.border_width_left = 1
+	sb.border_width_top = 1
+	sb.border_width_right = 1
+	sb.border_width_bottom = 1
+	sb.border_color = Color(col.r, col.g, col.b, 0.92)
+	sb.corner_radius_top_left = 5
+	sb.corner_radius_top_right = 5
+	sb.corner_radius_bottom_left = 5
+	sb.corner_radius_bottom_right = 5
+	sb.content_margin_left = 5
+	sb.content_margin_right = 5
+	sb.content_margin_top = 1
+	sb.content_margin_bottom = 1
+	pill.add_theme_stylebox_override("panel", sb)
+	var lbl := Label.new()
+	lbl.text = txt
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lbl.add_theme_font_size_override("font_size", 9)
+	lbl.add_theme_color_override("font_color", Color(col.r, col.g, col.b).lightened(0.22))
+	pill.add_child(lbl)
+	return pill
+
+
 func update_action_buttons(
 	can_recall: bool,
 	can_skill: bool,
@@ -271,17 +368,27 @@ func set_map_slot_style(style_code: String) -> void:
 		_map_slot_style = null
 	else:
 		_map_slot_style = BattlefieldMapRenderer.build_slot_style(style_code, team == GameState.TEAM_PLAYER)
-	if _bg_panel != null:
-		_set_transparent_style()
+	if _bg_panel != null and not _is_highlighted:
+		_apply_idle_or_transparent_style()
 
 
 func set_land_highlight(active: bool, color: Color = Color(0.32, 0.92, 0.50)) -> void:
+	_is_highlighted = active
 	if active:
 		# Chỉ hiển thị khung ô đặt thẻ khi người chơi đang chọn / kéo thả thẻ bài xuống sân
 		if _map_slot_style != null:
 			_bg_panel.add_theme_stylebox_override("panel", _map_slot_style)
 		else:
 			_set_border_style(color, 2, Color(color.r, color.g, color.b, 0.16))
+	else:
+		_apply_idle_or_transparent_style()
+
+
+func _apply_idle_or_transparent_style() -> void:
+	if _bg_panel == null:
+		return
+	if _idle_land_style != null:
+		_bg_panel.add_theme_stylebox_override("panel", _idle_land_style)
 	else:
 		_set_transparent_style()
 
@@ -298,7 +405,7 @@ func _set_transparent_style() -> void:
 	_bg_panel.add_theme_stylebox_override("panel", _cached_transparent_style)
 
 
-func _set_border_style(col: Color, width: int = 2, fill_col: Color = Color(0.10, 0.14, 0.22, 0.18)) -> void:
+func _get_or_build_border_style(col: Color, width: int = 2, fill_col: Color = Color(0.10, 0.14, 0.22, 0.18)) -> StyleBoxFlat:
 	var key := "%s|%d|%s" % [col.to_html(), width, fill_col.to_html()]
 	if not _cached_border_styles.has(key):
 		var st := StyleBoxFlat.new()
@@ -313,7 +420,11 @@ func _set_border_style(col: Color, width: int = 2, fill_col: Color = Color(0.10,
 		st.corner_radius_bottom_left = 10
 		st.corner_radius_bottom_right = 10
 		_cached_border_styles[key] = st
-	_bg_panel.add_theme_stylebox_override("panel", _cached_border_styles[key])
+	return _cached_border_styles[key] as StyleBoxFlat
+
+
+func _set_border_style(col: Color, width: int = 2, fill_col: Color = Color(0.10, 0.14, 0.22, 0.18)) -> void:
+	_bg_panel.add_theme_stylebox_override("panel", _get_or_build_border_style(col, width, fill_col))
 
 
 func play_summon_drop_anim() -> void:

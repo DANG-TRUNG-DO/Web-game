@@ -268,7 +268,7 @@ public class PvpMatchCoordinator {
             case "SELECT_DECK" -> handleSelectDeck(binding, msg);
             case "SET_READY" -> handleSetReady(binding, msg);
             case "REQUEST_SNAPSHOT" -> handleRequestSnapshot(binding);
-            case "SUMMON_CREATURE", "RECALL_CREATURE", "CAST_SPELL", "ACTIVATE_SKILL", "ATTACK", "ATTACK_ALL", "END_TURN", "SURRENDER" ->
+            case "SUMMON_CREATURE", "RECALL_CREATURE", "CAST_SPELL", "ACTIVATE_SKILL", "ATTACK", "ATTACK_ALL", "END_TURN", "RESOLVE_CHOICE", "SURRENDER" ->
                     handleCombatCommand(binding, type, msg);
             default -> sendError(binding, "UNKNOWN_TYPE", "Lệnh không được hỗ trợ: " + type);
         }
@@ -625,11 +625,12 @@ public class PvpMatchCoordinator {
             PvpCombatEngine.ActionOutcome outcome = switch (type) {
                 case "SUMMON_CREATURE" -> match.engine.summonCreature(team, asInt(msg.get("handIndex")), cardInstanceId, asInt(msg.get("landIndex")));
                 case "RECALL_CREATURE" -> match.engine.recallCreature(team, asInt(msg.get("landIndex")));
-                case "CAST_SPELL" -> match.engine.castSpell(team, asInt(msg.get("handIndex")), cardInstanceId, str(msg.get("targetId")));
+                case "CAST_SPELL" -> match.engine.castSpell(team, asInt(msg.get("handIndex")), cardInstanceId, extractTargetIds(msg));
                 case "ACTIVATE_SKILL" -> match.engine.activateSkill(team, str(msg.get("creatureId")), str(msg.get("targetId")));
                 case "ATTACK" -> match.engine.attackWithCreature(team, str(msg.get("creatureId")));
                 case "ATTACK_ALL" -> match.engine.attackAll(team);
                 case "END_TURN" -> match.engine.endTurn(team);
+                case "RESOLVE_CHOICE" -> match.engine.resolveChoice(team, str(msg.get("optionId")));
                 default -> new PvpCombatEngine.ActionOutcome(false, "Lệnh không hợp lệ", List.of());
             };
 
@@ -829,11 +830,12 @@ public class PvpMatchCoordinator {
             switch (type) {
                 case "SUMMON_CREATURE" -> match.engine.summonCreature(team, asInt(msg.get("handIndex")), str(msg.get("cardInstanceId")), asInt(msg.get("landIndex")));
                 case "RECALL_CREATURE" -> match.engine.recallCreature(team, asInt(msg.get("landIndex")));
-                case "CAST_SPELL" -> match.engine.castSpell(team, asInt(msg.get("handIndex")), str(msg.get("cardInstanceId")), str(msg.get("targetId")));
+                case "CAST_SPELL" -> match.engine.castSpell(team, asInt(msg.get("handIndex")), str(msg.get("cardInstanceId")), extractTargetIds(msg));
                 case "ACTIVATE_SKILL" -> match.engine.activateSkill(team, str(msg.get("creatureId")), str(msg.get("targetId")));
                 case "ATTACK" -> match.engine.attackWithCreature(team, str(msg.get("creatureId")));
                 case "ATTACK_ALL" -> match.engine.attackAll(team);
                 case "END_TURN" -> match.engine.endTurn(team);
+                case "RESOLVE_CHOICE" -> match.engine.resolveChoice(team, str(msg.get("optionId")));
                 case "TURN_TIMEOUT" -> match.engine.forceEndActiveTurn();
                 case "SURRENDER", "DISCONNECT_FORFEIT" -> match.engine.forfeit(team, new ArrayList<>());
                 default -> {}
@@ -850,6 +852,21 @@ public class PvpMatchCoordinator {
         }
         log.info("Recovered PvP match {} ({}) from Redis ({} commands replayed, seq H={} G={})",
                 match.roomCode, match.roomId, cmds.size(), match.hostSeq, match.guestSeq);
+    }
+
+    private List<String> extractTargetIds(Map<String, Object> msg) {
+        if (msg == null) return List.of();
+        Object rawList = msg.get("targetIds");
+        if (rawList instanceof List<?> list && !list.isEmpty()) {
+            List<String> out = new ArrayList<>();
+            for (Object item : list) {
+                String s = str(item).trim();
+                if (!s.isEmpty()) out.add(s);
+            }
+            if (!out.isEmpty()) return out;
+        }
+        String single = str(msg.get("targetId")).trim();
+        return single.isEmpty() ? List.of() : List.of(single);
     }
 
     private List<CardDefinition> resolveCardsByCodes(List<?> codes, Map<String, CardDefinition> cardMap) {
@@ -973,11 +990,45 @@ public class PvpMatchCoordinator {
         }
         payload.put("action", action);
         payload.put("stateHash", match.engine.computeStateHashFor(viewerTeam));
-        payload.put("events", events);
+        payload.put("events", filterEventsForViewer(events, viewerTeam));
         payload.put("snapshot", match.engine.buildSnapshotFor(viewerTeam));
         payload.put("turnDeadlineEpochMs", match.turnDeadlineEpochMs);
         payload.put("turnRemainingMs", remMs);
         return payload;
+    }
+
+    public static List<Map<String, Object>> filterEventsForViewer(List<Map<String, Object>> events, String viewerTeam) {
+        if (events == null || events.isEmpty()) {
+            return List.of();
+        }
+        List<Map<String, Object>> filtered = new ArrayList<>(events.size());
+        for (Map<String, Object> ev : events) {
+            if (ev == null) {
+                continue;
+            }
+            Object typeObj = ev.get("event");
+            String type = typeObj != null ? String.valueOf(typeObj) : "";
+            if ("PRIVATE_REVEAL".equals(type) || "CHOICE_REQUIRED".equals(type)) {
+                Object vt = ev.get("viewerTeam");
+                if (vt == null || !String.valueOf(vt).equals(viewerTeam)) {
+                    continue;
+                }
+                filtered.add(ev);
+            } else if ("CHOICE_RESOLVED".equals(type) && "SEARCH_DECK".equals(String.valueOf(ev.get("kind")))) {
+                Object owner = ev.get("team");
+                if (owner != null && String.valueOf(owner).equals(viewerTeam)) {
+                    filtered.add(ev);
+                } else {
+                    Map<String, Object> redacted = new LinkedHashMap<>(ev);
+                    redacted.remove("optionId");
+                    redacted.remove("drawnCardCode");
+                    filtered.add(redacted);
+                }
+            } else {
+                filtered.add(ev);
+            }
+        }
+        return filtered;
     }
 
     public void sendError(WebSocketSession session, String code, String message) {

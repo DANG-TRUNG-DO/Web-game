@@ -24,6 +24,7 @@ func _run_all() -> void:
 	_test_full_ai_vs_ai_5_land_match()
 	_test_end_turn_immediately_on_turn_1_allows_turn_2_actions()
 	_test_image_bg_remover_preserves_inner_white_eyes()
+	_test_image_bg_remover_global_and_hybrid_wand()
 	_test_edit_and_restore_default_cards()
 	_test_card_ui_template_layout_and_stars()
 	_test_card_dictionary_renders_all_card_uis()
@@ -292,6 +293,54 @@ func _test_image_bg_remover_preserves_inner_white_eyes() -> void:
 	# Tâm nhân vật (nơi có mắt trắng) vẫn giữ alpha == 1.0 (không bị đục lỗ)
 	var mid_pixel := clean.get_pixel(clean.get_width() / 2, clean.get_height() / 2)
 	_assert_true(mid_pixel.a > 0.95, "Bên trong nhân vật vẫn giữ nguyên độ đục")
+
+
+func _test_image_bg_remover_global_and_hybrid_wand() -> void:
+	# 1) MODE_GLOBAL_KEY: nền xanh lá (0,1,0) + lỗ xanh lá kín bên trong + mắt trắng bên trong
+	var green_bg := Color(0.0, 1.0, 0.0, 1.0)
+	var img_g := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	img_g.fill(green_bg)
+	for y in range(16, 48):
+		for x in range(16, 48):
+			img_g.set_pixel(x, y, Color(0.85, 0.20, 0.20, 1.0))
+	# Mắt trắng bên trong (22..26, 22..26) -> phải được giữ nguyên
+	for y in range(22, 26):
+		for x in range(22, 26):
+			img_g.set_pixel(x, y, Color.WHITE)
+	# Lỗ xanh lá kín bên trong (34..42, 30..40) -> phải bị xóa
+	for y in range(30, 40):
+		for x in range(34, 42):
+			img_g.set_pixel(x, y, green_bg)
+
+	var meta_g := ImageBgRemover.process_image_with_meta(img_g, 0.16, true, ImageBgRemover.MODE_GLOBAL_KEY)
+	var clean_g := meta_g["image"] as Image
+	var rect_g: Rect2i = meta_g["crop_rect"]
+	_assert_true(clean_g.get_pixel(0, 0).a < 0.05, "Global Key tách sạch nền xanh lá bên ngoài")
+	_assert_true(clean_g.get_pixel(38 - rect_g.position.x, 35 - rect_g.position.y).a < 0.05, "Global Key xóa được lỗ nền kín bên trong nhân vật")
+	_assert_true(clean_g.get_pixel(24 - rect_g.position.x, 24 - rect_g.position.y).a > 0.95, "Global Key giữ nguyên mắt trắng khác màu nền")
+
+	# 2) MODE_HYBRID_WAND: nền trắng + mắt trắng (22..26, 22..26) + lỗ nền trắng kín (34..42, 30..40)
+	var img_w := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	img_w.fill(Color.WHITE)
+	for y in range(16, 48):
+		for x in range(16, 48):
+			img_w.set_pixel(x, y, Color(0.18, 0.35, 0.85, 1.0))
+	for y in range(22, 26):
+		for x in range(22, 26):
+			img_w.set_pixel(x, y, Color.WHITE) # Mắt trắng (không click)
+	for y in range(30, 40):
+		for x in range(34, 42):
+			img_w.set_pixel(x, y, Color.WHITE) # Lỗ trắng giữa tay & thân (sẽ click Magic Wand)
+
+	var wand_uv := Vector2(38.5 / 64.0, 35.5 / 64.0)
+	var meta_h := ImageBgRemover.process_image_with_meta(img_w, 0.16, true, ImageBgRemover.MODE_HYBRID_WAND, [wand_uv])
+	var clean_h := meta_h["image"] as Image
+	var rect_h: Rect2i = meta_h["crop_rect"]
+	_assert_eq(int(meta_h["wand_erased_count"]), 1, "Hybrid Magic Wand xử lý đúng 1 điểm click xóa lỗ")
+	_assert_true(clean_h.get_pixel(0, 0).a < 0.05, "Hybrid tách sạch nền trắng bên ngoài")
+	_assert_true(clean_h.get_pixel(38 - rect_h.position.x, 35 - rect_h.position.y).a < 0.05, "Hybrid Magic Wand xóa sạch lỗ trắng được click")
+	_assert_true(clean_h.get_pixel(24 - rect_h.position.x, 24 - rect_h.position.y).a > 0.95, "Hybrid Magic Wand vẫn bảo toàn mắt trắng không bị click")
+	_assert_true(clean_h.get_pixel(20 - rect_h.position.x, 38 - rect_h.position.y).a > 0.95, "Hybrid Magic Wand giữ nguyên thân nhân vật")
 
 
 func _test_edit_and_restore_default_cards() -> void:

@@ -438,6 +438,32 @@ static func _spell_target_short(card: CardDef) -> String:
 			return "1 Đồng Minh"
 		"ALL_ALLIES":
 			return "Toàn Đồng Minh"
+		"SINGLE_ANY":
+			return "1 Quái Bất Kỳ"
+		"TWO_TARGETS":
+			return "2 Mục Tiêu"
+		"ALL_CREATURES":
+			return "Toàn Sân"
+		"ENEMY_HERO":
+			return "Tướng Địch"
+		"SELF_HERO":
+			return "Tướng Ta"
+		"FACTION_ALLIES":
+			return "Đồng Minh Hệ"
+		"FACTION_ENEMIES":
+			return "Địch Hệ"
+		"SINGLE_ENEMY_LAND":
+			return "1 Ô Đất Địch"
+		"SINGLE_ALLY_LAND":
+			return "1 Ô Đất Ta"
+		"SINGLE_ANY_LAND":
+			return "1 Ô Đất Bất Kỳ"
+		"ALL_ENEMY_LANDS":
+			return "5 Ô Đất Địch"
+		"ALL_ALLY_LANDS":
+			return "5 Ô Đất Ta"
+		"ALL_LANDS":
+			return "Toàn Bộ Ô Đất"
 		_:
 			return "Tức Thì"
 
@@ -445,8 +471,19 @@ static func _spell_target_short(card: CardDef) -> String:
 static func _primary_spell_number(card: CardDef) -> int:
 	if card.power > 0:
 		return card.power
+	var spec := card.get_spell_spec()
+	var p := SpellSpec.extract_primary_power(spec)
+	if p > 0:
+		return p
+	var raw_steps: Variant = spec.get("steps", [])
+	if raw_steps is Array:
+		for item in raw_steps as Array:
+			if item is Dictionary and str((item as Dictionary).get("role", "EFFECT")) == SpellSpec.ROLE_EFFECT:
+				var amt := int((item as Dictionary).get("amount", 0))
+				if amt > 0:
+					return amt
 	var eff := card.effect
-	for k in ["heal", "shield", "atk_buff", "draw"]:
+	for k in ["heal", "shield", "max_hp_buff", "atk_buff", "draw"]:
 		if int(eff.get(k, 0)) > 0:
 			return int(eff.get(k, 0))
 	return 0
@@ -478,7 +515,7 @@ static func _resolve_attribute_key(card: CardDef, cdef: CreatureDef) -> String:
 		if cdef != null and not cdef.faction.is_empty():
 			return cdef.faction.to_upper()
 		return "ĐỒNG BẰNG"
-	if card.power > 0 or str(card.effect.get("status", "")) != "":
+	if SpellSpec.is_offensive(card.get_spell_spec()):
 		return "PHÉP CÔNG"
 	return "PHÉP HỖ TRỢ"
 
@@ -813,8 +850,11 @@ class _SpellArtCanvas extends Control:
 		var c := Vector2(size.x * 0.5, size.y * 0.52)
 		var eff := card_def.effect
 		var st := str(eff.get("status", ""))
+		var spec := card_def.get_spell_spec()
+		var vfx := str(spec.get("vfxStyle", "ARCANE")).to_upper()
+		var is_v2 := int(eff.get("schemaVersion", 1)) >= 2
 
-		if st == "BURN" or card_def.code.find("fire") >= 0 or card_def.code.find("meteor") >= 0:
+		if vfx == "FIRE" or st == "BURN" or card_def.code.find("fire") >= 0 or card_def.code.find("meteor") >= 0:
 			# Cầu lửa rực cháy hoạt hình
 			_outlined_circle(c + Vector2(0, 4), 26, Color(0.96, 0.34, 0.16))
 			var flame := PackedVector2Array([
@@ -823,14 +863,25 @@ class _SpellArtCanvas extends Control:
 			])
 			_outlined_poly(flame, Color(1.0, 0.78, 0.18))
 			draw_circle(c + Vector2(0, 8), 13, Color(1.0, 0.94, 0.52))
-		elif st == "POISON" or card_def.code.find("toxic") >= 0 or card_def.code.find("acid") >= 0:
+		elif vfx == "POISON" or st == "POISON" or card_def.code.find("toxic") >= 0 or card_def.code.find("acid") >= 0:
 			# Đám mây / giọt độc đầm lầy
 			_outlined_circle(c + Vector2(-12, 4), 18, Color(0.56, 0.28, 0.82))
 			_outlined_circle(c + Vector2(12, 4), 17, Color(0.42, 0.78, 0.34))
 			_outlined_circle(c + Vector2(0, -8), 20, Color(0.64, 0.36, 0.88))
 			_outlined_circle(c + Vector2(-18, -20), 5, Color(0.52, 0.90, 0.38))
 			_outlined_circle(c + Vector2(20, -18), 6, Color(0.72, 0.46, 0.96))
-		elif card_def.power > 0:
+		elif vfx == "ICE":
+			var crystal := PackedVector2Array([
+				c + Vector2(0, -34), c + Vector2(20, -8), c + Vector2(14, 24),
+				c + Vector2(0, 34), c + Vector2(-14, 24), c + Vector2(-20, -8)
+			])
+			_outlined_poly(crystal, Color(0.45, 0.86, 1.0))
+			draw_circle(c + Vector2(0, -4), 9, Color(0.88, 0.98, 1.0))
+		elif vfx == "SHADOW":
+			_outlined_circle(c, 26, Color(0.28, 0.14, 0.46))
+			_outlined_circle(c + Vector2(8, -6), 18, Color(0.58, 0.28, 0.88))
+			draw_circle(c + Vector2(-6, 4), 6, Color(0.95, 0.45, 0.72))
+		elif vfx == "LIGHTNING" or (not is_v2 and card_def.power > 0):
 			# Tia sét ma thuật tấn công
 			var bolt := PackedVector2Array([
 				c + Vector2(8, -34), c + Vector2(-18, 2), c + Vector2(-2, 2),
@@ -845,7 +896,7 @@ class _SpellArtCanvas extends Control:
 			])
 			_outlined_poly(sh, Color(0.28, 0.66, 0.96))
 			draw_circle(c + Vector2(0, -2), 9, Color(0.98, 0.86, 0.30))
-		elif int(eff.get("heal", 0)) > 0:
+		elif vfx == "HOLY" or int(eff.get("heal", 0)) > 0:
 			# Trái tim / thảo dược hồi phục
 			_outlined_circle(c, 25, Color(0.30, 0.84, 0.50))
 			draw_rect(Rect2(c.x - 5, c.y - 15, 10, 30), Color.WHITE, true)

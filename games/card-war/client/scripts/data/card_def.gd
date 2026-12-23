@@ -25,17 +25,61 @@ func is_spell_card() -> bool:
 	return card_type == "SPELL"
 
 
+func get_spell_spec() -> Dictionary:
+	return SpellSpec.normalize(effect, power)
+
+
+func get_target_slots() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if is_creature_card():
+		return out
+	var spec := get_spell_spec()
+	var raw_slots: Variant = spec.get("targetSlots", [])
+	if raw_slots is Array:
+		for item in raw_slots as Array:
+			if item is Dictionary:
+				var copy: Dictionary = (item as Dictionary).duplicate(true)
+				out.append(copy)
+	return out
+
+
 func get_target_mode() -> String:
 	if is_creature_card():
 		return "EMPTY_LAND"
-	return str(effect.get("target", "SINGLE_ENEMY"))
+	var raw_ver: Variant = effect.get("schemaVersion", 1)
+	var schema_ver := int(raw_ver) if (raw_ver is int or raw_ver is float) else 1
+	if schema_ver < 2:
+		var raw_tgt: Variant = effect.get("target", "SINGLE_ENEMY")
+		return "SINGLE_ENEMY" if raw_tgt == null else str(raw_tgt)
+	var slots := get_target_slots()
+	if slots.size() >= 2:
+		return "TWO_TARGETS"
+	if slots.size() == 1:
+		var flt := str(slots[0].get("filter", "ENEMY_CREATURE")).to_upper()
+		if flt == "ALLY_CREATURE":
+			return "SINGLE_ALLY"
+		if flt == "ANY_CREATURE":
+			return "SINGLE_ANY"
+		if flt == "ENEMY_LAND":
+			return "SINGLE_ENEMY_LAND"
+		if flt == "ALLY_LAND":
+			return "SINGLE_ALLY_LAND"
+		if flt == "ANY_LAND":
+			return "SINGLE_ANY_LAND"
+		return "SINGLE_ENEMY"
+	var spec := get_spell_spec()
+	var raw_steps: Variant = spec.get("steps", [])
+	if raw_steps is Array:
+		for item in raw_steps as Array:
+			if item is Dictionary and str((item as Dictionary).get("role", "EFFECT")) == SpellSpec.ROLE_EFFECT:
+				return str((item as Dictionary).get("targetMode", "NONE"))
+	return "NONE"
 
 
 func requires_target() -> bool:
 	if is_creature_card():
 		return true
-	var mode := get_target_mode()
-	return mode == "SINGLE_ENEMY" or mode == "SINGLE_ALLY"
+	return not get_target_slots().is_empty()
 
 
 static func from_dict(d: Dictionary) -> CardDef:

@@ -32,6 +32,7 @@ var _enemy_hand_count: int = 0
 var _pending_snapshot: Dictionary = {}
 var _pending_match_end: Dictionary = {}
 var _hand_instance_ids: Array[String] = []
+var enemy_hand_revealed: Array[String] = []
 
 
 func _init(
@@ -253,6 +254,8 @@ func apply_snapshot(snap: Dictionary) -> void:
 		_engine.turn_manager.current_step = TurnManager.Step.SKILL
 	elif step_str == "ATTACK":
 		_engine.turn_manager.current_step = TurnManager.Step.ATTACK
+	elif step_str == "AWAITING_CHOICE":
+		_engine.turn_manager.current_step = TurnManager.Step.AWAITING_CHOICE
 	elif step_str == "GAME_OVER":
 		_engine.turn_manager.current_step = TurnManager.Step.GAME_OVER
 	else:
@@ -277,9 +280,45 @@ func apply_snapshot(snap: Dictionary) -> void:
 
 	var my_lands: Array = snap.get("myLands", [])
 	var opp_lands: Array = snap.get("enemyLands", [])
+	var raw_my_ls: Variant = snap.get("myLandStates", [])
+	var raw_opp_ls: Variant = snap.get("enemyLandStates", [])
+	var my_ls_arr: Array = raw_my_ls as Array if raw_my_ls is Array else []
+	var opp_ls_arr: Array = raw_opp_ls as Array if raw_opp_ls is Array else []
 	for i in range(GameState.LAND_COUNT):
 		st.set_creature_at(GameState.TEAM_PLAYER, i, hydrate_creature(my_lands[i] if i < my_lands.size() else null, GameState.TEAM_PLAYER, i))
 		st.set_creature_at(GameState.TEAM_ENEMY, i, hydrate_creature(opp_lands[i] if i < opp_lands.size() else null, GameState.TEAM_ENEMY, i))
+		var p_ls := st.get_land_state(GameState.TEAM_PLAYER, i)
+		if p_ls != null:
+			if i < my_ls_arr.size() and my_ls_arr[i] is Dictionary:
+				p_ls.hydrate_from_array((my_ls_arr[i] as Dictionary).get("statuses", []))
+			else:
+				p_ls.clear_all()
+		var e_ls := st.get_land_state(GameState.TEAM_ENEMY, i)
+		if e_ls != null:
+			if i < opp_ls_arr.size() and opp_ls_arr[i] is Dictionary:
+				e_ls.hydrate_from_array((opp_ls_arr[i] as Dictionary).get("statuses", []))
+			else:
+				e_ls.clear_all()
+
+	if st.player_deck != null:
+		st.player_deck.hydrate_graveyard(snap.get("myGraveyard", []))
+	if st.enemy_deck != null:
+		st.enemy_deck.hydrate_graveyard(snap.get("enemyGraveyard", []))
+
+	if snap.has("enemyHandRevealedUntilTurn"):
+		st.player_enemy_hand_revealed_until_turn = int(snap.get("enemyHandRevealedUntilTurn", 0))
+	else:
+		st.player_enemy_hand_revealed_until_turn = 0
+	var raw_rev_hand: Variant = snap.get("enemyHandRevealed", [])
+	enemy_hand_revealed.clear()
+	if raw_rev_hand is Array:
+		for rc in raw_rev_hand as Array:
+			enemy_hand_revealed.append(str(rc))
+	var raw_pc: Variant = snap.get("pendingChoice", {})
+	if raw_pc is Dictionary:
+		_engine.pending_choice = (raw_pc as Dictionary).duplicate(true)
+	else:
+		_engine.pending_choice = {}
 
 	var expected_hash := str(snap.get("stateHash", ""))
 	if not expected_hash.is_empty() and not _hand_instance_ids.is_empty():
@@ -303,10 +342,18 @@ func compute_local_state_hash(server_active_team: String, server_step: String) -
 	])
 	for i in range(GameState.LAND_COUNT):
 		var c := st.get_creature_at(GameState.TEAM_PLAYER, i)
-		parts.append("_" if c == null else "%s:%d:%d:%d" % [c.id, c.hp, c.shield, c.atk])
+		parts.append("_" if c == null else "%s:%d:%d:%d:%d" % [c.id, c.hp, c.shield, c.get_effective_atk(), c.get_effective_defense()])
 	for i in range(GameState.LAND_COUNT):
 		var c := st.get_creature_at(GameState.TEAM_ENEMY, i)
-		parts.append("_" if c == null else "%s:%d:%d:%d" % [c.id, c.hp, c.shield, c.atk])
+		parts.append("_" if c == null else "%s:%d:%d:%d:%d" % [c.id, c.hp, c.shield, c.get_effective_atk(), c.get_effective_defense()])
+	for i in range(GameState.LAND_COUNT):
+		var ls_p := st.get_land_state(GameState.TEAM_PLAYER, i)
+		parts.append("_" if ls_p == null else ls_p.to_hash_token())
+	for i in range(GameState.LAND_COUNT):
+		var ls_e := st.get_land_state(GameState.TEAM_ENEMY, i)
+		parts.append("_" if ls_e == null else ls_e.to_hash_token())
+	parts.append(",".join(st.player_deck.get_graveyard_ids()) if st.player_deck != null else "")
+	parts.append(",".join(st.enemy_deck.get_graveyard_ids()) if st.enemy_deck != null else "")
 	parts.append(",".join(PackedStringArray(_hand_instance_ids)))
 	parts.append(str(_enemy_hand_count))
 	var canonical := "|".join(parts)
@@ -330,6 +377,7 @@ func hydrate_creature(raw: Variant, local_team: String, land_idx: int) -> Creatu
 	inst.hp = int(d.get("hp", c_def.base_hp))
 	inst.atk = int(d.get("atk", c_def.base_atk))
 	inst.defense = int(d.get("defense", c_def.base_def))
+	inst.temp_atk_bonus_this_turn = int(d.get("tempAtkBonusThisTurn", 0))
 	inst.shield = int(d.get("shield", 0))
 	inst.summoned_this_turn = bool(d.get("summonedThisTurn", false))
 	inst.has_attacked_this_turn = bool(d.get("hasAttackedThisTurn", false))
@@ -337,9 +385,29 @@ func hydrate_creature(raw: Variant, local_team: String, land_idx: int) -> Creatu
 	inst.skill_cooldown_left = int(d.get("skillCooldownLeft", 0))
 	inst.skill_used_in_match = bool(d.get("skillUsedInMatch", false))
 	inst.statuses.clear()
-	for s in d.get("statuses", []):
-		if s is Dictionary:
-			inst.statuses.append(s)
+	var raw_statuses: Variant = d.get("statuses", [])
+	if raw_statuses is Array:
+		for s in raw_statuses:
+			if s is Dictionary:
+				inst.statuses.append(s.duplicate(true))
+	inst.stat_modifiers.clear()
+	var raw_mods: Variant = d.get("statModifiers", [])
+	if raw_mods is Array:
+		for m in raw_mods:
+			if m is Dictionary:
+				var m_stat := str(m.get("stat", "ATK")).to_upper()
+				var m_op := str(m.get("op", "ADD")).to_upper()
+				var m_val := int(m.get("value", 0))
+				var default_timing := StatusRegistry.TICK_TURN_START if (m_stat == "DEF" and m_op == "ADD" and m_val > 0) else StatusRegistry.TICK_TURN_END
+				inst.stat_modifiers.append({
+					"id": str(m.get("id", "")),
+					"stat": m_stat,
+					"op": m_op,
+					"value": m_val,
+					"turns": int(m.get("turns", 0)),
+					"tick_timing": str(m.get("tickTiming", m.get("tick_timing", default_timing))).to_upper(),
+					"source": str(m.get("source", "")),
+				})
 	return inst
 
 
@@ -372,7 +440,16 @@ func enqueue_events(events: Array) -> void:
 				var who := "Bạn" if local_team == GameState.TEAM_PLAYER else "Đối thủ"
 				var card := _catalog.get_card(str(ev.get("cardCode", "")))
 				var card_name := card.display_name if card != null else str(ev.get("cardCode", "Phép"))
-				anim_enqueued.emit({"type": "banner", "text": "%s dùng phép: %s!" % [who, card_name]})
+				var t_ids: Array = []
+				var raw_t_ids: Variant = ev.get("targetIds", [])
+				if raw_t_ids is Array:
+					t_ids = (raw_t_ids as Array).duplicate()
+				anim_enqueued.emit({
+					"type": "banner",
+					"text": "%s dùng phép: %s!" % [who, card_name],
+					"spell_vfx": SpellSpec.get_vfx_style(card),
+					"target_ids": t_ids,
+				})
 			"SKILL_ACTIVATED":
 				var local_team := team_to_local(str(ev.get("team", "")))
 				var who := "Bạn" if local_team == GameState.TEAM_PLAYER else "Đối thủ"
@@ -417,6 +494,15 @@ func enqueue_events(events: Array) -> void:
 				if ev.has("remainingHp"):
 					hero_ev["remaining_hp"] = int(ev["remainingHp"])
 				anim_enqueued.emit(hero_ev)
+			"HERO_HEALED":
+				var hh_ev := {
+					"type": "hero_heal",
+					"team": team_to_local(str(ev.get("team", ""))),
+					"amount": int(ev.get("amount", 0)),
+				}
+				if ev.has("remainingHp"):
+					hh_ev["remaining_hp"] = int(ev["remainingHp"])
+				anim_enqueued.emit(hh_ev)
 			"CREATURE_HEALED":
 				anim_enqueued.emit({"type": "heal", "creature_id": str(ev.get("creatureId", "")), "amount": int(ev.get("amount", 0))})
 			"CREATURE_SHIELDED":
@@ -436,11 +522,100 @@ func enqueue_events(events: Array) -> void:
 					"turns": int(ev.get("turns", 0)),
 					"value": int(ev.get("value", 0)),
 				})
+			"CREATURE_STATUS_REMOVED":
+				var rm_list: Array = []
+				var raw_rm: Variant = ev.get("statuses", [])
+				if raw_rm is Array:
+					rm_list = (raw_rm as Array).duplicate()
+				anim_enqueued.emit({
+					"type": "status_removed",
+					"creature_id": str(ev.get("creatureId", "")),
+					"statuses": rm_list,
+					"kind": str(ev.get("kind", "CLEANSE")),
+				})
+			"CREATURE_BOUNCED":
+				anim_enqueued.emit({
+					"type": "bounce",
+					"team": team_to_local(str(ev.get("team", ""))),
+					"land_index": int(ev.get("landIndex", 0)),
+					"creature_id": str(ev.get("creatureId", "")),
+					"to_discard": bool(ev.get("toDiscard", false)),
+				})
+			"CREATURE_COOLDOWN_CHANGED":
+				anim_enqueued.emit({
+					"type": "cooldown_changed",
+					"creature_id": str(ev.get("creatureId", "")),
+					"cooldown_left": int(ev.get("cooldownLeft", 0)),
+					"delta": int(ev.get("delta", 0)),
+				})
 			"CREATURE_IMMUNE":
 				anim_enqueued.emit({
 					"type": "immune",
 					"creature_id": str(ev.get("creatureId", "")),
 					"status_type": str(ev.get("statusType", "")),
+				})
+			"LAND_STATUS_CHANGED":
+				var raw_l_st: Variant = ev.get("statuses", [])
+				var l_st_arr: Array = (raw_l_st as Array).duplicate(true) if raw_l_st is Array else []
+				anim_enqueued.emit({
+					"type": "land_status_changed",
+					"team": team_to_local(str(ev.get("team", ""))),
+					"land_index": int(ev.get("landIndex", 0)),
+					"statuses": l_st_arr,
+				})
+			"LANDS_SWAPPED":
+				anim_enqueued.emit({
+					"type": "lands_swapped",
+					"team": team_to_local(str(ev.get("team", ""))),
+					"land_a": int(ev.get("landA", 0)),
+					"land_b": int(ev.get("landB", 0)),
+				})
+			"CREATURE_REVIVED":
+				anim_enqueued.emit({
+					"type": "pvp_revive",
+					"team": team_to_local(str(ev.get("team", ""))),
+					"land_index": int(ev.get("landIndex", 0)),
+					"grave_id": str(ev.get("graveId", "")),
+					"creature": ev.get("creature", {}),
+				})
+			"REACTION_TRIGGERED":
+				anim_enqueued.emit({
+					"type": "reaction_triggered",
+					"creature_id": str(ev.get("creatureId", "")),
+					"reaction_id": str(ev.get("reactionId", "")),
+					"label_vi": str(ev.get("labelVi", "Phản ứng")),
+					"bonus_damage": int(ev.get("bonusDamage", 0)),
+				})
+			"PRIVATE_REVEAL":
+				var rv_cards: Array = []
+				var raw_rv: Variant = ev.get("cards", [])
+				if raw_rv is Array:
+					rv_cards = (raw_rv as Array).duplicate()
+				anim_enqueued.emit({
+					"type": "private_reveal",
+					"viewer_team": team_to_local(str(ev.get("viewerTeam", ""))),
+					"cards": rv_cards,
+					"until_turn": int(ev.get("untilTurn", 0)),
+				})
+			"CHOICE_REQUIRED":
+				var ch_opts: Array = []
+				var raw_opts: Variant = ev.get("options", [])
+				if raw_opts is Array:
+					ch_opts = (raw_opts as Array).duplicate(true)
+				anim_enqueued.emit({
+					"type": "choice_required",
+					"viewer_team": team_to_local(str(ev.get("viewerTeam", ""))),
+					"choice_id": str(ev.get("choiceId", "")),
+					"kind": str(ev.get("kind", "")),
+					"options": ch_opts,
+				})
+			"CHOICE_RESOLVED":
+				anim_enqueued.emit({
+					"type": "choice_resolved",
+					"team": team_to_local(str(ev.get("team", ""))),
+					"choice_id": str(ev.get("choiceId", "")),
+					"kind": str(ev.get("kind", "")),
+					"option_id": str(ev.get("optionId", "")),
 				})
 			"CREATURE_DIED":
 				anim_enqueued.emit({"type": "death", "creature_id": str(ev.get("creatureId", ""))})

@@ -6,11 +6,12 @@ extends RefCounted
 ## Một khi đã sang bước sau thì các bước trước bị khóa, không thể quay lại.
 
 enum Step {
-	SUMMON,   # Bước 2: Đặt / thu hồi quái vật lên Land
-	SPELL,    # Bước 3: Sử dụng lá bài phép
-	SKILL,    # Bước 4: Kích hoạt kĩ năng đặc biệt của quái vật
-	ATTACK,   # Bước 5: Tấn công ô Land đối diện
-	AI_TURN,  # Lượt của AI
+	SUMMON,          # Bước 2: Đặt / thu hồi quái vật lên Land
+	SPELL,           # Bước 3: Sử dụng lá bài phép
+	SKILL,           # Bước 4: Kích hoạt kĩ năng đặc biệt của quái vật
+	ATTACK,          # Bước 5: Tấn công ô Land đối diện
+	AWAITING_CHOICE, # Tạm dừng chờ người chơi chọn (PEEK_AND_DISCARD / SEARCH_DECK)
+	AI_TURN,         # Lượt của AI
 	GAME_OVER,
 }
 
@@ -65,6 +66,8 @@ static func step_label(step: int) -> String:
 			return "3. Kĩ Năng Quái Vật"
 		Step.ATTACK:
 			return "4. Tấn Công Land Đối Diện"
+		Step.AWAITING_CHOICE:
+			return "Đang chờ lựa chọn"
 		Step.AI_TURN:
 			return "Lượt Đối Thủ (AI)"
 		Step.GAME_OVER:

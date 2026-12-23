@@ -242,10 +242,23 @@ func send_recall(land_index: int) -> void:
 	_send_combat_dict({"type": "RECALL_CREATURE", "cmdId": _next_cmd_id(), "landIndex": land_index})
 
 
-func send_cast_spell(hand_index: int, target_id: String = "", card_instance_id: String = "") -> void:
-	var payload := {"type": "CAST_SPELL", "cmdId": _next_cmd_id(), "handIndex": hand_index, "targetId": target_id}
+func send_cast_spell(
+	hand_index: int,
+	target_id: String = "",
+	card_instance_id: String = "",
+	target_ids: PackedStringArray = PackedStringArray()
+) -> void:
+	var primary := target_ids[0] if target_ids.size() > 0 else target_id
+	var payload := {"type": "CAST_SPELL", "cmdId": _next_cmd_id(), "handIndex": hand_index, "targetId": primary}
 	if not card_instance_id.is_empty():
 		payload["cardInstanceId"] = card_instance_id
+	if target_ids.size() > 0:
+		var id_list: Array = []
+		for tid in target_ids:
+			if not str(tid).strip_edges().is_empty():
+				id_list.append(str(tid).strip_edges())
+		if not id_list.is_empty():
+			payload["targetIds"] = id_list
 	_send_combat_dict(payload)
 
 

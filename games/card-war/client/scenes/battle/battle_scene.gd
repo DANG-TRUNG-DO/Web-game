@@ -20,6 +20,7 @@ var _creature_nodes: Dictionary = {} # creature_id -> CreatureNode
 
 var _selected_hand_index: int = -1
 var _pending_skill_caster_id: String = ""
+var _pending_spell_targets: PackedStringArray = PackedStringArray()
 var _last_attack_land_index: int = 2
 var _anim_queue: Array[Dictionary] = []
 var _is_animating: bool = false
@@ -48,6 +49,12 @@ var _banner_label: Label
 var _hint_label: Label
 var _end_turn_btn: Button
 var _attack_all_btn: Button
+var _grave_btn: Button
+var _grave_modal: ColorRect
+var _grave_title_lbl: Label
+var _grave_list_box: VBoxContainer
+var _pending_revive_hand_index: int = -1
+var _pending_revive_grave_id: String = ""
 
 var _hand_container: HBoxContainer
 var _hand_card_uis: Array[CardUI] = []
@@ -201,6 +208,14 @@ func _build_layout() -> void:
 	_deck_label = _make_hud_label("Kho: 10 | Bỏ: 0", Color(1.0, 0.95, 0.86), 12)
 	hud_row.add_child(_deck_label)
 
+	_grave_btn = Button.new()
+	_grave_btn.text = "Mộ: 0/0"
+	_grave_btn.tooltip_text = "Xem nghĩa địa quái vật đã bị phá hủy của cả 2 bên"
+	_grave_btn.custom_minimum_size = Vector2(78, 34)
+	CartoonUITheme.style_small_button(_grave_btn, "paper", "", 12)
+	_grave_btn.pressed.connect(func(): _open_graveyard_modal(false, "ANY"))
+	hud_row.add_child(_grave_btn)
+
 	_attack_all_btn = Button.new()
 	_attack_all_btn.text = "Đánh Hết"
 	_attack_all_btn.custom_minimum_size = Vector2(106, 36)
@@ -295,6 +310,7 @@ func _build_layout() -> void:
 	add_child(_drag_overlay)
 
 	_build_result_overlay()
+	_build_graveyard_modal()
 
 
 func _layout_battlefield_map() -> void:
@@ -318,6 +334,130 @@ func _layout_battlefield_map() -> void:
 		_player_land_slots[i].position = p_rect.position
 		_player_land_slots[i].size = p_rect.size
 		_player_land_slots[i].set_map_slot_style(_active_map.slot_style)
+
+
+func _build_graveyard_modal() -> void:
+	_grave_modal = ColorRect.new()
+	_grave_modal.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_grave_modal.color = Color(0.04, 0.05, 0.10, 0.78)
+	_grave_modal.visible = false
+	_grave_modal.z_index = 240
+	add_child(_grave_modal)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_grave_modal.add_child(center)
+
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(560, 380)
+	card.add_theme_stylebox_override("panel", CartoonUITheme.make_card_panel_style(22, 18))
+	center.add_child(card)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	card.add_child(vbox)
+
+	_grave_title_lbl = Label.new()
+	_grave_title_lbl.text = "NGHĨA ĐỊA"
+	_grave_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_grave_title_lbl.add_theme_font_size_override("font_size", 20)
+	_grave_title_lbl.add_theme_color_override("font_color", CartoonUITheme.INK_DARK)
+	vbox.add_child(_grave_title_lbl)
+
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(520, 265)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.add_child(scroll)
+
+	_grave_list_box = VBoxContainer.new()
+	_grave_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_grave_list_box.add_theme_constant_override("separation", 6)
+	scroll.add_child(_grave_list_box)
+
+	var close_btn := Button.new()
+	close_btn.text = "Đóng"
+	close_btn.custom_minimum_size = Vector2(120, 36)
+	close_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	CartoonUITheme.style_small_button(close_btn, "paper", "", 14)
+	close_btn.pressed.connect(func():
+		_grave_modal.visible = false
+		_pending_revive_hand_index = -1
+		_pending_revive_grave_id = ""
+		_selected_hand_index = -1
+		_refresh_highlights()
+	)
+	vbox.add_child(close_btn)
+
+
+func _get_revive_pool_for_card(card: CardDef) -> String:
+	if card == null or not card.is_spell_card():
+		return ""
+	var spec := card.get_spell_spec()
+	var raw_steps: Variant = spec.get("steps", [])
+	if raw_steps is Array:
+		for item in raw_steps as Array:
+			if item is Dictionary and str((item as Dictionary).get("effectType", "")).to_upper() == "REVIVE":
+				var p := str((item as Dictionary).get("revivePool", "SELF")).to_upper()
+				return "SELF" if p.is_empty() else p
+	return ""
+
+
+func _open_graveyard_modal(pick_mode: bool, pool: String) -> void:
+	if _grave_modal == null or _engine == null or _engine.state == null:
+		return
+	for ch in _grave_list_box.get_children():
+		ch.queue_free()
+	var p_grave: Array[Dictionary] = _engine.state.player_deck.graveyard if _engine.state.player_deck != null else []
+	var e_grave: Array[Dictionary] = _engine.state.enemy_deck.graveyard if _engine.state.enemy_deck != null else []
+	_grave_title_lbl.text = "CHỌN QUÁI VẬT ĐỂ HỒI SINH" if pick_mode else "NGHĨA ĐỊA (TA: %d  |  ĐỊCH: %d)" % [p_grave.size(), e_grave.size()]
+
+	if not pick_mode or pool == "SELF" or pool == "ANY":
+		_append_grave_section("Mộ Của Bạn", p_grave, pick_mode)
+	if not pick_mode or pool == "ENEMY" or pool == "ANY":
+		_append_grave_section("Mộ Đối Thủ", e_grave, pick_mode)
+	_grave_modal.visible = true
+
+
+func _append_grave_section(title: String, entries: Array[Dictionary], pick_mode: bool) -> void:
+	var hdr := Label.new()
+	hdr.text = "%s (%d)" % [title, entries.size()]
+	hdr.add_theme_font_size_override("font_size", 14)
+	hdr.add_theme_color_override("font_color", Color(0.28, 0.22, 0.16))
+	_grave_list_box.add_child(hdr)
+	if entries.is_empty():
+		var empty_lbl := Label.new()
+		empty_lbl.text = "  (Trống)"
+		empty_lbl.add_theme_font_size_override("font_size", 12)
+		empty_lbl.add_theme_color_override("font_color", Color(0.45, 0.45, 0.48))
+		_grave_list_box.add_child(empty_lbl)
+		return
+	for e in entries:
+		var gid := str(e.get("graveId", ""))
+		var cr_code := str(e.get("creatureCode", ""))
+		var cdef := _catalog.get_creature(cr_code) if _catalog != null else null
+		var d_name := cdef.display_name if cdef != null else cr_code
+		var stats := "HP %d | ATK %d | DEF %d" % [cdef.base_hp, cdef.base_atk, cdef.base_def] if cdef != null else cr_code
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		var info := Label.new()
+		info.text = "• %s  (%s) — Lượt mất: %d" % [d_name, stats, int(e.get("diedTurn", 0))]
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info.add_theme_font_size_override("font_size", 13)
+		info.add_theme_color_override("font_color", CartoonUITheme.INK_DARK)
+		row.add_child(info)
+		if pick_mode:
+			var pick_btn := Button.new()
+			pick_btn.text = "Chọn"
+			pick_btn.custom_minimum_size = Vector2(72, 28)
+			CartoonUITheme.style_small_button(pick_btn, "green", "", 12)
+			pick_btn.pressed.connect(func():
+				_pending_revive_grave_id = gid
+				_grave_modal.visible = false
+				_banner_label.text = "Đã chọn [%s] — Bấm vào 1 Ô Đất trống (không bị Phong Ấn) phe ta để hồi sinh!" % d_name
+				_refresh_highlights()
+			)
+			row.add_child(pick_btn)
+		_grave_list_box.add_child(row)
 
 
 func _build_result_overlay() -> void:
@@ -394,6 +534,7 @@ func _start_stage(stage_index: int) -> void:
 	_is_animating = false
 	_ai_running = false
 	_selected_hand_index = -1
+	_pending_spell_targets = PackedStringArray()
 	_result_overlay.visible = false
 
 	_engine = CombatEngine.new()
@@ -415,12 +556,19 @@ func _start_stage(stage_index: int) -> void:
 	_engine.attack_executed.connect(_on_attack_executed)
 	_engine.creature_damaged.connect(_on_creature_damaged)
 	_engine.hero_damaged.connect(_on_hero_damaged)
+	_engine.hero_healed.connect(_on_hero_healed)
 	_engine.creature_healed.connect(_on_creature_healed)
 	_engine.creature_shielded.connect(_on_creature_shielded)
 	_engine.creature_buffed.connect(_on_creature_buffed)
 	_engine.creature_status_applied.connect(_on_creature_status_applied)
+	_engine.creature_status_removed.connect(_on_creature_status_removed)
+	_engine.creature_bounced.connect(_on_creature_bounced)
+	_engine.creature_cooldown_changed.connect(_on_creature_cooldown_changed)
 	_engine.creature_immune.connect(_on_creature_immune)
 	_engine.creature_died.connect(_on_creature_died)
+	_engine.land_status_changed.connect(_on_land_status_changed)
+	_engine.lands_swapped.connect(_on_lands_swapped)
+	_engine.creature_revived.connect(_on_creature_revived)
 	_engine.match_ended.connect(_on_match_ended)
 
 	var stage := _catalog.stages[_current_stage_index]
@@ -458,6 +606,7 @@ func _sync_board_slots() -> void:
 	for i in range(GameState.LAND_COUNT):
 		var p_inst := _engine.state.get_creature_at(GameState.TEAM_PLAYER, i)
 		var p_slot := _player_land_slots[i]
+		p_slot.bind_land_state(_engine.state.get_land_state(GameState.TEAM_PLAYER, i))
 		if p_inst != null and p_inst.is_alive():
 			var p_node := p_slot.bind_creature(p_inst)
 			if not p_node.creature_clicked.is_connected(_on_creature_clicked):
@@ -479,6 +628,7 @@ func _sync_board_slots() -> void:
 
 		var e_inst := _engine.state.get_creature_at(GameState.TEAM_ENEMY, i)
 		var e_slot := _enemy_land_slots[i]
+		e_slot.bind_land_state(_engine.state.get_land_state(GameState.TEAM_ENEMY, i))
 		if e_inst != null and e_inst.is_alive():
 			var e_node := e_slot.bind_creature(e_inst)
 			if not e_node.creature_clicked.is_connected(_on_creature_clicked):
@@ -495,6 +645,7 @@ func _sync_board_slots() -> void:
 func _on_turn_changed(team: String, turn_num: int) -> void:
 	_selected_hand_index = -1
 	_pending_skill_caster_id = ""
+	_pending_spell_targets = PackedStringArray()
 	_banner_label.text = "LƯỢT CỦA BẠN (Lượt %d) — Tự động rút 1 lá!" % turn_num if team == GameState.TEAM_PLAYER else "LƯỢT ĐỐI THỦ (Lượt %d)" % turn_num
 	_refresh_hud()
 	_rebuild_hand()
@@ -527,9 +678,17 @@ func _on_creature_recalled(_team: String, land_idx: int, card: CardDef) -> void:
 	_banner_label.text = "Đã thu hồi %s từ Ô Đất %d về tay." % [card.display_name if card != null else "Quái vật", land_idx + 1]
 
 
-func _on_spell_cast(team: String, card: CardDef, _target_ids: PackedStringArray) -> void:
+func _on_spell_cast(team: String, card: CardDef, target_ids: PackedStringArray) -> void:
 	var who := "Bạn" if team == GameState.TEAM_PLAYER else "Đối thủ"
-	_enqueue_anim({"type": "banner", "text": "%s dùng phép: %s!" % [who, card.display_name]})
+	var t_arr: Array = []
+	for tid in target_ids:
+		t_arr.append(tid)
+	_enqueue_anim({
+		"type": "banner",
+		"text": "%s dùng phép: %s!" % [who, card.display_name],
+		"spell_vfx": SpellSpec.get_vfx_style(card),
+		"target_ids": t_arr,
+	})
 
 
 func _on_skill_activated(team: String, creature_id: String, skill_name: String) -> void:
@@ -575,6 +734,15 @@ func _on_hero_damaged(team: String, damage: int, remaining: int) -> void:
 	})
 
 
+func _on_hero_healed(team: String, amount: int, remaining: int) -> void:
+	_enqueue_anim({
+		"type": "hero_heal",
+		"team": team,
+		"amount": amount,
+		"remaining_hp": remaining,
+	})
+
+
 func _on_creature_healed(creature_id: String, amount: int) -> void:
 	if not _ai_running and not _is_animating and _engine.turn_manager.can_summon():
 		if _creature_nodes.has(creature_id) and is_instance_valid(_creature_nodes[creature_id]):
@@ -609,7 +777,10 @@ func _on_creature_buffed(creature_id: String, stat_name: String, amount: int) ->
 	if not _ai_running and not _is_animating and _engine.turn_manager.can_summon():
 		if _creature_nodes.has(creature_id) and is_instance_valid(_creature_nodes[creature_id]):
 			var node: CreatureNode = _creature_nodes[creature_id]
-			FloatingText.spawn(_fx_layer, node.get_fx_center() + Vector2(0, -24), "+%d %s" % [amount, "HP TỐI ĐA" if stat_name == "MAX_HP" else stat_name], Color(1.0, 0.86, 0.24))
+			var stat_lbl := "HP TỐI ĐA" if stat_name == "MAX_HP" else stat_name
+			var sign_txt := "+%d %s" % [amount, stat_lbl] if amount >= 0 else "%d %s" % [amount, stat_lbl]
+			var txt_col := Color(1.0, 0.86, 0.24) if amount >= 0 else Color(1.0, 0.40, 0.32)
+			FloatingText.spawn(_fx_layer, node.get_fx_center() + Vector2(0, -24), sign_txt, txt_col)
 			node.refresh_from_instance()
 		return
 	_enqueue_anim({
@@ -632,12 +803,99 @@ func _on_creature_status_applied(creature_id: String, status_type: String, turns
 	})
 
 
+func _on_creature_status_removed(creature_id: String, statuses: PackedStringArray, kind: String) -> void:
+	var rm_arr: Array = []
+	for s in statuses:
+		rm_arr.append(s)
+	_enqueue_anim({
+		"type": "status_removed",
+		"creature_id": creature_id,
+		"statuses": rm_arr,
+		"kind": kind,
+		"post_state": _capture_creature_post_state(creature_id),
+	})
+
+
+func _on_creature_bounced(team: String, land_index: int, creature_id: String, _card_code: String, to_discard: bool) -> void:
+	_enqueue_anim({
+		"type": "bounce",
+		"team": team,
+		"land_index": land_index,
+		"creature_id": creature_id,
+		"to_discard": to_discard,
+	})
+
+
+func _on_creature_cooldown_changed(creature_id: String, cooldown_left: int, delta: int) -> void:
+	_enqueue_anim({
+		"type": "cooldown_changed",
+		"creature_id": creature_id,
+		"cooldown_left": cooldown_left,
+		"delta": delta,
+		"post_state": _capture_creature_post_state(creature_id),
+	})
+
+
 func _on_creature_immune(creature_id: String, status_type: String) -> void:
 	_enqueue_anim({"type": "immune", "creature_id": creature_id, "status_type": status_type})
 
 
 func _on_creature_died(_team: String, _land_idx: int, creature_id: String) -> void:
 	_enqueue_anim({"type": "death", "creature_id": creature_id})
+
+
+func _on_land_status_changed(team: String, land_idx: int, statuses: Array) -> void:
+	_enqueue_anim({
+		"type": "land_status_changed",
+		"team": team,
+		"land_index": land_idx,
+		"statuses": statuses.duplicate(true),
+	})
+
+
+func _on_lands_swapped(team: String, land_a: int, land_b: int) -> void:
+	_enqueue_anim({
+		"type": "lands_swapped",
+		"team": team,
+		"land_a": land_a,
+		"land_b": land_b,
+	})
+
+
+func _on_creature_revived(team: String, land_idx: int, grave_id: String, inst: CreatureInstance) -> void:
+	_enqueue_anim({
+		"type": "revive",
+		"team": team,
+		"land_index": land_idx,
+		"grave_id": grave_id,
+		"creature": inst,
+	})
+
+
+func _resolve_land_slot_by_token(tid_str: String) -> LandSlot:
+	var norm := tid_str.strip_edges().to_upper()
+	if not norm.begins_with("LAND:"):
+		return null
+	var parts := norm.split(":")
+	if parts.size() != 3:
+		return null
+	var side := parts[1]
+	if not parts[2].is_valid_int():
+		return null
+	var idx := int(parts[2])
+	if idx < 0 or idx >= GameState.LAND_COUNT:
+		return null
+	var is_player_side := false
+	if side == "ALLY" or side == GameState.TEAM_PLAYER:
+		is_player_side = true
+	elif side == "ENEMY" or side == GameState.TEAM_ENEMY:
+		is_player_side = false
+	elif _session != null and side == _session.pvp_my_team:
+		is_player_side = true
+	var slot_list := _player_land_slots if is_player_side else _enemy_land_slots
+	if idx < slot_list.size() and is_instance_valid(slot_list[idx]):
+		return slot_list[idx]
+	return null
 
 
 func _on_match_ended(winner: String, summary: Dictionary) -> void:
@@ -681,6 +939,20 @@ func _process_anim_queue() -> void:
 				await get_tree().create_timer(float(ev.get("sec", 0.14))).timeout
 			"banner":
 				_banner_label.text = str(ev["text"])
+				var vfx_style := str(ev.get("spell_vfx", ""))
+				if not vfx_style.is_empty():
+					var raw_t_ids: Variant = ev.get("target_ids", [])
+					if raw_t_ids is Array and not (raw_t_ids as Array).is_empty():
+						for raw_tid in raw_t_ids as Array:
+							var tid_str := str(raw_tid)
+							if _creature_nodes.has(tid_str) and is_instance_valid(_creature_nodes[tid_str]):
+								CombatVfx.spawn_spell_vfx(_fx_layer, (_creature_nodes[tid_str] as CreatureNode).get_fx_center(), vfx_style)
+							else:
+								var l_slot := _resolve_land_slot_by_token(tid_str)
+								if l_slot != null:
+									CombatVfx.spawn_spell_vfx(_fx_layer, l_slot.get_global_rect().get_center(), vfx_style)
+					elif _arena_wrapper != null:
+						CombatVfx.spawn_spell_vfx(_fx_layer, _arena_wrapper.get_global_rect().get_center(), vfx_style)
 				await get_tree().create_timer(0.14).timeout
 			"skill_cast":
 				_banner_label.text = str(ev.get("banner", ""))
@@ -711,8 +983,11 @@ func _process_anim_queue() -> void:
 				if _creature_nodes.has(cid):
 					var h_node: CreatureNode = _creature_nodes[cid]
 					if is_instance_valid(h_node) and h_node.is_inside_tree():
+						var hit_src := str(ev["source_type"])
+						if hit_src == "LAND_HAZARD":
+							FloatingText.spawn(_fx_layer, h_node.get_fx_center() + Vector2(0, -38), "ĐẤT ĐỘC!", LandState.get_color(LandState.LAND_HAZARD))
 						await h_node.play_hit_anim(
-							int(ev["hp_dmg"]), int(ev["shield_abs"]), str(ev["source_type"]), _fx_layer
+							int(ev["hp_dmg"]), int(ev["shield_abs"]), hit_src, _fx_layer
 						)
 						if is_instance_valid(h_node):
 							var post_state: Dictionary = ev.get("post_state", {})
@@ -793,25 +1068,8 @@ func _process_anim_queue() -> void:
 				if _creature_nodes.has(cid) and is_instance_valid(_creature_nodes[cid]):
 					var node: CreatureNode = _creature_nodes[cid]
 					var st_t := str(ev["status_type"])
-					var txt := "THIÊU ĐỐT!"
-					var st_col := Color(1.0, 0.56, 0.18)
-					match st_t:
-						"BURN":
-							txt = "THIÊU ĐỐT!"
-						"POISON":
-							txt = "TRÚNG ĐỘC!"
-							st_col = Color(0.56, 0.94, 0.34)
-						"DAMAGE_IMMUNE":
-							txt = "MIỄN SÁT THƯƠNG!"
-							st_col = Color(0.50, 0.92, 1.0)
-						"SPELL_IMMUNE":
-							txt = "KHÁNG PHÉP!"
-							st_col = Color(0.76, 0.62, 1.0)
-						"SKILL_LOCK":
-							txt = "KHÓA KĨ NĂNG!"
-							st_col = Color(1.0, 0.36, 0.42)
-						_:
-							txt = st_t
+					var txt := StatusRegistry.get_floating_text(st_t)
+					var st_col := StatusRegistry.get_color(st_t)
 					FloatingText.spawn(_fx_layer, node.get_fx_center() + Vector2(0, -34), txt, st_col)
 					await get_tree().create_timer(0.16).timeout
 					if is_instance_valid(node):
@@ -830,10 +1088,12 @@ func _process_anim_queue() -> void:
 					var node: CreatureNode = _creature_nodes[cid]
 					var im_t := str(ev.get("status_type", ""))
 					var im_txt := "MIỄN NHIỄM!"
-					if im_t == "DAMAGE_IMMUNE":
+					if im_t == StatusRegistry.DAMAGE_IMMUNE:
 						im_txt = "MIỄN SÁT THƯƠNG!"
-					elif im_t == "SPELL_IMMUNE":
+					elif im_t == StatusRegistry.SPELL_IMMUNE:
 						im_txt = "KHÁNG PHÉP!"
+					elif StatusRegistry.is_known(im_t):
+						im_txt = "MIỄN %s!" % StatusRegistry.get_label(im_t)
 					FloatingText.spawn(_fx_layer, node.get_fx_center() + Vector2(0, -34), im_txt, Color(0.50, 0.90, 1.0))
 					await get_tree().create_timer(0.12).timeout
 			"death":
@@ -873,6 +1133,128 @@ func _process_anim_queue() -> void:
 					_sync_board_slots()
 				_banner_label.text = "Đã thu hồi quái vật từ Ô Đất %d." % (land_idx + 1)
 				await get_tree().create_timer(0.10).timeout
+			"hero_heal":
+				var h_team := str(ev.get("team", GameState.TEAM_PLAYER))
+				var h_amt := int(ev.get("amount", 0))
+				var arena_rect := _arena_wrapper.get_global_rect() if _arena_wrapper != null else Rect2(Vector2.ZERO, size)
+				var h_pos := Vector2(arena_rect.position.x + arena_rect.size.x * 0.5, arena_rect.position.y + arena_rect.size.y * (0.22 if h_team == GameState.TEAM_ENEMY else 0.78))
+				CombatVfx.spawn_spell_vfx(_fx_layer, h_pos, "HOLY")
+				FloatingText.spawn(_fx_layer, h_pos + Vector2(0, -22), "+%d HP TƯỚNG!" % h_amt, Color(0.32, 0.96, 0.54))
+				await get_tree().create_timer(0.20).timeout
+				if ev.has("remaining_hp") and int(ev["remaining_hp"]) >= 0:
+					if h_team == GameState.TEAM_ENEMY:
+						_disp_enemy_hero_hp = int(ev["remaining_hp"])
+					else:
+						_disp_player_hero_hp = int(ev["remaining_hp"])
+				else:
+					if h_team == GameState.TEAM_ENEMY:
+						_disp_enemy_hero_hp = mini(_engine.state.enemy_hero_max_hp, _disp_enemy_hero_hp + h_amt)
+					else:
+						_disp_player_hero_hp = mini(_engine.state.player_hero_max_hp, _disp_player_hero_hp + h_amt)
+				_update_hero_hp_labels()
+			"status_removed":
+				var rm_cid := str(ev.get("creature_id", ""))
+				if _creature_nodes.has(rm_cid) and is_instance_valid(_creature_nodes[rm_cid]):
+					var rm_node: CreatureNode = _creature_nodes[rm_cid]
+					var rm_kind := str(ev.get("kind", "CLEANSE"))
+					var rm_txt := "THANH TẨY!" if rm_kind == "CLEANSE" else "XÓA BUFF!"
+					var rm_col := Color(0.45, 0.96, 0.82) if rm_kind == "CLEANSE" else Color(1.0, 0.72, 0.34)
+					FloatingText.spawn(_fx_layer, rm_node.get_fx_center() + Vector2(0, -34), rm_txt, rm_col)
+					await get_tree().create_timer(0.14).timeout
+					if is_instance_valid(rm_node):
+						var rm_post: Dictionary = ev.get("post_state", {})
+						if not rm_post.is_empty():
+							rm_node.apply_display_snapshot(rm_post)
+						else:
+							rm_node.apply_display_delta({"remove_statuses": ev.get("statuses", [])})
+			"bounce":
+				var b_cid := str(ev.get("creature_id", ""))
+				var b_to_discard := bool(ev.get("to_discard", false))
+				if _creature_nodes.has(b_cid) and is_instance_valid(_creature_nodes[b_cid]):
+					var b_node: CreatureNode = _creature_nodes[b_cid]
+					var b_txt := "VỀ MỘ (ĐẦY TAY)!" if b_to_discard else "ĐẨY VỀ TAY!"
+					FloatingText.spawn(_fx_layer, b_node.get_fx_center() + Vector2(0, -24), b_txt, Color(0.62, 0.86, 1.0))
+					await get_tree().create_timer(0.18).timeout
+				if _is_pvp() and _engine != null and _engine.state != null:
+					var b_team := str(ev.get("team", GameState.TEAM_PLAYER))
+					var b_land := int(ev.get("land_index", 0))
+					_engine.state.set_creature_at(b_team, b_land, null)
+				_sync_board_slots()
+			"cooldown_changed":
+				var cd_cid := str(ev.get("creature_id", ""))
+				if _creature_nodes.has(cd_cid) and is_instance_valid(_creature_nodes[cd_cid]):
+					var cd_node: CreatureNode = _creature_nodes[cd_cid]
+					var cd_left := int(ev.get("cooldown_left", 0))
+					var cd_delta := int(ev.get("delta", 0))
+					var cd_txt := "HỒI CHIÊU XONG!" if cd_left <= 0 else ("+%dL HỒI CHIÊU" % cd_delta if cd_delta > 0 else "%dL HỒI CHIÊU" % cd_delta)
+					var cd_col := Color(0.45, 0.96, 0.65) if cd_delta <= 0 else Color(1.0, 0.56, 0.34)
+					FloatingText.spawn(_fx_layer, cd_node.get_fx_center() + Vector2(0, -28), cd_txt, cd_col)
+					await get_tree().create_timer(0.12).timeout
+					if is_instance_valid(cd_node):
+						var cd_post: Dictionary = ev.get("post_state", {})
+						if not cd_post.is_empty():
+							cd_node.apply_display_snapshot(cd_post)
+			"land_status_changed":
+				var l_team := str(ev.get("team", GameState.TEAM_PLAYER))
+				var l_idx := int(ev.get("land_index", 0))
+				var raw_sts: Variant = ev.get("statuses", [])
+				var sts_arr: Array = raw_sts as Array if raw_sts is Array else []
+				if _is_pvp() and _engine != null and _engine.state != null:
+					var ls_obj := _engine.state.get_land_state(l_team, l_idx)
+					if ls_obj != null:
+						ls_obj.hydrate_from_array(sts_arr)
+				var l_slots := _player_land_slots if l_team == GameState.TEAM_PLAYER else _enemy_land_slots
+				if l_idx >= 0 and l_idx < l_slots.size() and is_instance_valid(l_slots[l_idx]):
+					var l_slot := l_slots[l_idx]
+					l_slot.bind_land_statuses_raw(sts_arr)
+					var l_center := l_slot.get_global_rect().get_center()
+					if sts_arr.is_empty():
+						FloatingText.spawn(_fx_layer, l_center + Vector2(0, -18), "SẠCH Ô ĐẤT!", Color(0.52, 0.96, 0.84))
+					else:
+						var last_st: Variant = sts_arr[sts_arr.size() - 1]
+						var st_code := str((last_st as Dictionary).get("type", "")).to_upper() if last_st is Dictionary else ""
+						var l_txt := "%s!" % LandState.get_label(st_code)
+						var l_col := LandState.get_color(st_code)
+						var vfx_code := "SHADOW" if st_code == LandState.LAND_SEAL else ("POISON" if st_code == LandState.LAND_HAZARD else "HOLY")
+						CombatVfx.spawn_spell_vfx(_fx_layer, l_center, vfx_code)
+						FloatingText.spawn(_fx_layer, l_center + Vector2(0, -18), l_txt, l_col)
+				_sync_board_slots()
+				await get_tree().create_timer(0.14).timeout
+			"lands_swapped":
+				var sw_team := str(ev.get("team", GameState.TEAM_PLAYER))
+				var sw_a := int(ev.get("land_a", 0))
+				var sw_b := int(ev.get("land_b", 0))
+				if _is_pvp() and _engine != null and _engine.state != null:
+					var ca := _engine.state.get_creature_at(sw_team, sw_a)
+					var cb := _engine.state.get_creature_at(sw_team, sw_b)
+					_engine.state.set_creature_at(sw_team, sw_a, cb)
+					_engine.state.set_creature_at(sw_team, sw_b, ca)
+				_sync_board_slots()
+				var sw_slots := _player_land_slots if sw_team == GameState.TEAM_PLAYER else _enemy_land_slots
+				for s_i in [sw_a, sw_b]:
+					if s_i >= 0 and s_i < sw_slots.size() and is_instance_valid(sw_slots[s_i]):
+						var c_pos := sw_slots[s_i].get_global_rect().get_center()
+						CombatVfx.spawn_spell_vfx(_fx_layer, c_pos, "ARCANE")
+						FloatingText.spawn(_fx_layer, c_pos + Vector2(0, -18), "ĐỔI VỊ TRÍ!", Color(0.76, 0.66, 1.0))
+				await get_tree().create_timer(0.16).timeout
+			"revive", "pvp_revive":
+				var rv_team := str(ev.get("team", GameState.TEAM_PLAYER))
+				var rv_idx := int(ev.get("land_index", 0))
+				var rv_inst: CreatureInstance = null
+				if str(ev.get("type", "")) == "pvp_revive" and _pvp_presenter != null:
+					rv_inst = _pvp_presenter.hydrate_creature(ev.get("creature", null), rv_team, rv_idx)
+					if rv_inst != null and _engine != null and _engine.state != null:
+						_engine.state.set_creature_at(rv_team, rv_idx, rv_inst)
+				else:
+					rv_inst = ev.get("creature", null)
+				_sync_board_slots()
+				var rv_slots := _player_land_slots if rv_team == GameState.TEAM_PLAYER else _enemy_land_slots
+				if rv_idx >= 0 and rv_idx < rv_slots.size() and is_instance_valid(rv_slots[rv_idx]):
+					rv_slots[rv_idx].play_summon_drop_anim()
+					var r_pos := rv_slots[rv_idx].get_global_rect().get_center()
+					CombatVfx.spawn_spell_vfx(_fx_layer, r_pos, "HOLY")
+					FloatingText.spawn(_fx_layer, r_pos + Vector2(0, -20), "HỒI SINH!", Color(0.42, 1.0, 0.64))
+				await get_tree().create_timer(0.20).timeout
 			"match_end":
 				_show_result_overlay(str(ev["winner"]), ev["summary"])
 			"pvp_match_end":
@@ -932,8 +1314,148 @@ func _can_player_act() -> bool:
 
 func _send_pvp_command(send_fn: Callable) -> void:
 	_selected_hand_index = -1
+	_pending_spell_targets = PackedStringArray()
 	_pvp_presenter.send_command(send_fn)
 	_update_controls_enabled()
+	_rebuild_hand()
+	_refresh_highlights()
+
+
+func _cast_spell_now(hand_index: int, target_ids: PackedStringArray) -> bool:
+	var primary := target_ids[0] if target_ids.size() > 0 else ""
+	if _is_pvp():
+		var card_iid := _pvp_presenter.hand_instance_id(hand_index)
+		var copied := PackedStringArray(target_ids)
+		_send_pvp_command(func(): _pvp_presenter.client.send_cast_spell(hand_index, primary, card_iid, copied))
+		return true
+	var chk := _engine.can_cast_spell(GameState.TEAM_PLAYER, hand_index, primary, target_ids)
+	if not bool(chk["ok"]):
+		_banner_label.text = str(chk.get("reason", "Không thể dùng phép"))
+		return false
+	if _engine.cast_spell(GameState.TEAM_PLAYER, hand_index, primary, target_ids):
+		_selected_hand_index = -1
+		_pending_spell_targets = PackedStringArray()
+		_rebuild_hand()
+		_refresh_highlights()
+		return true
+	return false
+
+
+func _matches_ui_slot_filter(c: CreatureInstance, flt: String) -> bool:
+	if c == null or not c.is_alive():
+		return false
+	match flt.to_upper():
+		"ENEMY_CREATURE":
+			return c.team == GameState.TEAM_ENEMY
+		"ALLY_CREATURE":
+			return c.team == GameState.TEAM_PLAYER
+		"ANY_CREATURE":
+			return true
+		_:
+			return false
+
+
+func _matches_ui_land_filter(land_team: String, flt: String) -> bool:
+	match flt.to_upper():
+		"ENEMY_LAND":
+			return land_team == GameState.TEAM_ENEMY
+		"ALLY_LAND":
+			return land_team == GameState.TEAM_PLAYER
+		"ANY_LAND":
+			return land_team == GameState.TEAM_PLAYER or land_team == GameState.TEAM_ENEMY
+		_:
+			return false
+
+
+func _encode_ui_land_target(land_team: String, land_idx: int) -> String:
+	var side := "ALLY" if land_team == GameState.TEAM_PLAYER else "ENEMY"
+	return "LAND:%s:%d" % [side, land_idx]
+
+
+func _card_has_swap_land(card: CardDef) -> bool:
+	if card == null or not card.is_spell_card():
+		return false
+	var spec := card.get_spell_spec()
+	var raw_steps: Variant = spec.get("steps", [])
+	if raw_steps is Array:
+		for item in raw_steps as Array:
+			if item is Dictionary and str((item as Dictionary).get("effectType", "")).to_upper() == "SWAP_LAND":
+				return true
+	return false
+
+
+func _validate_ui_land_pick(card: CardDef, slot_idx: int, land_team: String, land_idx: int, pending_targets: PackedStringArray) -> Dictionary:
+	var slots := card.get_target_slots()
+	if slot_idx < 0 or slot_idx >= slots.size():
+		return {"ok": false, "reason": "Mục tiêu Ô Đất không hợp lệ"}
+	var slot: Dictionary = slots[slot_idx]
+	var flt := str(slot.get("filter", ""))
+	if not _matches_ui_land_filter(land_team, flt):
+		return {"ok": false, "reason": "Ô Đất không khớp yêu cầu: %s" % str(slot.get("label", flt))}
+	var tok := _encode_ui_land_target(land_team, land_idx)
+	if slot_idx > 0 and bool(slot.get("distinct", false)) and pending_targets.size() > 0 and tok == pending_targets[0]:
+		return {"ok": false, "reason": "Ô Đất thứ 2 phải khác Ô Đất thứ 1!"}
+	if _card_has_swap_land(card) and slot_idx == 1 and pending_targets.size() > 0:
+		var t0_parts := pending_targets[0].split(":")
+		if t0_parts.size() == 3 and t0_parts[0] == "LAND" and t0_parts[2].is_valid_int():
+			var t0_team := GameState.TEAM_PLAYER if t0_parts[1] == "ALLY" else GameState.TEAM_ENEMY
+			var t0_idx := int(t0_parts[2])
+			if t0_team != land_team:
+				return {"ok": false, "reason": "Đổi vị trí yêu cầu 2 Ô Đất cùng một phe!"}
+			if t0_idx == land_idx:
+				return {"ok": false, "reason": "Cần chọn 2 Ô Đất khác nhau để đổi vị trí!"}
+			var c_a := _engine.state.get_creature_at(land_team, t0_idx)
+			var c_b := _engine.state.get_creature_at(land_team, land_idx)
+			if (c_a == null or not c_a.is_alive()) and (c_b == null or not c_b.is_alive()):
+				return {"ok": false, "reason": "Cần ít nhất 1 Ô Đất có quái vật để đổi vị trí!"}
+	return {"ok": true, "token": tok}
+
+
+func _find_hovered_land_slot(mouse_pos: Vector2) -> LandSlot:
+	for slot in _player_land_slots:
+		if is_instance_valid(slot) and slot.get_global_rect().has_point(mouse_pos):
+			return slot
+	for slot in _enemy_land_slots:
+		if is_instance_valid(slot) and slot.get_global_rect().has_point(mouse_pos):
+			return slot
+	return null
+
+
+func _handle_spell_land_pick(hand_index: int, land_team: String, land_index: int) -> bool:
+	if hand_index < 0 or hand_index >= _engine.state.player_deck.hand.size():
+		return false
+	var card: CardDef = _engine.state.player_deck.hand[hand_index]
+	var slots := card.get_target_slots()
+	if slots.is_empty():
+		return _cast_spell_now(hand_index, PackedStringArray())
+	var slot_idx := _pending_spell_targets.size()
+	if slot_idx >= slots.size():
+		_pending_spell_targets = PackedStringArray()
+		slot_idx = 0
+	var v_chk := _validate_ui_land_pick(card, slot_idx, land_team, land_index, _pending_spell_targets)
+	if not bool(v_chk["ok"]):
+		_banner_label.text = str(v_chk.get("reason", "Ô Đất không hợp lệ"))
+		return false
+	var land_tok := str(v_chk["token"])
+	if _pending_spell_targets.size() + 1 < slots.size():
+		_pending_spell_targets.append(land_tok)
+		var next_slot: Dictionary = slots[_pending_spell_targets.size()]
+		_banner_label.text = "Phép [%s] — Chọn mục tiêu %d/%d (%s)! (Chuột phải/ESC để hủy)" % [
+			card.display_name,
+			_pending_spell_targets.size() + 1,
+			slots.size(),
+			str(next_slot.get("label", "mục tiêu tiếp theo")),
+		]
+		_refresh_highlights()
+		return true
+	var final_ids := PackedStringArray(_pending_spell_targets)
+	final_ids.append(land_tok)
+	return _cast_spell_now(hand_index, final_ids)
+
+
+func _clear_spell_selection() -> void:
+	_selected_hand_index = -1
+	_pending_spell_targets = PackedStringArray()
 	_rebuild_hand()
 	_refresh_highlights()
 
@@ -944,18 +1466,37 @@ func _on_card_clicked(hand_index: int) -> void:
 	var hand := _engine.state.player_deck.hand
 	if hand_index < 0 or hand_index >= hand.size():
 		return
+	_pending_skill_caster_id = ""
 	var card: CardDef = hand[hand_index]
-	if card.is_spell_card() and not card.requires_target():
-		if _is_pvp():
-			var card_iid := _pvp_presenter.hand_instance_id(hand_index)
-			_send_pvp_command(func(): _pvp_presenter.client.send_cast_spell(hand_index, "", card_iid))
+	if card.is_spell_card():
+		var rev_pool := _get_revive_pool_for_card(card)
+		if not rev_pool.is_empty():
+			var rv_chk := _engine.can_start_cast_spell(GameState.TEAM_PLAYER, hand_index)
+			if not bool(rv_chk["ok"]):
+				_banner_label.text = str(rv_chk.get("reason", "Không thể hồi sinh lúc này"))
+				return
+			_pending_revive_hand_index = hand_index
+			_pending_revive_grave_id = ""
+			_selected_hand_index = hand_index
+			_open_graveyard_modal(true, rev_pool)
 			return
-		if _engine.cast_spell(GameState.TEAM_PLAYER, hand_index, ""):
-			_selected_hand_index = -1
-			_rebuild_hand()
-			_refresh_highlights()
+		if not card.requires_target():
+			_cast_spell_now(hand_index, PackedStringArray())
+			return
+		if _selected_hand_index == hand_index:
+			_clear_spell_selection()
+			return
+		var start_chk := _engine.can_start_cast_spell(GameState.TEAM_PLAYER, hand_index)
+		if not bool(start_chk["ok"]):
+			_banner_label.text = str(start_chk.get("reason", "Không thể dùng phép này lúc này"))
+			return
+		_selected_hand_index = hand_index
+		_pending_spell_targets = PackedStringArray()
+		_rebuild_hand()
+		_refresh_highlights()
 		return
 
+	_pending_spell_targets = PackedStringArray()
 	_selected_hand_index = -1 if _selected_hand_index == hand_index else hand_index
 	_rebuild_hand()
 	_refresh_highlights()
@@ -1002,6 +1543,11 @@ func _process(delta: float) -> void:
 
 func _input(event: InputEvent) -> void:
 	if not _drag_active:
+		if (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT) or (event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE):
+			if _selected_hand_index >= 0 or not _pending_spell_targets.is_empty() or not _pending_skill_caster_id.is_empty():
+				_pending_skill_caster_id = ""
+				_clear_spell_selection()
+				_banner_label.text = "Đã hủy chọn."
 		return
 	if event is InputEventMouseButton and not event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		var mouse_pos := get_global_mouse_position()
@@ -1023,6 +1569,7 @@ func _input(event: InputEvent) -> void:
 func _begin_floating_card_drag() -> void:
 	_drag_moved = true
 	_selected_hand_index = _drag_hand_index
+	_pending_spell_targets = PackedStringArray()
 	if is_instance_valid(_drag_source_card):
 		_drag_source_card.set_dragging_hidden(true)
 
@@ -1052,10 +1599,27 @@ func _update_drag_hover_targets(mouse_pos: Vector2) -> void:
 			var slot := _player_land_slots[i]
 			var hovered := slot.get_global_rect().has_point(mouse_pos) and bool(_engine.can_summon_creature(GameState.TEAM_PLAYER, _drag_hand_index, i)["ok"])
 			slot.set_drag_hover(hovered)
+		for slot in _enemy_land_slots:
+			slot.set_drag_hover(false)
+	elif card_def.is_spell_card():
+		var slots := card_def.get_target_slots()
+		var flt0 := str(slots[0].get("filter", "")) if slots.size() > 0 else ""
+		var is_land0 := SpellSpec.is_land_slot_filter(flt0)
+		var can_start := is_land0 and bool(_engine.can_start_cast_spell(GameState.TEAM_PLAYER, _drag_hand_index)["ok"])
+		for i in range(_player_land_slots.size()):
+			var p_slot := _player_land_slots[i]
+			var p_ok := can_start and p_slot.get_global_rect().has_point(mouse_pos) and _matches_ui_land_filter(GameState.TEAM_PLAYER, flt0)
+			p_slot.set_drag_hover(p_ok)
+		for i in range(_enemy_land_slots.size()):
+			var e_slot := _enemy_land_slots[i]
+			var e_ok := can_start and e_slot.get_global_rect().has_point(mouse_pos) and _matches_ui_land_filter(GameState.TEAM_ENEMY, flt0)
+			e_slot.set_drag_hover(e_ok)
 
 
 func _clear_all_land_hover() -> void:
 	for slot in _player_land_slots:
+		slot.set_drag_hover(false)
+	for slot in _enemy_land_slots:
 		slot.set_drag_hover(false)
 
 
@@ -1068,37 +1632,82 @@ func _finish_floating_card_drag(hand_idx: int, mouse_pos: Vector2) -> void:
 	if card_def.is_creature_card():
 		for i in range(_player_land_slots.size()):
 			var slot := _player_land_slots[i]
-			if slot.get_global_rect().has_point(mouse_pos) and bool(_engine.can_summon_creature(GameState.TEAM_PLAYER, hand_idx, i)["ok"]):
-				await _animate_card_drop_to(slot.get_global_rect().get_center())
-				_on_creature_card_dropped_on_land(hand_idx, i)
-				return
+			if slot.get_global_rect().has_point(mouse_pos):
+				var s_chk := _engine.can_summon_creature(GameState.TEAM_PLAYER, hand_idx, i)
+				if bool(s_chk["ok"]):
+					await _animate_card_drop_to(slot.get_global_rect().get_center())
+					_on_creature_card_dropped_on_land(hand_idx, i)
+					return
+				_banner_label.text = str(s_chk.get("reason", "Không thể đặt lên Ô Đất này"))
+				break
 	elif card_def.is_spell_card():
 		if not card_def.requires_target() and mouse_pos.y < 596.0:
 			var arena_rect := _arena_wrapper.get_global_rect() if _arena_wrapper != null else Rect2(Vector2.ZERO, size)
 			await _animate_card_drop_to(arena_rect.get_center())
-			if _is_pvp():
-				var card_iid := _pvp_presenter.hand_instance_id(hand_idx)
-				_send_pvp_command(func(): _pvp_presenter.client.send_cast_spell(hand_idx, "", card_iid))
-				return
-			if _engine.cast_spell(GameState.TEAM_PLAYER, hand_idx, ""):
-				_selected_hand_index = -1
-				_rebuild_hand()
-				_refresh_highlights()
+			_cast_spell_now(hand_idx, PackedStringArray())
 			return
-		for cid in _creature_nodes.keys():
-			var node: CreatureNode = _creature_nodes[cid]
-			if is_instance_valid(node) and node.get_global_rect().has_point(mouse_pos):
-				if bool(_engine.can_cast_spell(GameState.TEAM_PLAYER, hand_idx, cid)["ok"]):
-					await _animate_card_drop_to(node.get_fx_center())
-					if _is_pvp():
-						var card_iid := _pvp_presenter.hand_instance_id(hand_idx)
-						_send_pvp_command(func(): _pvp_presenter.client.send_cast_spell(hand_idx, cid, card_iid))
-						return
-					if _engine.cast_spell(GameState.TEAM_PLAYER, hand_idx, cid):
-						_selected_hand_index = -1
-						_rebuild_hand()
-						_refresh_highlights()
-					return
+		var slots := card_def.get_target_slots()
+		var flt0 := str(slots[0].get("filter", "ENEMY_CREATURE")) if slots.size() > 0 else ""
+		var is_land0 := SpellSpec.is_land_slot_filter(flt0)
+		if slots.size() >= 2:
+			var start_chk := _engine.can_start_cast_spell(GameState.TEAM_PLAYER, hand_idx)
+			if bool(start_chk["ok"]):
+				if is_land0:
+					var l_slot := _find_hovered_land_slot(mouse_pos)
+					if l_slot != null:
+						var v_chk := _validate_ui_land_pick(card_def, 0, l_slot.team, l_slot.land_index, PackedStringArray())
+						if bool(v_chk["ok"]):
+							_cleanup_drag_visuals()
+							_selected_hand_index = hand_idx
+							_pending_spell_targets = PackedStringArray([str(v_chk["token"])])
+							_banner_label.text = "Đã chọn Ô Đất 1! Hãy chọn mục tiêu 2/2 (%s)." % str(slots[1].get("label", "mục tiêu thứ 2"))
+							_rebuild_hand()
+							_refresh_highlights()
+							return
+						_banner_label.text = str(v_chk.get("reason", "Ô Đất không hợp lệ"))
+				else:
+					for cid in _creature_nodes.keys():
+						var node: CreatureNode = _creature_nodes[cid]
+						if is_instance_valid(node) and node.get_global_rect().has_point(mouse_pos):
+							if _matches_ui_slot_filter(node.creature, flt0):
+								_cleanup_drag_visuals()
+								_selected_hand_index = hand_idx
+								_pending_spell_targets = PackedStringArray([cid])
+								_banner_label.text = "Đã chọn T0! Hãy chọn mục tiêu 2/2 (%s)." % str(slots[1].get("label", "mục tiêu thứ 2"))
+								_rebuild_hand()
+								_refresh_highlights()
+								return
+							_banner_label.text = "Mục tiêu không khớp yêu cầu: %s" % str(slots[0].get("label", "T0"))
+							break
+			else:
+				_banner_label.text = str(start_chk.get("reason", "Không thể dùng phép lúc này"))
+		else:
+			if is_land0:
+				var l_slot1 := _find_hovered_land_slot(mouse_pos)
+				if l_slot1 != null:
+					var v_chk1 := _validate_ui_land_pick(card_def, 0, l_slot1.team, l_slot1.land_index, PackedStringArray())
+					if bool(v_chk1["ok"]):
+						var land_tok := str(v_chk1["token"])
+						var tids1 := PackedStringArray([land_tok])
+						var chk1 := _engine.can_cast_spell(GameState.TEAM_PLAYER, hand_idx, land_tok, tids1)
+						if bool(chk1["ok"]):
+							await _animate_card_drop_to(l_slot1.get_global_rect().get_center())
+							_cast_spell_now(hand_idx, tids1)
+							return
+						_banner_label.text = str(chk1.get("reason", "Không thể dùng phép lên Ô Đất này"))
+					else:
+						_banner_label.text = str(v_chk1.get("reason", "Ô Đất không hợp lệ"))
+			else:
+				for cid in _creature_nodes.keys():
+					var node: CreatureNode = _creature_nodes[cid]
+					if is_instance_valid(node) and node.get_global_rect().has_point(mouse_pos):
+						var chk := _engine.can_cast_spell(GameState.TEAM_PLAYER, hand_idx, cid)
+						if bool(chk["ok"]):
+							await _animate_card_drop_to(node.get_fx_center())
+							_cast_spell_now(hand_idx, PackedStringArray([cid]))
+							return
+						_banner_label.text = str(chk.get("reason", "Không thể dùng phép lên mục tiêu này"))
+						break
 
 	await _animate_card_snap_back()
 
@@ -1135,6 +1744,7 @@ func _animate_card_snap_back() -> void:
 			card_node.queue_free()
 	_cleanup_drag_visuals()
 	_selected_hand_index = -1
+	_pending_spell_targets = PackedStringArray()
 	_refresh_highlights()
 
 
@@ -1173,11 +1783,36 @@ func _on_creature_card_dropped_on_land(hand_index: int, land_index: int) -> void
 func _on_land_clicked(land_index: int, team: String) -> void:
 	if not _can_player_act():
 		return
+	if _pending_revive_hand_index >= 0 and not _pending_revive_grave_id.is_empty():
+		if team != GameState.TEAM_PLAYER:
+			_banner_label.text = "Hãy chọn 1 Ô Đất trống phe ta để hồi sinh!"
+			return
+		var rev_tok := "GRAVE:%s:%d" % [_pending_revive_grave_id, land_index]
+		var r_idx := _pending_revive_hand_index
+		if _cast_spell_now(r_idx, PackedStringArray([rev_tok])):
+			_pending_revive_hand_index = -1
+			_pending_revive_grave_id = ""
+			_refresh_highlights()
+		return
 	if _selected_hand_index < 0 or _selected_hand_index >= _engine.state.player_deck.hand.size():
 		return
 	var card: CardDef = _engine.state.player_deck.hand[_selected_hand_index]
 	if card.is_creature_card() and team == GameState.TEAM_PLAYER:
 		_on_creature_card_dropped_on_land(_selected_hand_index, land_index)
+		return
+	if card.is_spell_card():
+		var slots := card.get_target_slots()
+		if slots.is_empty():
+			_cast_spell_now(_selected_hand_index, PackedStringArray())
+			return
+		var s_idx := mini(_pending_spell_targets.size(), slots.size() - 1)
+		var flt := str(slots[s_idx].get("filter", ""))
+		if SpellSpec.is_land_slot_filter(flt):
+			_handle_spell_land_pick(_selected_hand_index, team, land_index)
+			return
+		var occ := _engine.state.get_creature_at(team, land_index)
+		if occ != null and occ.is_alive():
+			_on_creature_clicked(occ.id)
 
 
 func _on_creature_clicked(creature_id: String) -> void:
@@ -1206,15 +1841,40 @@ func _on_creature_clicked(creature_id: String) -> void:
 		return
 
 	if card.is_spell_card():
-		if _is_pvp():
-			var idx := _selected_hand_index
-			var card_iid := _pvp_presenter.hand_instance_id(idx)
-			_send_pvp_command(func(): _pvp_presenter.client.send_cast_spell(idx, creature_id, card_iid))
+		var slots := card.get_target_slots()
+		if slots.is_empty():
+			_cast_spell_now(_selected_hand_index, PackedStringArray())
 			return
-		if _engine.cast_spell(GameState.TEAM_PLAYER, _selected_hand_index, creature_id):
-			_selected_hand_index = -1
-			_rebuild_hand()
+		var slot_idx := _pending_spell_targets.size()
+		if slot_idx >= slots.size():
+			_pending_spell_targets = PackedStringArray()
+			slot_idx = 0
+		var slot: Dictionary = slots[slot_idx]
+		var flt := str(slot.get("filter", "ENEMY_CREATURE"))
+		var target := _engine.state.get_creature_by_id(creature_id)
+		if SpellSpec.is_land_slot_filter(flt):
+			if target != null:
+				_handle_spell_land_pick(_selected_hand_index, target.team, target.land_index)
+			return
+		if not _matches_ui_slot_filter(target, flt):
+			_banner_label.text = "Mục tiêu không khớp yêu cầu: %s" % str(slot.get("label", flt))
+			return
+		if slot_idx > 0 and bool(slot.get("distinct", false)) and creature_id == _pending_spell_targets[0]:
+			_banner_label.text = "Mục tiêu thứ 2 phải khác mục tiêu thứ 1!"
+			return
+		_pending_spell_targets.append(creature_id)
+		if _pending_spell_targets.size() < slots.size():
+			var next_slot: Dictionary = slots[_pending_spell_targets.size()]
+			_banner_label.text = "Phép [%s] — Chọn mục tiêu %d/%d (%s)! (Chuột phải/ESC để hủy)" % [
+				card.display_name,
+				_pending_spell_targets.size() + 1,
+				slots.size(),
+				str(next_slot.get("label", "mục tiêu tiếp theo")),
+			]
 			_refresh_highlights()
+			return
+		var final_ids := PackedStringArray(_pending_spell_targets)
+		_cast_spell_now(_selected_hand_index, final_ids)
 
 
 func _on_card_dropped_on_creature(hand_index: int, creature_id: String) -> void:
@@ -1223,19 +1883,51 @@ func _on_card_dropped_on_creature(hand_index: int, creature_id: String) -> void:
 	if hand_index < 0 or hand_index >= _engine.state.player_deck.hand.size():
 		return
 	var card: CardDef = _engine.state.player_deck.hand[hand_index]
+	var target := _engine.state.get_creature_by_id(creature_id)
 	if card.is_creature_card():
-		var c := _engine.state.get_creature_by_id(creature_id)
-		if c != null and c.team == GameState.TEAM_PLAYER:
-			_on_creature_card_dropped_on_land(hand_index, c.land_index)
+		if target != null and target.team == GameState.TEAM_PLAYER:
+			_on_creature_card_dropped_on_land(hand_index, target.land_index)
 	elif card.is_spell_card():
-		if _is_pvp():
-			var card_iid := _pvp_presenter.hand_instance_id(hand_index)
-			_send_pvp_command(func(): _pvp_presenter.client.send_cast_spell(hand_index, creature_id, card_iid))
+		var slots := card.get_target_slots()
+		var flt0 := str(slots[0].get("filter", "ENEMY_CREATURE")) if slots.size() > 0 else ""
+		if SpellSpec.is_land_slot_filter(flt0):
+			if target != null:
+				if slots.size() >= 2:
+					var start_chk_l := _engine.can_start_cast_spell(GameState.TEAM_PLAYER, hand_index)
+					if not bool(start_chk_l["ok"]):
+						_banner_label.text = str(start_chk_l.get("reason", "Không thể dùng phép lúc này"))
+						return
+					var v_chk_l := _validate_ui_land_pick(card, 0, target.team, target.land_index, PackedStringArray())
+					if bool(v_chk_l["ok"]):
+						_selected_hand_index = hand_index
+						_pending_spell_targets = PackedStringArray([str(v_chk_l["token"])])
+						_banner_label.text = "Đã chọn Ô Đất 1! Hãy chọn mục tiêu 2/2 (%s)." % str(slots[1].get("label", "mục tiêu thứ 2"))
+						_rebuild_hand()
+						_refresh_highlights()
+					else:
+						_banner_label.text = str(v_chk_l.get("reason", "Ô Đất không hợp lệ"))
+				else:
+					var v_chk1 := _validate_ui_land_pick(card, 0, target.team, target.land_index, PackedStringArray())
+					if bool(v_chk1["ok"]):
+						_cast_spell_now(hand_index, PackedStringArray([str(v_chk1["token"])]))
+					else:
+						_banner_label.text = str(v_chk1.get("reason", "Ô Đất không hợp lệ"))
 			return
-		if _engine.cast_spell(GameState.TEAM_PLAYER, hand_index, creature_id):
-			_selected_hand_index = -1
-			_rebuild_hand()
-			_refresh_highlights()
+		if slots.size() >= 2:
+			var start_chk := _engine.can_start_cast_spell(GameState.TEAM_PLAYER, hand_index)
+			if not bool(start_chk["ok"]):
+				_banner_label.text = str(start_chk.get("reason", "Không thể dùng phép lúc này"))
+				return
+			if _matches_ui_slot_filter(target, flt0):
+				_selected_hand_index = hand_index
+				_pending_spell_targets = PackedStringArray([creature_id])
+				_banner_label.text = "Đã chọn T0! Hãy chọn mục tiêu 2/2 (%s)." % str(slots[1].get("label", "mục tiêu thứ 2"))
+				_rebuild_hand()
+				_refresh_highlights()
+			else:
+				_banner_label.text = "Mục tiêu không khớp yêu cầu: %s" % str(slots[0].get("label", "T0"))
+			return
+		_cast_spell_now(hand_index, PackedStringArray([creature_id]))
 
 
 func _on_card_dropped_on_arena(hand_index: int) -> void:
@@ -1245,19 +1937,13 @@ func _on_card_dropped_on_arena(hand_index: int) -> void:
 		return
 	var card: CardDef = _engine.state.player_deck.hand[hand_index]
 	if card.is_spell_card() and not card.requires_target():
-		if _is_pvp():
-			var card_iid := _pvp_presenter.hand_instance_id(hand_index)
-			_send_pvp_command(func(): _pvp_presenter.client.send_cast_spell(hand_index, "", card_iid))
-			return
-		if _engine.cast_spell(GameState.TEAM_PLAYER, hand_index, ""):
-			_selected_hand_index = -1
-			_rebuild_hand()
-			_refresh_highlights()
+		_cast_spell_now(hand_index, PackedStringArray())
 
 
 func _on_recall_pressed(land_index: int) -> void:
 	if not _can_player_act():
 		return
+	_pending_spell_targets = PackedStringArray()
 	if _is_pvp():
 		_send_pvp_command(func(): _pvp_presenter.client.send_recall(land_index))
 		return
@@ -1279,12 +1965,14 @@ func _on_skill_pressed(creature_id: String) -> void:
 			_banner_label.text = str(chk.get("reason", "Không thể dùng kĩ năng"))
 			return
 		_selected_hand_index = -1
+		_pending_spell_targets = PackedStringArray()
 		_pending_skill_caster_id = creature_id
 		var s_name := caster.def.skill_name if not caster.def.skill_name.is_empty() else "Kĩ năng"
 		_banner_label.text = "Chọn mục tiêu sáng màu cho kĩ năng [%s]! (Bấm lại nút Kĩ năng để hủy)" % s_name
 		_refresh_highlights()
 		return
 	_pending_skill_caster_id = ""
+	_pending_spell_targets = PackedStringArray()
 	if _is_pvp():
 		_send_pvp_command(func(): _pvp_presenter.client.send_activate_skill(creature_id))
 		return
@@ -1294,6 +1982,7 @@ func _on_skill_pressed(creature_id: String) -> void:
 func _on_attack_pressed(creature_id: String) -> void:
 	if not _can_player_act():
 		return
+	_pending_spell_targets = PackedStringArray()
 	if _is_pvp():
 		_send_pvp_command(func(): _pvp_presenter.client.send_attack(creature_id))
 		return
@@ -1305,6 +1994,7 @@ func _on_attack_pressed(creature_id: String) -> void:
 func _on_attack_all_pressed() -> void:
 	if not _can_player_act():
 		return
+	_pending_spell_targets = PackedStringArray()
 	if _engine.is_first_turn_attack_blocked(GameState.TEAM_PLAYER):
 		_banner_label.text = "Người chơi đi trước không được tấn công ở Lượt 1!"
 		return
@@ -1316,7 +2006,7 @@ func _on_attack_all_pressed() -> void:
 		if _engine.turn_manager.is_game_over():
 			break
 		var c := _engine.state.get_creature_at(GameState.TEAM_PLAYER, i)
-		if c != null and c.is_alive() and not c.has_attacked_this_turn:
+		if c != null and c.is_alive() and bool(_engine.can_attack_with_creature(GameState.TEAM_PLAYER, c.id)["ok"]):
 			if _engine.attack_opposite_land(GameState.TEAM_PLAYER, c.id):
 				attacked = true
 	if attacked and not _engine.turn_manager.is_game_over():
@@ -1326,7 +2016,7 @@ func _on_attack_all_pressed() -> void:
 func _has_any_ready_attacker() -> bool:
 	for i in range(GameState.LAND_COUNT):
 		var c := _engine.state.get_creature_at(GameState.TEAM_PLAYER, i)
-		if c != null and c.is_alive() and not c.has_attacked_this_turn:
+		if c != null and c.is_alive() and bool(_engine.can_attack_with_creature(GameState.TEAM_PLAYER, c.id)["ok"]):
 			return true
 	return false
 
@@ -1334,6 +2024,7 @@ func _has_any_ready_attacker() -> bool:
 func _auto_end_turn_after_attack() -> void:
 	_ai_running = true
 	_selected_hand_index = -1
+	_pending_spell_targets = PackedStringArray()
 	_update_controls_enabled()
 	while _is_animating:
 		await get_tree().process_frame
@@ -1349,6 +2040,7 @@ func _on_end_turn_pressed() -> void:
 	if not _can_player_act():
 		return
 	_selected_hand_index = -1
+	_pending_spell_targets = PackedStringArray()
 	if _is_pvp():
 		_send_pvp_command(func(): _pvp_presenter.client.send_end_turn())
 		return
@@ -1460,6 +2152,10 @@ func _refresh_hud() -> void:
 		_turn_label.text = "LƯỢT %d" % s.turn_number
 	_step_label.text = "Bước: %s" % TurnManager.step_label(_engine.turn_manager.current_step)
 	_deck_label.text = "Kho: %d | Bỏ: %d" % [s.player_deck.draw_pile.size(), s.player_deck.discard_pile.size()]
+	if _grave_btn != null:
+		var pg_cnt := s.player_deck.graveyard.size() if s.player_deck != null else 0
+		var eg_cnt := s.enemy_deck.graveyard.size() if s.enemy_deck != null else 0
+		_grave_btn.text = "Mộ: %d/%d" % [pg_cnt, eg_cnt]
 	_update_controls_enabled()
 
 
@@ -1475,10 +2171,43 @@ func _refresh_highlights() -> void:
 		var e_slot := _enemy_land_slots[i]
 		p_slot.set_land_highlight(false)
 		e_slot.set_land_highlight(false)
+		if _pending_revive_hand_index >= 0 and not _pending_revive_grave_id.is_empty():
+			var rv_occ := _engine.state.get_creature_at(GameState.TEAM_PLAYER, i)
+			var rv_ls := _engine.state.get_land_state(GameState.TEAM_PLAYER, i)
+			if (rv_occ == null or not rv_occ.is_alive()) and (rv_ls == null or not rv_ls.is_sealed()):
+				p_slot.set_land_highlight(true, Color(0.42, 1.0, 0.64))
+			continue
 		if selected_card != null and selected_card.is_creature_card():
 			var chk := _engine.can_summon_creature(GameState.TEAM_PLAYER, _selected_hand_index, i)
 			if chk["ok"]:
 				p_slot.set_land_highlight(true, Color(0.32, 0.94, 0.50))
+		elif selected_card != null and selected_card.is_spell_card():
+			var l_slots := selected_card.get_target_slots()
+			if not l_slots.is_empty():
+				var ls_idx := mini(_pending_spell_targets.size(), l_slots.size() - 1)
+				var l_active: Dictionary = l_slots[ls_idx]
+				var l_flt := str(l_active.get("filter", ""))
+				if SpellSpec.is_land_slot_filter(l_flt):
+					var l_distinct := ls_idx > 0 and bool(l_active.get("distinct", false))
+					var p_tok := _encode_ui_land_target(GameState.TEAM_PLAYER, i)
+					var e_tok := _encode_ui_land_target(GameState.TEAM_ENEMY, i)
+					if _pending_spell_targets.has(p_tok):
+						p_slot.set_land_highlight(not l_distinct, Color(1.0, 0.86, 0.24))
+					elif bool(_validate_ui_land_pick(selected_card, ls_idx, GameState.TEAM_PLAYER, i, _pending_spell_targets)["ok"]):
+						p_slot.set_land_highlight(true, Color(0.32, 0.94, 0.50) if l_flt == "ALLY_LAND" else Color(0.36, 0.88, 1.0))
+					if _pending_spell_targets.has(e_tok):
+						e_slot.set_land_highlight(not l_distinct, Color(1.0, 0.86, 0.24))
+					elif bool(_validate_ui_land_pick(selected_card, ls_idx, GameState.TEAM_ENEMY, i, _pending_spell_targets)["ok"]):
+						e_slot.set_land_highlight(true, Color(1.0, 0.38, 0.30) if l_flt == "ENEMY_LAND" else Color(0.36, 0.88, 1.0))
+			else:
+				var l_mode := selected_card.get_target_mode()
+				if l_mode == "ALL_ENEMY_LANDS":
+					e_slot.set_land_highlight(true, Color(1.0, 0.58, 0.20))
+				elif l_mode == "ALL_ALLY_LANDS":
+					p_slot.set_land_highlight(true, Color(0.28, 0.92, 0.48))
+				elif l_mode == "ALL_LANDS":
+					p_slot.set_land_highlight(true, Color(0.36, 0.88, 1.0))
+					e_slot.set_land_highlight(true, Color(0.36, 0.88, 1.0))
 
 	var skill_caster: CreatureInstance = null
 	var skill_target_mode := ""
@@ -1501,15 +2230,28 @@ func _refresh_highlights() -> void:
 			elif skill_target_mode == "MANUAL_ANY":
 				node.set_highlight(true, Color(0.36, 0.88, 1.0))
 		elif selected_card != null and selected_card.is_spell_card() and node.creature != null and node.creature.is_alive():
-			var mode := selected_card.get_target_mode()
-			if mode == "SINGLE_ENEMY" and node.creature.team == GameState.TEAM_ENEMY:
-				node.set_highlight(true, Color(1.0, 0.34, 0.28))
-			elif mode == "ALL_ENEMIES" and node.creature.team == GameState.TEAM_ENEMY:
-				node.set_highlight(true, Color(1.0, 0.58, 0.20))
-			elif mode == "SINGLE_ALLY" and node.creature.team == GameState.TEAM_PLAYER:
-				node.set_highlight(true, Color(0.28, 0.92, 0.48))
-			elif mode == "ALL_ALLIES" and node.creature.team == GameState.TEAM_PLAYER:
-				node.set_highlight(true, Color(0.28, 0.92, 0.48))
+			var slots := selected_card.get_target_slots()
+			if not slots.is_empty():
+				var s_idx := mini(_pending_spell_targets.size(), slots.size() - 1)
+				var active_slot: Dictionary = slots[s_idx]
+				var flt := str(active_slot.get("filter", "ENEMY_CREATURE"))
+				var is_distinct := s_idx > 0 and bool(active_slot.get("distinct", false))
+				if _pending_spell_targets.has(cid):
+					if is_distinct:
+						node.set_highlight(false)
+					else:
+						node.set_highlight(true, Color(1.0, 0.86, 0.24))
+				elif _matches_ui_slot_filter(node.creature, flt):
+					var h_col := Color(1.0, 0.34, 0.28) if flt == "ENEMY_CREATURE" else (Color(0.28, 0.92, 0.48) if flt == "ALLY_CREATURE" else Color(0.36, 0.88, 1.0))
+					node.set_highlight(true, h_col)
+			else:
+				var mode := selected_card.get_target_mode()
+				if mode == "ALL_ENEMIES" and node.creature.team == GameState.TEAM_ENEMY:
+					node.set_highlight(true, Color(1.0, 0.58, 0.20))
+				elif mode == "ALL_ALLIES" and node.creature.team == GameState.TEAM_PLAYER:
+					node.set_highlight(true, Color(0.28, 0.92, 0.48))
+				elif mode == "ALL_CREATURES":
+					node.set_highlight(true, Color(0.36, 0.88, 1.0))
 
 	if skill_caster != null:
 		var sn := skill_caster.def.skill_name if not skill_caster.def.skill_name.is_empty() else "Kĩ năng"
@@ -1529,7 +2271,18 @@ func _refresh_highlights() -> void:
 	elif selected_card.is_creature_card():
 		_hint_label.text = "Đang chọn [%s] — Kéo thả hoặc bấm vào Ô Đất sáng màu xanh để đặt!" % selected_card.display_name
 	else:
-		_hint_label.text = "Đang chọn phép [%s] — Chọn mục tiêu sáng màu hoặc thả lên sân!" % selected_card.display_name
+		var slots := selected_card.get_target_slots()
+		if not slots.is_empty():
+			var s_idx := mini(_pending_spell_targets.size(), slots.size() - 1)
+			var active_slot: Dictionary = slots[s_idx]
+			_hint_label.text = "Phép [%s] — Chọn mục tiêu %d/%d (%s)! (Chuột phải/ESC để hủy)" % [
+				selected_card.display_name,
+				s_idx + 1,
+				slots.size(),
+				str(active_slot.get("label", "mục tiêu")),
+			]
+		else:
+			_hint_label.text = "Đang chọn phép [%s] — Chọn mục tiêu sáng màu hoặc thả lên sân!" % selected_card.display_name
 
 
 func _update_controls_enabled() -> void:
@@ -1537,9 +2290,15 @@ func _update_controls_enabled() -> void:
 		return
 	var active := _can_player_act()
 	var blocked_t1 := _engine.is_first_turn_attack_blocked(GameState.TEAM_PLAYER)
+	var has_ready := (not blocked_t1) and _has_any_ready_attacker()
 	_end_turn_btn.disabled = not active
-	_attack_all_btn.disabled = (not active) or blocked_t1
-	_attack_all_btn.tooltip_text = "Người chơi đi trước không được tấn công ở Lượt 1" if blocked_t1 else "Cho tất cả quái vật sẵn sàng đồng loạt tấn công"
+	_attack_all_btn.disabled = (not active) or blocked_t1 or (not has_ready)
+	if blocked_t1:
+		_attack_all_btn.tooltip_text = "Người chơi đi trước không được tấn công ở Lượt 1"
+	elif not has_ready:
+		_attack_all_btn.tooltip_text = "Không có quái vật nào sẵn sàng tấn công"
+	else:
+		_attack_all_btn.tooltip_text = "Cho tất cả quái vật sẵn sàng đồng loạt tấn công"
 
 
 func _show_result_overlay(winner: String, summary: Dictionary) -> void:
