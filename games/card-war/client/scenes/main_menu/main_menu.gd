@@ -26,6 +26,7 @@ var _deck_count_label: Label
 
 const CardDictionaryScene = preload("res://scenes/card_dictionary/card_dictionary.gd")
 const PvpClientScript = preload("res://scripts/platform/pvp_client.gd")
+const StatusVfxPreviewModalScript = preload("res://scripts/ui/status_vfx_preview_modal.gd")
 
 var _collection_box: VBoxContainer
 var _history_box: VBoxContainer

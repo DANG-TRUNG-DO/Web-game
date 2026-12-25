@@ -18,12 +18,25 @@ if errorlevel 1 (
     docker compose -f games\card-war\docker-compose.yml up -d
 )
 
-echo [3/4] Launching Platform Backend (port 8080)...
-start "Arcadia - Platform Backend (8080)" /D "%~dp0webplatform\backend" cmd /k "mvn.cmd spring-boot:run"
+echo [3/4] Launching Platform Backend (8080), Platform Frontend (5173), and Card War Backend (8081, Real Platform Auth)...
+where wt >nul 2>&1
+if errorlevel 1 goto :fallback_cmd
 
+echo [4/4] Opening 1 Windows Terminal window with 3 tabs...
+wt -w new ^
+    new-tab --title "Arcadia - Platform Backend (8080)" -d "%~dp0webplatform\backend" cmd /k "mvn.cmd spring-boot:run" ; ^
+    new-tab --title "Arcadia - Platform Frontend (5173)" -d "%~dp0webplatform\frontend" cmd /k "(if not exist node_modules call npm.cmd install) && call npm.cmd run dev" ; ^
+    new-tab --title "Arcadia - Card War Backend (8081 - Admin)" -d "%~dp0games\card-war\backend" cmd /k "set PLATFORM_INTERNAL_API_URL=http://localhost:8080&& set PLATFORM_SERVICE_API_KEY=card-war-dev-api-key&& mvn.cmd spring-boot:run"
+goto :after_launch
+
+:fallback_cmd
+echo [WARN] Windows Terminal (wt.exe) not found. Falling back to separate cmd windows...
+start "Arcadia - Platform Backend (8080)" /D "%~dp0webplatform\backend" cmd /k "mvn.cmd spring-boot:run"
 echo [4/4] Launching Platform Frontend (port 5173) and Card War Backend (port 8081, Real Platform Auth)...
 start "Arcadia - Platform Frontend (5173)" /D "%~dp0webplatform\frontend" cmd /k "(if not exist node_modules call npm.cmd install) && call npm.cmd run dev"
 start "Arcadia - Card War Backend (8081 - Admin)" /D "%~dp0games\card-war\backend" cmd /k "set "PLATFORM_INTERNAL_API_URL=http://localhost:8080" && set "PLATFORM_SERVICE_API_KEY=card-war-dev-api-key" && mvn.cmd spring-boot:run"
+
+:after_launch
 
 echo.
 echo All services have been launched (Card War linked to Real Platform Backend :8080)!

@@ -1584,7 +1584,7 @@ func _sync_custom_skill_ui() -> void:
 	(_sk_def_wrap["box"] as Control).visible = (is_dmg or is_buff)
 	(_sk_def_wrap["label"] as Label).text = "Trừ DEF:" if is_dmg else "+DEF:"
 	_sk_pierce_chk.visible = is_dmg
-	var meta_sk := StatusRegistry.get_meta(st) if not st.is_empty() else {}
+	var meta_sk := StatusRegistry.get_status_meta(st) if not st.is_empty() else {}
 	var sk_needs_val := (not st.is_empty()) and (meta_sk.get("input_fields", []) as Array).has("value")
 	_sk_status_opt.visible = is_dmg
 	(_sk_status_turns_wrap["box"] as Control).visible = (is_dmg and not st.is_empty())
@@ -1626,7 +1626,7 @@ func _sync_custom_passive_ui() -> void:
 	(_ps_def_wrap["box"] as Control).visible = (is_dmg or is_buff)
 	(_ps_def_wrap["label"] as Label).text = "Trừ DEF:" if is_dmg else "+DEF:"
 	_ps_pierce_chk.visible = is_dmg
-	var meta_ps := StatusRegistry.get_meta(st) if not st.is_empty() else {}
+	var meta_ps := StatusRegistry.get_status_meta(st) if not st.is_empty() else {}
 	var ps_needs_val := (not st.is_empty()) and (meta_ps.get("input_fields", []) as Array).has("value")
 	_ps_status_opt.visible = is_dmg
 	(_ps_status_turns_wrap["box"] as Control).visible = (is_dmg and not st.is_empty())
@@ -2540,7 +2540,7 @@ func _build_single_spell_step_card(idx: int, step: Dictionary) -> PanelContainer
 				_refresh_preview()
 			)
 			params.add_child(st_opt)
-			var meta := StatusRegistry.get_meta(cur_st)
+			var meta := StatusRegistry.get_status_meta(cur_st)
 			var fields: Array = meta.get("input_fields", ["turns"]) if meta.get("input_fields", ["turns"]) is Array else ["turns"]
 			var sp_turns_ref: Array = [null]
 			var sp_charges_ref: Array = [null]
@@ -3022,7 +3022,7 @@ func _collect_skill_spec() -> Dictionary:
 		if not st.is_empty():
 			spec["status"] = st
 			spec["statusTurns"] = int((_sk_status_turns_wrap["spin"] as SpinBox).value)
-			var sk_meta := StatusRegistry.get_meta(st)
+			var sk_meta := StatusRegistry.get_status_meta(st)
 			if (sk_meta.get("input_fields", []) as Array).has("value"):
 				spec["statusValue"] = int((_sk_status_val_wrap["spin"] as SpinBox).value)
 			else:
@@ -3066,7 +3066,7 @@ func _collect_passive_spec() -> Dictionary:
 		if not st.is_empty():
 			spec["status"] = st
 			spec["statusTurns"] = int((_ps_status_turns_wrap["spin"] as SpinBox).value)
-			var ps_meta := StatusRegistry.get_meta(st)
+			var ps_meta := StatusRegistry.get_status_meta(st)
 			if (ps_meta.get("input_fields", []) as Array).has("value"):
 				spec["statusValue"] = int((_ps_status_val_wrap["spin"] as SpinBox).value)
 			else:
@@ -3209,7 +3209,7 @@ func _format_spec_summary(spec: Dictionary, is_passive: bool) -> String:
 			var st := str(spec.get("status", "")).to_upper()
 			if not st.is_empty():
 				var st_lbl := StatusRegistry.get_label(st)
-				var st_meta := StatusRegistry.get_meta(st)
+				var st_meta := StatusRegistry.get_status_meta(st)
 				var st_t := maxi(1, int(spec.get("statusTurns", 2)))
 				if (st_meta.get("input_fields", []) as Array).has("value"):
 					var st_v := int(spec.get("statusValue", StatusRegistry.get_default_value(st)))

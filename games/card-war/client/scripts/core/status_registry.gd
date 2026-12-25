@@ -236,7 +236,7 @@ static func _ensure_init() -> void:
 	}
 
 
-static func get_meta(status_type: String) -> Dictionary:
+static func get_status_meta(status_type: String) -> Dictionary:
 	_ensure_init()
 	var key := status_type.to_upper()
 	if _registry.has(key):
@@ -250,7 +250,7 @@ static func is_known(status_type: String) -> bool:
 
 
 static func get_polarity(status_type: String) -> String:
-	var meta := get_meta(status_type)
+	var meta := get_status_meta(status_type)
 	if meta.is_empty():
 		return POLARITY_DEBUFF
 	return str(meta.get("polarity", POLARITY_DEBUFF))
@@ -265,14 +265,14 @@ static func is_buff(status_type: String) -> bool:
 
 
 static func get_tick_timing(status_type: String) -> String:
-	var meta := get_meta(status_type)
+	var meta := get_status_meta(status_type)
 	if meta.is_empty():
 		return TICK_TURN_START
 	return str(meta.get("tick_timing", TICK_TURN_START))
 
 
 static func has_tag(status_type: String, tag: String) -> bool:
-	var meta := get_meta(status_type)
+	var meta := get_status_meta(status_type)
 	if meta.is_empty():
 		return false
 	var target_tag := tag.to_upper()
@@ -288,7 +288,7 @@ static func is_elemental(status_type: String) -> bool:
 
 
 static func blocks_action(status_type: String, action: String) -> bool:
-	var meta := get_meta(status_type)
+	var meta := get_status_meta(status_type)
 	if meta.is_empty():
 		return false
 	var target_action := action.to_upper()
@@ -300,28 +300,28 @@ static func blocks_action(status_type: String, action: String) -> bool:
 
 
 static func get_default_value(status_type: String) -> int:
-	var meta := get_meta(status_type)
+	var meta := get_status_meta(status_type)
 	if meta.is_empty():
 		return 0
 	return int(meta.get("default_value", 0))
 
 
 static func get_label(status_type: String) -> String:
-	var meta := get_meta(status_type)
+	var meta := get_status_meta(status_type)
 	if meta.is_empty():
 		return status_type
 	return str(meta.get("label", status_type))
 
 
 static func get_floating_text(status_type: String) -> String:
-	var meta := get_meta(status_type)
+	var meta := get_status_meta(status_type)
 	if meta.is_empty():
 		return status_type + "!"
 	return str(meta.get("floating_text", status_type + "!"))
 
 
 static func get_color(status_type: String) -> Color:
-	var meta := get_meta(status_type)
+	var meta := get_status_meta(status_type)
 	if meta.is_empty():
 		return Color(1.0, 0.70, 0.35)
 	return meta.get("color", Color(1.0, 0.70, 0.35)) as Color

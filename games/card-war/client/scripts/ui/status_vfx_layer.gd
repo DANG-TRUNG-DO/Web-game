@@ -8,6 +8,9 @@ extends Node2D
 const TARGET_CREATURE := 0
 const TARGET_LAND := 1
 
+const StatusRegistryScript = preload("res://scripts/core/status_registry.gd")
+const LandStateScript = preload("res://scripts/core/land_state.gd")
+
 const ICON_DIR := "res://assets/art/icons/status/"
 const CONFIG_PATH := "user://status_vfx_variants.cfg"
 

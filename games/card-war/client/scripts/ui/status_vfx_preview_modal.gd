@@ -283,7 +283,7 @@ func _rebuild_variants() -> void:
 		pick_btn.text = "★ Đang chọn" if v == active_v else "Chọn Mẫu %d" % v
 		pick_btn.custom_minimum_size = Vector2(0, 32)
 		CartoonUITheme.style_small_button(pick_btn, "sun" if v == active_v else "blue")
-		var v_copy := v
+		var v_copy: int = int(v)
 		pick_btn.pressed.connect(func():
 			StatusVfxLayerScript.set_variant(_selected_code, v_copy)
 			_rebuild_list()

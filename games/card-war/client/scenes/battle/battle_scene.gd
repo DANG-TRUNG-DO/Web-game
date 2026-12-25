@@ -1,6 +1,7 @@
 extends Control
 
 const PvpPresenterScript = preload("res://scripts/pvp/pvp_battle_presenter.gd")
+const SpellCastOverlayScript = preload("res://scripts/ui/spell_cast_overlay.gd")
 
 ## BattleScene 5-Land (không Energy, toàn bộ Tiếng Việt).
 ## Quy trình 1 lượt: Rút bài (tự động) -> Đặt Quái Vật -> Dùng Phép -> Kĩ Năng -> Tấn Công -> Kết Thúc Lượt.

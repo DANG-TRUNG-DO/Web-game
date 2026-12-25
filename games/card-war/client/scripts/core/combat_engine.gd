@@ -48,6 +48,12 @@ var _grave_card_cache: Dictionary = {}
 var pending_choice: Dictionary = {}
 
 
+func _gen_uid(prefix: String = "U") -> String:
+	var uid := "%s_%d" % [prefix, _next_uid]
+	_next_uid += 1
+	return uid
+
+
 func _init(rng_seed: int = -1) -> void:
 	_rng = RandomNumberGenerator.new()
 	if rng_seed >= 0:
