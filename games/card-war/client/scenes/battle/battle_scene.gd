@@ -964,8 +964,8 @@ func _process_anim_queue() -> void:
 						if not e_node.card_dropped_on_creature.is_connected(_on_card_dropped_on_creature):
 							e_node.card_dropped_on_creature.connect(_on_card_dropped_on_creature)
 						_creature_nodes[inst.id] = e_node
-						e_slot.play_summon_drop_anim()
 						FloatingText.spawn(_fx_layer, e_node.get_fx_center() + Vector2(0, -16), "TRIỆU HỒI!", Color(1.0, 0.90, 0.30))
+						await e_slot.play_summon_drop_anim()
 				var banner_txt := str(ev.get("banner", ""))
 				if not banner_txt.is_empty():
 					_banner_label.text = banner_txt
@@ -1196,12 +1196,15 @@ func _process_anim_queue() -> void:
 							if not s_node.card_dropped_on_creature.is_connected(_on_card_dropped_on_creature):
 								s_node.card_dropped_on_creature.connect(_on_card_dropped_on_creature)
 							_creature_nodes[inst.id] = s_node
-						slot.play_summon_drop_anim()
 						if is_instance_valid(slot.creature_node):
 							FloatingText.spawn(_fx_layer, slot.creature_node.get_fx_center() + Vector2(0, -16), "TRIỆU HỒI!", Color(1.0, 0.90, 0.30))
-					var who := "Bạn" if team == GameState.TEAM_PLAYER else "Đối thủ"
-					_banner_label.text = "%s đặt %s lên Ô Đất %d" % [who, inst.def.display_name, land_idx + 1]
-					await get_tree().create_timer(0.18).timeout
+						var who := "Bạn" if team == GameState.TEAM_PLAYER else "Đối thủ"
+						_banner_label.text = "%s đặt %s lên Ô Đất %d" % [who, inst.def.display_name, land_idx + 1]
+						await slot.play_summon_drop_anim()
+					else:
+						var who := "Bạn" if team == GameState.TEAM_PLAYER else "Đối thủ"
+						_banner_label.text = "%s đặt %s lên Ô Đất %d" % [who, inst.def.display_name, land_idx + 1]
+						await get_tree().create_timer(0.18).timeout
 			"pvp_recall":
 				var team := str(ev.get("team", GameState.TEAM_PLAYER))
 				var land_idx := int(ev.get("land_index", 0))
@@ -1327,11 +1330,12 @@ func _process_anim_queue() -> void:
 				_sync_board_slots()
 				var rv_slots := _player_land_slots if rv_team == GameState.TEAM_PLAYER else _enemy_land_slots
 				if rv_idx >= 0 and rv_idx < rv_slots.size() and is_instance_valid(rv_slots[rv_idx]):
-					rv_slots[rv_idx].play_summon_drop_anim()
 					var r_pos := rv_slots[rv_idx].get_global_rect().get_center()
 					CombatVfx.spawn_spell_vfx(_fx_layer, r_pos, "HOLY")
 					FloatingText.spawn(_fx_layer, r_pos + Vector2(0, -20), "HỒI SINH!", Color(0.42, 1.0, 0.64))
-				await get_tree().create_timer(0.20).timeout
+					await rv_slots[rv_idx].play_summon_drop_anim()
+				else:
+					await get_tree().create_timer(0.20).timeout
 			"match_end":
 				_show_result_overlay(str(ev["winner"]), ev["summary"])
 			"pvp_match_end":

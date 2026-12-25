@@ -141,6 +141,7 @@ var _suppress_spell_sync: bool = false
 var _preview_holder: Control
 var _preview_card: CardUI
 var _preview_model_host: CreatureModelHost
+var _preview_anim_token: int = 0
 var _preview_mode: String = "CARD" # "CARD" | "MODEL"
 var _pv_test_flow: HFlowContainer
 var _btn_pv_card: Button
@@ -732,89 +733,63 @@ func _build_ui() -> void:
 	pv_inner.add_child(_pv_test_flow)
 	var pv_test_flow := _pv_test_flow
 
+	var _run_preview_anim := func(state_name: String, fallback_sec: float, flash_hit: bool = false) -> void:
+		if not is_instance_valid(_preview_model_host):
+			return
+		_preview_anim_token += 1
+		var tok := _preview_anim_token
+		_preview_model_host.set_anim_state(state_name)
+		if flash_hit:
+			_preview_model_host.trigger_hit_flash()
+		if _preview_model_host._anim_player != null or _preview_model_host._anim_sprite != null:
+			await _preview_model_host.wait_current_anim_finished()
+			if state_name == "Death" and tok == _preview_anim_token and is_inside_tree():
+				await get_tree().create_timer(0.22).timeout
+		else:
+			await get_tree().create_timer(fallback_sec).timeout
+		if tok == _preview_anim_token and is_instance_valid(_preview_model_host):
+			_preview_model_host.set_anim_state("Idle")
+
 	_btn_test_atk = Button.new()
 	_btn_test_atk.text = "Đánh"
 	_btn_test_atk.visible = false
-	_btn_test_atk.pressed.connect(func():
-		if is_instance_valid(_preview_model_host):
-			_preview_model_host.set_anim_state("Attack")
-			await get_tree().create_timer(0.45).timeout
-			if is_instance_valid(_preview_model_host):
-				_preview_model_host.set_anim_state("Idle")
-	)
+	_btn_test_atk.pressed.connect(func(): _run_preview_anim.call("Attack", 0.45, false))
 	pv_test_flow.add_child(_btn_test_atk)
 
 	_btn_test_hit = Button.new()
 	_btn_test_hit.text = "Trúng Đòn"
 	_btn_test_hit.visible = false
-	_btn_test_hit.pressed.connect(func():
-		if is_instance_valid(_preview_model_host):
-			_preview_model_host.set_anim_state("Hit")
-			_preview_model_host.trigger_hit_flash()
-			await get_tree().create_timer(0.40).timeout
-			if is_instance_valid(_preview_model_host):
-				_preview_model_host.set_anim_state("Idle")
-	)
+	_btn_test_hit.pressed.connect(func(): _run_preview_anim.call("Hit", 0.40, true))
 	pv_test_flow.add_child(_btn_test_hit)
 
 	_btn_test_death = Button.new()
 	_btn_test_death.text = "Hủy"
 	_btn_test_death.visible = false
-	_btn_test_death.pressed.connect(func():
-		if is_instance_valid(_preview_model_host):
-			_preview_model_host.set_anim_state("Death")
-			await get_tree().create_timer(0.60).timeout
-			if is_instance_valid(_preview_model_host):
-				_preview_model_host.set_anim_state("Idle")
-	)
+	_btn_test_death.pressed.connect(func(): _run_preview_anim.call("Death", 0.60, false))
 	pv_test_flow.add_child(_btn_test_death)
 
 	_btn_test_skill_ready = Button.new()
 	_btn_test_skill_ready.text = "Nạp KN"
 	_btn_test_skill_ready.visible = false
-	_btn_test_skill_ready.pressed.connect(func():
-		if is_instance_valid(_preview_model_host):
-			_preview_model_host.set_anim_state("SkillReady")
-			await get_tree().create_timer(0.48).timeout
-			if is_instance_valid(_preview_model_host):
-				_preview_model_host.set_anim_state("Idle")
-	)
+	_btn_test_skill_ready.pressed.connect(func(): _run_preview_anim.call("SkillReady", 0.48, false))
 	pv_test_flow.add_child(_btn_test_skill_ready)
 
 	_btn_test_skill_cast = Button.new()
 	_btn_test_skill_cast.text = "Dùng KN"
 	_btn_test_skill_cast.visible = false
-	_btn_test_skill_cast.pressed.connect(func():
-		if is_instance_valid(_preview_model_host):
-			_preview_model_host.set_anim_state("SkillCast")
-			await get_tree().create_timer(0.52).timeout
-			if is_instance_valid(_preview_model_host):
-				_preview_model_host.set_anim_state("Idle")
-	)
+	_btn_test_skill_cast.pressed.connect(func(): _run_preview_anim.call("SkillCast", 0.52, false))
 	pv_test_flow.add_child(_btn_test_skill_cast)
 
 	_btn_test_summon = Button.new()
 	_btn_test_summon.text = "Triệu Hồi"
 	_btn_test_summon.visible = false
-	_btn_test_summon.pressed.connect(func():
-		if is_instance_valid(_preview_model_host):
-			_preview_model_host.set_anim_state("Summon")
-			await get_tree().create_timer(0.54).timeout
-			if is_instance_valid(_preview_model_host):
-				_preview_model_host.set_anim_state("Idle")
-	)
+	_btn_test_summon.pressed.connect(func(): _run_preview_anim.call("Summon", 0.54, false))
 	pv_test_flow.add_child(_btn_test_summon)
 
 	_btn_test_buff = Button.new()
 	_btn_test_buff.text = "Buff"
 	_btn_test_buff.visible = false
-	_btn_test_buff.pressed.connect(func():
-		if is_instance_valid(_preview_model_host):
-			_preview_model_host.set_anim_state("Buff")
-			await get_tree().create_timer(0.48).timeout
-			if is_instance_valid(_preview_model_host):
-				_preview_model_host.set_anim_state("Idle")
-	)
+	_btn_test_buff.pressed.connect(func(): _run_preview_anim.call("Buff", 0.48, false))
 	pv_test_flow.add_child(_btn_test_buff)
 
 	# Hàng nút Lưu / Tạo Mới / Xuất

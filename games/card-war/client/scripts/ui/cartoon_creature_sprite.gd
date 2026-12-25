@@ -94,6 +94,10 @@ func trigger_hit_flash() -> void:
 
 func set_anim_state(new_state: String) -> void:
 	state = new_state
+	if state != "Idle":
+		position = Vector2.ZERO
+		rotation = 0.0
+		scale = Vector2.ONE
 	if state == "Death":
 		_dead_progress = 1.0
 	queue_redraw()

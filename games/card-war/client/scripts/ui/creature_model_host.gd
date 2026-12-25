@@ -12,7 +12,23 @@ var _custom_instance: Node = null
 var _anim_player: AnimationPlayer = null
 var _anim_sprite: AnimatedSprite2D = null
 var _fallback_sprite: CartoonCreatureSprite = null
+var _flash_tween: Tween = null
 var _facing_dir: float = 1.0
+
+signal _anim_state_changed
+
+
+class _SignalGate extends RefCounted:
+	signal done
+	var fired: bool = false
+
+	func trigger() -> void:
+		if not fired:
+			fired = true
+			done.emit()
+
+	func trigger_arg(_ignored: Variant) -> void:
+		trigger()
 var anim_idle_variant: int = 1
 var anim_attack_variant: int = 1
 var anim_hit_variant: int = 1
@@ -1254,11 +1270,11 @@ func set_anim_state(state_name: String) -> void:
 	if _fallback_sprite != null:
 		_fallback_sprite.idle_variant = anim_idle_variant
 		_fallback_sprite.set_anim_state(state_name)
+		_anim_state_changed.emit()
 		return
 
 	var target_name := _resolve_variant_state(state_name)
-	if state_name == "Idle":
-		_reset_visual_node()
+	var changed_player := false
 
 	if _anim_player != null:
 		var anim_list := _anim_player.get_animation_list()
@@ -1267,8 +1283,20 @@ func set_anim_state(state_name: String) -> void:
 			matched = _match_animation_name(anim_list, state_name)
 		if not matched.is_empty():
 			if state_name != "Idle" or _anim_player.current_animation != matched or not _anim_player.is_playing():
-				_anim_player.stop()
+				changed_player = true
+				_anim_state_changed.emit()
+				# Dùng stop(true) để không nhảy về frame t=0 của animation cũ trước khi reset Visual
+				_anim_player.stop(true)
+				_reset_visual_node()
 				_anim_player.play(matched)
+				_anim_player.advance(0.0)
+		elif state_name == "Idle":
+			changed_player = true
+			_anim_state_changed.emit()
+			_anim_player.stop(true)
+			_reset_visual_node()
+	elif state_name == "Idle":
+		_reset_visual_node()
 
 	if _anim_sprite != null and _anim_sprite.sprite_frames != null:
 		var sp_names := _anim_sprite.sprite_frames.get_animation_names()
@@ -1277,7 +1305,11 @@ func set_anim_state(state_name: String) -> void:
 			matched_sp = _match_animation_name(sp_names, state_name)
 		if not matched_sp.is_empty():
 			if state_name != "Idle" or _anim_sprite.animation != matched_sp or not _anim_sprite.is_playing():
+				if not changed_player:
+					_anim_state_changed.emit()
 				_anim_sprite.stop()
+				if not changed_player:
+					_reset_visual_node()
 				_anim_sprite.play(matched_sp)
 
 
@@ -1289,11 +1321,31 @@ func wait_current_anim_finished() -> void:
 		if not anim_name.is_empty() and _anim_player.has_animation(anim_name):
 			var anim := _anim_player.get_animation(anim_name)
 			if anim != null and anim.loop_mode == Animation.LOOP_NONE:
-				await _anim_player.animation_finished
+				var gate := _SignalGate.new()
+				_anim_player.animation_finished.connect(gate.trigger_arg, CONNECT_ONE_SHOT)
+				_anim_state_changed.connect(gate.trigger, CONNECT_ONE_SHOT)
+				tree_exiting.connect(gate.trigger, CONNECT_ONE_SHOT)
+				await gate.done
+				if is_instance_valid(_anim_player) and _anim_player.animation_finished.is_connected(gate.trigger_arg):
+					_anim_player.animation_finished.disconnect(gate.trigger_arg)
+				if _anim_state_changed.is_connected(gate.trigger):
+					_anim_state_changed.disconnect(gate.trigger)
+				if tree_exiting.is_connected(gate.trigger):
+					tree_exiting.disconnect(gate.trigger)
 	if _anim_sprite != null and is_instance_valid(_anim_sprite) and _anim_sprite.is_playing() and _anim_sprite.sprite_frames != null:
 		var sp_name := _anim_sprite.animation
 		if _anim_sprite.sprite_frames.has_animation(sp_name) and not _anim_sprite.sprite_frames.get_animation_loop(sp_name):
-			await _anim_sprite.animation_finished
+			var gate2 := _SignalGate.new()
+			_anim_sprite.animation_finished.connect(gate2.trigger, CONNECT_ONE_SHOT)
+			_anim_state_changed.connect(gate2.trigger, CONNECT_ONE_SHOT)
+			tree_exiting.connect(gate2.trigger, CONNECT_ONE_SHOT)
+			await gate2.done
+			if is_instance_valid(_anim_sprite) and _anim_sprite.animation_finished.is_connected(gate2.trigger):
+				_anim_sprite.animation_finished.disconnect(gate2.trigger)
+			if _anim_state_changed.is_connected(gate2.trigger):
+				_anim_state_changed.disconnect(gate2.trigger)
+			if tree_exiting.is_connected(gate2.trigger):
+				tree_exiting.disconnect(gate2.trigger)
 
 
 func trigger_hit_flash() -> void:
@@ -1301,13 +1353,18 @@ func trigger_hit_flash() -> void:
 		_fallback_sprite.trigger_hit_flash()
 		return
 	if _custom_instance is CanvasItem and is_inside_tree():
+		if _flash_tween != null and _flash_tween.is_valid():
+			_flash_tween.kill()
 		var item := _custom_instance as CanvasItem
 		item.modulate = Color(2.2, 2.2, 2.2, 1.0)
-		var tw := create_tween()
-		tw.tween_property(item, "modulate", Color.WHITE, 0.16)
+		_flash_tween = create_tween()
+		_flash_tween.tween_property(item, "modulate", Color.WHITE, 0.16)
 
 
 func _clear_current() -> void:
+	if _flash_tween != null and _flash_tween.is_valid():
+		_flash_tween.kill()
+	_flash_tween = null
 	if is_instance_valid(_custom_instance):
 		_custom_instance.queue_free()
 	if is_instance_valid(_fallback_sprite):

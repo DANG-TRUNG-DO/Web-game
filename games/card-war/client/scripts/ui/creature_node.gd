@@ -5,6 +5,17 @@ extends Control
 
 signal creature_clicked(creature_id: String)
 signal card_dropped_on_creature(hand_index: int, creature_id: String)
+signal _anim_interrupted
+
+
+class _AnimGate extends RefCounted:
+	signal done
+	var fired: bool = false
+
+	func trigger() -> void:
+		if not fired:
+			fired = true
+			done.emit()
 
 var creature: CreatureInstance
 var is_highlighted: bool = false
@@ -33,6 +44,7 @@ var _is_built: bool = false
 var _is_dying: bool = false
 var _is_summoning: bool = false
 var _active_tween: Tween = null
+var _anim_gen: int = 0
 
 # Trạng thái hiển thị tách biệt với CreatureInstance live để chỉ cập nhật UI sau khi animation chạy xong
 var _has_display_state: bool = false
@@ -540,10 +552,12 @@ func _trigger_skill_ready_anim_if_idle() -> void:
 
 
 func play_skill_ready_anim() -> void:
-	if not is_inside_tree() or _sprite == null or _is_dying:
+	if not is_inside_tree() or _sprite == null or _is_dying or _is_summoning:
 		return
 	if _active_tween != null and _active_tween.is_valid():
 		return
+	_reset_anchor_transform()
+	var my_gen := _anim_gen
 	_sprite.set_anim_state("SkillReady")
 	var style := creature.def.anim_skill_ready if (creature != null and creature.def != null) else 1
 	var tw := create_tween()
@@ -570,13 +584,9 @@ func play_skill_ready_anim() -> void:
 			tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS, 0.16).set_ease(Tween.EASE_IN_OUT)
 			tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE, 0.16)
 			tw.parallel().tween_property(_sprite_anchor, "modulate", Color.WHITE, 0.16)
-	tw.finished.connect(func():
-		if is_instance_valid(self):
-			_sprite_anchor.rotation = 0.0
-			_sprite_anchor.modulate = Color.WHITE
-			if creature != null and creature.is_alive() and not _is_dying:
-				_sprite.set_anim_state("Idle")
-	)
+	if not await _await_tween(tw, my_gen):
+		return
+	await _finish_anim_to_idle(my_gen)
 
 
 func play_skill_cast_anim(skill_name: String, fx_layer: Node) -> void:
@@ -584,6 +594,7 @@ func play_skill_cast_anim(skill_name: String, fx_layer: Node) -> void:
 		return
 	set_skill_ready(false)
 	_reset_anchor_transform()
+	var my_gen := _anim_gen
 	_sprite.set_anim_state("SkillCast")
 	var fx_pos := get_fx_center()
 	CombatVfx.spawn_skill_cast_burst(fx_layer, fx_pos)
@@ -618,11 +629,9 @@ func play_skill_cast_anim(skill_name: String, fx_layer: Node) -> void:
 			tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS, 0.16).set_ease(Tween.EASE_IN_OUT)
 			tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE, 0.16).set_ease(Tween.EASE_IN_OUT)
 			tw.parallel().tween_property(_sprite_anchor, "modulate", Color.WHITE, 0.16)
-	await tw.finished
-	if is_instance_valid(self) and is_inside_tree() and _sprite != null:
-		await _sprite.wait_current_anim_finished()
-	if is_instance_valid(self) and creature != null and creature.is_alive() and not _is_dying:
-		_sprite.set_anim_state("Idle")
+	if not await _await_tween(tw, my_gen):
+		return
+	await _finish_anim_to_idle(my_gen)
 
 
 func get_fx_center() -> Vector2:
@@ -630,13 +639,15 @@ func get_fx_center() -> Vector2:
 
 
 func _kill_active_tween() -> void:
+	_anim_gen += 1
+	_is_summoning = false
 	if _active_tween != null and _active_tween.is_valid():
 		_active_tween.kill()
 	_active_tween = null
+	_anim_interrupted.emit()
 
 
-func _reset_anchor_transform() -> void:
-	_kill_active_tween()
+func _snap_anchor_to_rest() -> void:
 	if _sprite_anchor != null:
 		_sprite_anchor.position = BASE_ANCHOR_POS
 		_sprite_anchor.scale = BASE_ANCHOR_SCALE
@@ -644,10 +655,46 @@ func _reset_anchor_transform() -> void:
 		_sprite_anchor.modulate = Color.WHITE
 
 
+func _reset_anchor_transform() -> void:
+	_kill_active_tween()
+	_snap_anchor_to_rest()
+
+
+func _await_tween(tw: Tween, gen: int) -> bool:
+	if tw == null or not tw.is_valid() or not is_inside_tree() or gen != _anim_gen:
+		return false
+	var gate := _AnimGate.new()
+	tw.finished.connect(gate.trigger, CONNECT_ONE_SHOT)
+	_anim_interrupted.connect(gate.trigger, CONNECT_ONE_SHOT)
+	tree_exiting.connect(gate.trigger, CONNECT_ONE_SHOT)
+	await gate.done
+	if is_instance_valid(tw) and tw.finished.is_connected(gate.trigger):
+		tw.finished.disconnect(gate.trigger)
+	if _anim_interrupted.is_connected(gate.trigger):
+		_anim_interrupted.disconnect(gate.trigger)
+	if tree_exiting.is_connected(gate.trigger):
+		tree_exiting.disconnect(gate.trigger)
+	return is_instance_valid(self) and is_inside_tree() and gen == _anim_gen
+
+
+func _finish_anim_to_idle(gen: int) -> void:
+	if not is_instance_valid(self) or not is_inside_tree() or gen != _anim_gen:
+		return
+	if _sprite != null:
+		await _sprite.wait_current_anim_finished()
+	if not is_instance_valid(self) or not is_inside_tree() or gen != _anim_gen:
+		return
+	_active_tween = null
+	_snap_anchor_to_rest()
+	if creature != null and creature.is_alive() and not _is_dying and _sprite != null:
+		_sprite.set_anim_state("Idle")
+
+
 func play_attack_anim(target_global_pos: Vector2) -> void:
 	if _sprite == null or not is_inside_tree():
 		return
 	_reset_anchor_transform()
+	var my_gen := _anim_gen
 	_sprite.set_anim_state("Attack")
 
 	var dir := (target_global_pos - _sprite_anchor.global_position).normalized()
@@ -713,7 +760,8 @@ func play_attack_anim(target_global_pos: Vector2) -> void:
 			strike_tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS + dir * 66.0, 0.11).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
 			strike_tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE * Vector2(1.16, 0.88), 0.11)
 			strike_tw.parallel().tween_property(_sprite_anchor, "rotation", 0.16 * tilt_sign, 0.11)
-	await strike_tw.finished
+	if not await _await_tween(strike_tw, my_gen):
+		return
 
 	# 3) Hồi về vị trí cũ và chờ toàn bộ animation tấn công kết thúc hoàn toàn trước khi mục tiêu nhận sát thương
 	if is_instance_valid(self) and is_inside_tree():
@@ -725,17 +773,17 @@ func play_attack_anim(target_global_pos: Vector2) -> void:
 		recover_tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS, 0.17).set_ease(Tween.EASE_IN_OUT)
 		recover_tw.tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE, 0.17).set_ease(Tween.EASE_IN_OUT)
 		recover_tw.tween_property(_sprite_anchor, "rotation", 0.0, 0.17).set_ease(Tween.EASE_IN_OUT)
-		await recover_tw.finished
-		if is_instance_valid(self) and is_inside_tree() and _sprite != null:
-			await _sprite.wait_current_anim_finished()
-		if is_instance_valid(self) and creature != null and creature.is_alive() and not _is_dying:
-			_sprite.set_anim_state("Idle")
+		recover_tw.tween_property(_sprite_anchor, "modulate", Color.WHITE, 0.17).set_ease(Tween.EASE_IN_OUT)
+		if not await _await_tween(recover_tw, my_gen):
+			return
+		await _finish_anim_to_idle(my_gen)
 
 
 func play_hit_anim(hp_dmg: int, shield_abs: int, source_type: String, fx_layer: Node) -> void:
 	if _sprite == null or not is_inside_tree():
 		return
 	_reset_anchor_transform()
+	var my_gen := _anim_gen
 	_sprite.set_anim_state("Hit")
 	_sprite.trigger_hit_flash()
 
@@ -845,23 +893,17 @@ func play_hit_anim(hp_dmg: int, shield_abs: int, source_type: String, fx_layer: 
 			tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS, 0.10).set_ease(Tween.EASE_OUT)
 			tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE, 0.10).set_ease(Tween.EASE_OUT)
 			tw.parallel().tween_property(_sprite_anchor, "rotation", 0.0, 0.10).set_ease(Tween.EASE_OUT)
-	await tw.finished
-
-	if not is_instance_valid(self):
+	if not await _await_tween(tw, my_gen):
 		return
-	if is_inside_tree() and _sprite != null:
-		await _sprite.wait_current_anim_finished()
-	if not is_instance_valid(self):
-		return
-	if creature != null and creature.is_alive() and not _is_dying:
-		_sprite.set_anim_state("Idle")
+	await _finish_anim_to_idle(my_gen)
 
 
 func play_summon_anim() -> void:
 	if not is_inside_tree() or _sprite == null or _is_dying:
 		return
-	_is_summoning = true
 	_reset_anchor_transform()
+	_is_summoning = true
+	var my_gen := _anim_gen
 	_sprite.set_anim_state("Summon")
 	var style := creature.def.anim_summon if (creature != null and creature.def != null) else 1
 	var dir_x := -1.0 if (creature != null and creature.team == GameState.TEAM_PLAYER) else 1.0
@@ -916,18 +958,12 @@ func play_summon_anim() -> void:
 			tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE * Vector2(1.22, 0.78), 0.16)
 			tw.tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS, 0.14).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
 			tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE, 0.14)
-	tw.finished.connect(func():
-		if is_instance_valid(self):
-			_is_summoning = false
-			_sprite_anchor.position = BASE_ANCHOR_POS
-			_sprite_anchor.scale = BASE_ANCHOR_SCALE
-			_sprite_anchor.rotation = 0.0
-			_sprite_anchor.modulate = Color.WHITE
-			if creature != null and creature.is_alive() and not _is_dying:
-				_sprite.set_anim_state("Idle")
-				if is_skill_ready:
-					play_skill_ready_anim()
-	)
+	if not await _await_tween(tw, my_gen):
+		return
+	_is_summoning = false
+	await _finish_anim_to_idle(my_gen)
+	if is_instance_valid(self) and is_inside_tree() and my_gen == _anim_gen and is_skill_ready and creature != null and creature.is_alive() and not _is_dying:
+		play_skill_ready_anim()
 
 
 func _play_buff_effect_anim(accent_color: Color) -> void:
@@ -935,6 +971,7 @@ func _play_buff_effect_anim(accent_color: Color) -> void:
 		await get_tree().create_timer(0.16).timeout
 		return
 	_reset_anchor_transform()
+	var my_gen := _anim_gen
 	_sprite.set_anim_state("Buff")
 	var style := creature.def.anim_buff if (creature != null and creature.def != null) else 1
 	var tw := create_tween()
@@ -982,14 +1019,9 @@ func _play_buff_effect_anim(accent_color: Color) -> void:
 			tw.tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE, 0.15).set_ease(Tween.EASE_IN_OUT)
 			tw.parallel().tween_property(_sprite_anchor, "position", BASE_ANCHOR_POS, 0.15)
 			tw.parallel().tween_property(_sprite_anchor, "modulate", Color.WHITE, 0.15)
-	await tw.finished
-	if is_instance_valid(self) and is_inside_tree():
-		_sprite_anchor.rotation = 0.0
-		_sprite_anchor.modulate = Color.WHITE
-		if _sprite != null:
-			await _sprite.wait_current_anim_finished()
-		if is_instance_valid(self) and creature != null and creature.is_alive() and not _is_dying:
-			_sprite.set_anim_state("Idle")
+	if not await _await_tween(tw, my_gen):
+		return
+	await _finish_anim_to_idle(my_gen)
 
 
 func play_heal_anim(amount: int, fx_layer: Node) -> void:
@@ -1023,6 +1055,7 @@ func play_death_anim(fx_layer: Node) -> void:
 	_is_dying = true
 	set_skill_ready(false)
 	_reset_anchor_transform()
+	var my_gen := _anim_gen
 	_sprite.set_anim_state("Death")
 
 	var fx_pos := get_fx_center()
@@ -1092,7 +1125,7 @@ func play_death_anim(fx_layer: Node) -> void:
 			tw.parallel().tween_property(_sprite_anchor, "scale", BASE_ANCHOR_SCALE * 0.20, 0.38).set_ease(Tween.EASE_IN)
 			tw.parallel().tween_property(_sprite_anchor, "modulate", Color(0.45, 0.42, 0.48, 1.0), 0.24)
 			tw.parallel().tween_property(self, "modulate:a", 0.0, 0.36).set_ease(Tween.EASE_IN)
-	await tw.finished
+	await _await_tween(tw, my_gen)
 
 
 func _gui_input(event: InputEvent) -> void:

@@ -474,7 +474,7 @@ func _set_border_style(col: Color, width: int = 2, fill_col: Color = Color(0.10,
 func play_summon_drop_anim() -> void:
 	if not is_instance_valid(creature_node) or not is_inside_tree():
 		return
-	creature_node.play_summon_anim()
+	await creature_node.play_summon_anim()
 
 
 func _on_mouse_exited() -> void:
