@@ -110,23 +110,31 @@ func _build_ui() -> void:
 
 	# ── THANH TIÊU ĐỀ (HEADER) ──────────────────────────────────────────────
 	var header_panel := PanelContainer.new()
-	header_panel.add_theme_stylebox_override("panel", CartoonUITheme.make_card_panel_style(16, 10))
+	header_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header_panel.add_theme_stylebox_override("panel", CartoonUITheme.make_card_panel_style(14, 8))
 	root.add_child(header_panel)
 
+	var header_vbox := VBoxContainer.new()
+	header_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header_vbox.add_theme_constant_override("separation", 6)
+	header_panel.add_child(header_vbox)
+
+	# Hàng 1: Ruy-băng tên game + Thông tin người chơi + Trạng thái kết nối
 	var h_row := HBoxContainer.new()
-	h_row.add_theme_constant_override("separation", 12)
+	h_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h_row.add_theme_constant_override("separation", 10)
 	h_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	header_panel.add_child(h_row)
+	header_vbox.add_child(h_row)
 
 	# Ruy-băng tên game
-	var title_banner := CartoonUITheme.create_ribbon_banner("ARCADIA: CARD WAR", Vector2(238, 46), 15)
+	var title_banner := CartoonUITheme.create_ribbon_banner("ARCADIA: CARD WAR", Vector2(228, 42), 15)
 	h_row.add_child(title_banner)
 
 	# Cụm thông tin người chơi (Tên + Cấp/EXP + Vàng)
 	var profile_row := HBoxContainer.new()
 	profile_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	profile_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	profile_row.add_theme_constant_override("separation", 10)
+	profile_row.add_theme_constant_override("separation", 8)
 	h_row.add_child(profile_row)
 
 	var name_pill := PanelContainer.new()
@@ -195,43 +203,49 @@ func _build_ui() -> void:
 	_status_badge.add_theme_font_size_override("font_size", 12)
 	_status_pill.add_child(_status_badge)
 
-	# Các nút thao tác nhanh bên phải
+	# Hàng 2: Các nút thao tác nhanh (tách hàng riêng để không làm tràn chiều ngang 1280px)
+	var action_row := HBoxContainer.new()
+	action_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	action_row.alignment = BoxContainer.ALIGNMENT_END
+	action_row.add_theme_constant_override("separation", 8)
+	header_vbox.add_child(action_row)
+
 	var dict_btn := Button.new()
 	dict_btn.text = "Từ Điển"
-	dict_btn.custom_minimum_size = Vector2(114, 38)
-	CartoonUITheme.style_button(dict_btn, "paper", "search", 16)
+	dict_btn.custom_minimum_size = Vector2(108, 32)
+	CartoonUITheme.style_small_button(dict_btn, "paper", "search", 14)
 	dict_btn.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/card_dictionary/card_dictionary.tscn"))
-	h_row.add_child(dict_btn)
+	action_row.add_child(dict_btn)
 
 	var vfx_btn := Button.new()
 	vfx_btn.text = "Hiệu Ứng"
-	vfx_btn.custom_minimum_size = Vector2(116, 38)
-	CartoonUITheme.style_button(vfx_btn, "paper", "star", 16)
+	vfx_btn.custom_minimum_size = Vector2(110, 32)
+	CartoonUITheme.style_small_button(vfx_btn, "paper", "star", 14)
 	vfx_btn.pressed.connect(func(): StatusVfxPreviewModalScript.open_in(self))
-	h_row.add_child(vfx_btn)
+	action_row.add_child(vfx_btn)
 
 	_creator_btn = Button.new()
 	_creator_btn.text = "Tạo Thẻ"
-	_creator_btn.custom_minimum_size = Vector2(114, 38)
+	_creator_btn.custom_minimum_size = Vector2(106, 32)
 	_creator_btn.visible = _session.is_admin()
-	CartoonUITheme.style_button(_creator_btn, "sun", "plus", 16)
+	CartoonUITheme.style_small_button(_creator_btn, "sun", "plus", 14)
 	_creator_btn.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/card_creator/card_creator.tscn"))
-	h_row.add_child(_creator_btn)
+	action_row.add_child(_creator_btn)
 
 	_map_creator_btn = Button.new()
 	_map_creator_btn.text = "Tạo Bản Đồ"
-	_map_creator_btn.custom_minimum_size = Vector2(128, 38)
+	_map_creator_btn.custom_minimum_size = Vector2(122, 32)
 	_map_creator_btn.visible = _session.is_admin()
-	CartoonUITheme.style_button(_map_creator_btn, "wood", "folder", 16)
+	CartoonUITheme.style_small_button(_map_creator_btn, "wood", "folder", 14)
 	_map_creator_btn.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/map_creator/map_creator.tscn"))
-	h_row.add_child(_map_creator_btn)
+	action_row.add_child(_map_creator_btn)
 
 	var sync_btn := Button.new()
 	sync_btn.text = "Đồng Bộ"
-	sync_btn.custom_minimum_size = Vector2(110, 38)
-	CartoonUITheme.style_button(sync_btn, "blue", "restart", 16)
+	sync_btn.custom_minimum_size = Vector2(104, 32)
+	CartoonUITheme.style_small_button(sync_btn, "blue", "restart", 14)
 	sync_btn.pressed.connect(_on_sync_pressed)
-	h_row.add_child(sync_btn)
+	action_row.add_child(sync_btn)
 
 	# ── KHU VỰC CÁC TAB CHÍNH ───────────────────────────────────────────────
 	_tab_container = TabContainer.new()
