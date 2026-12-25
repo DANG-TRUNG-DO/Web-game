@@ -2,12 +2,15 @@ package com.arcadia.platform.modules.leaderboard.infrastructure;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.redis.core.DefaultTypedTuple;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ZSetOperations;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -24,6 +27,16 @@ public class RedisLeaderboardStore {
         this.redisTemplate = redisTemplate;
     }
 
+    public boolean hasLeaderboard(String gameSlug) {
+        try {
+            Boolean exists = redisTemplate.hasKey(KEY_PREFIX + gameSlug);
+            return Boolean.TRUE.equals(exists);
+        } catch (RuntimeException ex) {
+            log.warn("Redis unavailable while checking leaderboard key for {}: {}", gameSlug, ex.getMessage());
+            return false;
+        }
+    }
+
     public void incrementScore(String gameSlug, UUID playerId, long scoreDelta) {
         try {
             redisTemplate.opsForZSet().incrementScore(KEY_PREFIX + gameSlug, playerId.toString(), scoreDelta);
@@ -37,6 +50,21 @@ public class RedisLeaderboardStore {
             redisTemplate.opsForZSet().add(KEY_PREFIX + gameSlug, playerId.toString(), totalScore);
         } catch (RuntimeException ex) {
             log.warn("Redis unavailable while seeding leaderboard ZSET for {}: {}", gameSlug, ex.getMessage());
+        }
+    }
+
+    public void setScores(String gameSlug, Map<UUID, Long> scores) {
+        if (scores == null || scores.isEmpty()) {
+            return;
+        }
+        try {
+            Set<ZSetOperations.TypedTuple<String>> tuples = new HashSet<>(scores.size());
+            for (Map.Entry<UUID, Long> entry : scores.entrySet()) {
+                tuples.add(new DefaultTypedTuple<>(entry.getKey().toString(), entry.getValue().doubleValue()));
+            }
+            redisTemplate.opsForZSet().add(KEY_PREFIX + gameSlug, tuples);
+        } catch (RuntimeException ex) {
+            log.warn("Redis unavailable while bulk-seeding leaderboard ZSET for {}: {}", gameSlug, ex.getMessage());
         }
     }
 

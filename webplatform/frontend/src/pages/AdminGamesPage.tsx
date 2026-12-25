@@ -24,6 +24,7 @@ export function AdminGamesPage() {
   const [editingSlug, setEditingSlug] = useState<string | null>(null);
   const [form, setForm] = useState<UpsertGameRequest>(EMPTY_FORM);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [issuedKey, setIssuedKey] = useState<{ slug: string; key: string } | null>(null);
 
   const gamesQuery = useQuery({
     queryKey: ['admin-games'],
@@ -52,10 +53,21 @@ export function AdminGamesPage() {
     },
     onSuccess: (saved) => {
       setFeedback(editingSlug ? `Updated "${saved.title}"` : `Created "${saved.title}" (DRAFT)`);
+      if (saved.serviceApiKey) {
+        setIssuedKey({ slug: saved.slug, key: saved.serviceApiKey });
+      }
       setEditingSlug(null);
       setForm(EMPTY_FORM);
       void queryClient.invalidateQueries({ queryKey: ['admin-games'] });
       void queryClient.invalidateQueries({ queryKey: ['games'] });
+    },
+  });
+
+  const rotateKeyMutation = useMutation({
+    mutationFn: (slug: string) => apiClient.rotateGameApiKeyAdmin(accessToken!, slug),
+    onSuccess: (res) => {
+      setIssuedKey({ slug: res.slug, key: res.serviceApiKey });
+      setFeedback(`Rotated service API key for "${res.slug}". Save this key now — it will not be shown again.`);
     },
   });
 
@@ -125,6 +137,24 @@ export function AdminGamesPage() {
   return (
     <div className="page-container">
       <h1 className="page-title">Admin — Game Catalog</h1>
+
+      {issuedKey && (
+        <div className="card success-box" style={{ marginBottom: '1rem' }}>
+          <strong>One-Time Service API Key for <code>{issuedKey.slug}</code>:</strong>{' '}
+          <code style={{ userSelect: 'all' }}>{issuedKey.key}</code>
+          <div className="muted-text" style={{ marginTop: '0.25rem' }}>
+            Copy and store this key securely now. Only its SHA-256 hash is stored on the server.
+          </div>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            style={{ marginTop: '0.5rem' }}
+            onClick={() => setIssuedKey(null)}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       <div className="admin-layout">
         <div className="card">
@@ -275,6 +305,18 @@ export function AdminGamesPage() {
                     onClick={() => startEdit(game)}
                   >
                     Edit
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    disabled={rotateKeyMutation.isPending}
+                    onClick={() => {
+                      if (window.confirm(`Rotate service API key for "${game.slug}"? The previous key will immediately stop working.`)) {
+                        rotateKeyMutation.mutate(game.slug);
+                      }
+                    }}
+                  >
+                    Rotate Key
                   </button>
                 </div>
               </div>

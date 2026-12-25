@@ -39,5 +39,7 @@ public interface LeaderboardScoreRepository extends JpaRepository<LeaderboardSco
 
     List<LeaderboardScore> findByIdGameSlugOrderByTotalScoreDescUpdatedAtAsc(String gameSlug, Pageable pageable);
 
+    List<LeaderboardScore> findByIdGameSlugOrderByTotalScoreDescUpdatedAtAsc(String gameSlug);
+
     List<LeaderboardScore> findByIdGameSlugAndIdPlayerIdIn(String gameSlug, Collection<UUID> playerIds);
 }

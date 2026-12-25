@@ -9,7 +9,9 @@ import java.util.UUID;
 public record CardWarProperties(
         Platform platform,
         Jwt jwt,
-        Pvp pvp
+        Pvp pvp,
+        Pve pve,
+        Kafka kafka
 ) {
     private static final String GENERATED_NODE_ID = "cardwar-" + UUID.randomUUID().toString().substring(0, 8);
 
@@ -24,6 +26,36 @@ public record CardWarProperties(
             String secret,
             long ttlSeconds
     ) {}
+
+    public record Pve(
+            int minWinSeconds,
+            int maxStartsPerWindow,
+            int rateLimitWindowSeconds
+    ) {
+        public int effectiveMinWinSeconds() {
+            return Math.max(0, minWinSeconds);
+        }
+
+        public int effectiveMaxStartsPerWindow() {
+            return maxStartsPerWindow > 0 ? maxStartsPerWindow : 20;
+        }
+
+        public int effectiveRateLimitWindowSeconds() {
+            return rateLimitWindowSeconds > 0 ? rateLimitWindowSeconds : 300;
+        }
+    }
+
+    public record Kafka(
+            boolean enabled,
+            String gameEventsTopic,
+            long outboxPollMs
+    ) {
+        public String effectiveGameEventsTopic() {
+            return (gameEventsTopic != null && !gameEventsTopic.isBlank())
+                    ? gameEventsTopic
+                    : "arcadia.game.events.v1";
+        }
+    }
 
     public record Pvp(
             List<String> allowedOrigins,

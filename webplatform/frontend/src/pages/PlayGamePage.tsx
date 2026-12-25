@@ -36,6 +36,9 @@ export function PlayGamePage() {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const ticketSentRef = useRef(false);
+  const accessTokenRef = useRef<string | null>(accessToken);
+  accessTokenRef.current = accessToken;
+  const hasAccessToken = Boolean(accessToken);
 
   const [launchData, setLaunchData] = useState<LaunchGameResponse | null>(null);
   const [handshakeState, setHandshakeState] = useState<HandshakeState>('REQUESTING_TICKET');
@@ -57,10 +60,11 @@ export function PlayGamePage() {
 
   const launchMutation = useMutation({
     mutationFn: async () => {
-      if (!accessToken) {
+      const token = accessTokenRef.current;
+      if (!token) {
         throw new Error('Authentication required');
       }
-      return apiClient.launchGame(slug, accessToken);
+      return apiClient.launchGame(slug, token);
     },
     onSuccess: (data) => {
       ticketSentRef.current = false;
@@ -83,13 +87,14 @@ export function PlayGamePage() {
     launchMutation.mutate();
   }, [launchMutation]);
 
+  // Only request a launch ticket when opening the page (or changing slug) — never on silent token renewals.
   useEffect(() => {
-    if (authLoading || !isAuthenticated || !accessToken || !slug) {
+    if (authLoading || !isAuthenticated || !hasAccessToken || !slug) {
       return;
     }
     triggerLaunch();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authLoading, isAuthenticated, accessToken, slug]);
+  }, [authLoading, isAuthenticated, hasAccessToken, slug]);
 
   // Strict postMessage v1.0 handshake listener
   useEffect(() => {

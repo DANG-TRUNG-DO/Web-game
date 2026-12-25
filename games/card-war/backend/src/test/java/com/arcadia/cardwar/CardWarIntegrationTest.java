@@ -16,6 +16,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -39,6 +40,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @Testcontainers
+@ActiveProfiles("test")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class CardWarIntegrationTest {
 
@@ -219,7 +221,9 @@ class CardWarIntegrationTest {
         int initialGold = ((Number) state.get("gold")).intValue();
 
         UUID idemKey1 = UUID.randomUUID();
+        String matchSessionId1 = startMatch(jwt, "stage_novice", deckId);
         Map<String, Object> noviceWin = Map.of(
+                "matchSessionId", matchSessionId1,
                 "stageCode", "stage_novice",
                 "deckId", deckId,
                 "result", "WIN",
@@ -236,9 +240,11 @@ class CardWarIntegrationTest {
         assertThat(((Number) first.getBody().get("totalGold")).intValue()).isEqualTo(initialGold + 30);
         assertThat(((Number) duplicate.getBody().get("totalGold")).intValue()).isEqualTo(initialGold + 30);
 
-        // Submit Boss WIN (150 EXP) with new Idempotency-Key -> should level up to Level 2 and unlock swamp_toad
+        // Submit Boss WIN (150 EXP) with new Idempotency-Key -> should level up to Level 2
         UUID idemKey2 = UUID.randomUUID();
+        String matchSessionId2 = startMatch(jwt, "stage_boss", deckId);
         Map<String, Object> bossWin = Map.of(
+                "matchSessionId", matchSessionId2,
                 "stageCode", "stage_boss",
                 "deckId", deckId,
                 "result", "WIN",
@@ -449,6 +455,20 @@ class CardWarIntegrationTest {
                 new HttpEntity<>(body, headers),
                 new ParameterizedTypeReference<>() {}
         );
+    }
+
+    private String startMatch(String jwt, String stageCode, String deckId) {
+        HttpHeaders headers = bearerHeaders(jwt);
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        ResponseEntity<Map<String, Object>> resp = restTemplate.exchange(
+                "/api/v1/matches/start",
+                HttpMethod.POST,
+                new HttpEntity<>(Map.of("stageCode", stageCode, "deckId", deckId), headers),
+                new ParameterizedTypeReference<>() {}
+        );
+        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(resp.getBody()).isNotNull();
+        return String.valueOf(resp.getBody().get("matchSessionId"));
     }
 
     private ResponseEntity<Map<String, Object>> completeMatch(String jwt, UUID idempotencyKey, Map<String, Object> body) {

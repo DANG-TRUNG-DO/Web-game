@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
@@ -22,6 +23,7 @@ public class GameCatalogService implements GameCatalogLookup {
 
     private static final int DEFAULT_LIMIT = 20;
     private static final int MAX_LIMIT = 50;
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private final GameRepository gameRepository;
     private final CatalogCacheStore catalogCacheStore;
@@ -100,7 +102,8 @@ public class GameCatalogService implements GameCatalogLookup {
         if (gameRepository.existsBySlug(slug)) {
             throw ApiException.conflict("A game with slug '" + slug + "' already exists");
         }
-        String defaultApiKeyHash = Sha256Hasher.sha256Hex(slug + "-dev-api-key");
+        String plaintextApiKey = generateSecureApiKey();
+        String apiKeyHash = Sha256Hasher.sha256Hex(plaintextApiKey);
         Game game = new Game(
                 UUID.randomUUID(),
                 slug,
@@ -112,12 +115,24 @@ public class GameCatalogService implements GameCatalogLookup {
                 request.gameUrl().trim(),
                 request.allowedOrigin().trim(),
                 GameStatus.DRAFT,
-                defaultApiKeyHash,
+                apiKeyHash,
                 Instant.now()
         );
-        GameResponse saved = toResponse(gameRepository.save(game));
+        Game savedEntity = gameRepository.save(game);
         catalogCacheStore.evictForSlugAndInvalidateLists(slug);
-        return saved;
+        return toResponse(savedEntity, plaintextApiKey);
+    }
+
+    @Transactional
+    public RotateApiKeyResponse rotateApiKey(String slug) {
+        Game game = gameRepository.findBySlug(slug)
+                .orElseThrow(() -> ApiException.notFound("Game not found: " + slug));
+        String plaintextApiKey = generateSecureApiKey();
+        Instant now = Instant.now();
+        game.rotateServiceApiKey(Sha256Hasher.sha256Hex(plaintextApiKey), now);
+        gameRepository.save(game);
+        catalogCacheStore.evictForSlugAndInvalidateLists(slug);
+        return new RotateApiKeyResponse(game.getSlug(), plaintextApiKey, now);
     }
 
     @Transactional
@@ -198,7 +213,17 @@ public class GameCatalogService implements GameCatalogLookup {
         }
     }
 
+    private String generateSecureApiKey() {
+        byte[] bytes = new byte[32];
+        SECURE_RANDOM.nextBytes(bytes);
+        return "arc_" + Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
     private GameResponse toResponse(Game game) {
+        return toResponse(game, null);
+    }
+
+    private GameResponse toResponse(Game game, String oneTimeApiKey) {
         return new GameResponse(
                 game.getId(),
                 game.getSlug(),
@@ -209,7 +234,8 @@ public class GameCatalogService implements GameCatalogLookup {
                 game.getCoverUrl(),
                 game.getGameUrl(),
                 game.getAllowedOrigin(),
-                game.getStatus()
+                game.getStatus(),
+                oneTimeApiKey
         );
     }
 

@@ -25,6 +25,13 @@ export interface GameResponse {
   gameUrl: string;
   allowedOrigin: string;
   status: GameStatus;
+  serviceApiKey?: string;
+}
+
+export interface RotateApiKeyResponse {
+  slug: string;
+  serviceApiKey: string;
+  rotatedAt: string;
 }
 
 export interface GameListResponse {

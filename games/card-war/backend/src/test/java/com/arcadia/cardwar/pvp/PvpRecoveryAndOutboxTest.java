@@ -89,8 +89,8 @@ class PvpRecoveryAndOutboxTest {
         ObjectProvider<StringRedisTemplate> provider = mock(ObjectProvider.class);
         when(provider.getIfAvailable()).thenReturn(redis);
 
-        CardWarProperties propsA = new CardWarProperties(null, null, new CardWarProperties.Pvp(List.of(), 16384, 20, "node-A", true));
-        CardWarProperties propsB = new CardWarProperties(null, null, new CardWarProperties.Pvp(List.of(), 16384, 20, "node-B", true));
+        CardWarProperties propsA = new CardWarProperties(null, null, new CardWarProperties.Pvp(List.of(), 16384, 20, "node-A", true), null, null);
+        CardWarProperties propsB = new CardWarProperties(null, null, new CardWarProperties.Pvp(List.of(), 16384, 20, "node-B", true), null, null);
 
         PvpRedisMatchStore storeA = new PvpRedisMatchStore(provider, new ObjectMapper(), propsA);
         PvpRedisMatchStore storeB = new PvpRedisMatchStore(provider, new ObjectMapper(), propsB);
@@ -140,6 +140,8 @@ class PvpRecoveryAndOutboxTest {
         );
         original.startMatch(PvpCombatEngine.TEAM_HOST);
         assertThat(original.summonCreature(PvpCombatEngine.TEAM_HOST, 0, 0).ok()).isTrue();
+        assertThat(original.endTurn(PvpCombatEngine.TEAM_HOST).ok()).isTrue();
+        assertThat(original.endTurn(PvpCombatEngine.TEAM_GUEST).ok()).isTrue();
         assertThat(original.attackAll(PvpCombatEngine.TEAM_HOST).ok()).isTrue();
         assertThat(original.forceEndActiveTurn().ok()).isTrue(); // TURN_TIMEOUT
         original.forfeit(PvpCombatEngine.TEAM_GUEST, new ArrayList<>()); // SURRENDER / DISCONNECT_FORFEIT
@@ -150,6 +152,8 @@ class PvpRecoveryAndOutboxTest {
         );
         replayed.startMatch(PvpCombatEngine.TEAM_HOST);
         assertThat(replayed.summonCreature(PvpCombatEngine.TEAM_HOST, 0, 0).ok()).isTrue();
+        assertThat(replayed.endTurn(PvpCombatEngine.TEAM_HOST).ok()).isTrue();
+        assertThat(replayed.endTurn(PvpCombatEngine.TEAM_GUEST).ok()).isTrue();
         assertThat(replayed.attackAll(PvpCombatEngine.TEAM_HOST).ok()).isTrue();
         assertThat(replayed.forceEndActiveTurn().ok()).isTrue();
         replayed.forfeit(PvpCombatEngine.TEAM_GUEST, new ArrayList<>());

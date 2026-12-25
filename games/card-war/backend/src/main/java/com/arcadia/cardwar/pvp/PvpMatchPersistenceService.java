@@ -1,5 +1,6 @@
 package com.arcadia.cardwar.pvp;
 
+import com.arcadia.cardwar.events.PlatformEventOutboxService;
 import com.arcadia.cardwar.match.BattleHistory;
 import com.arcadia.cardwar.match.BattleHistoryRepository;
 import com.arcadia.cardwar.match.MatchService;
@@ -8,6 +9,7 @@ import com.arcadia.cardwar.player.PlayerProgressionRepository;
 import com.arcadia.cardwar.pvp.combat.PvpCombatEngine;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -35,6 +37,7 @@ public class PvpMatchPersistenceService {
     private final PlayerProgressionRepository progressionRepo;
     private final BattleHistoryRepository historyRepo;
     private final TransactionTemplate txTemplate;
+    private final PlatformEventOutboxService platformEventOutboxService;
     private final ConcurrentHashMap<UUID, PvpMatchOutbox> memoryFallbackQueue = new ConcurrentHashMap<>();
 
     public PvpMatchPersistenceService(
@@ -44,11 +47,24 @@ public class PvpMatchPersistenceService {
             BattleHistoryRepository historyRepo,
             TransactionTemplate txTemplate
     ) {
+        this(roomRepo, outboxRepo, progressionRepo, historyRepo, txTemplate, null);
+    }
+
+    @Autowired
+    public PvpMatchPersistenceService(
+            PvpRoomRepository roomRepo,
+            PvpMatchOutboxRepository outboxRepo,
+            PlayerProgressionRepository progressionRepo,
+            BattleHistoryRepository historyRepo,
+            TransactionTemplate txTemplate,
+            PlatformEventOutboxService platformEventOutboxService
+    ) {
         this.roomRepo = roomRepo;
         this.outboxRepo = outboxRepo;
         this.progressionRepo = progressionRepo;
         this.historyRepo = historyRepo;
         this.txTemplate = txTemplate;
+        this.platformEventOutboxService = platformEventOutboxService;
     }
 
     public Map<String, Map<String, Object>> persistMatchOrEnqueueOutbox(PvpMatchOutbox entry) {
@@ -99,27 +115,37 @@ public class PvpMatchPersistenceService {
             }
         }
 
-        // 2. Claim due DB outbox rows using FOR UPDATE SKIP LOCKED inside a transaction
-        txTemplate.executeWithoutResult(status -> {
-            List<PvpMatchOutbox> due = outboxRepo.findDuePendingForUpdate(Instant.now());
-            for (PvpMatchOutbox entry : due) {
-                try {
-                    applyMatchResultTx(entry, false);
-                } catch (Exception ex) {
-                    int retries = entry.getRetryCount() + 1;
-                    entry.setRetryCount(retries);
-                    entry.setLastError(truncate(ex.getMessage(), 500));
-                    entry.setUpdatedAt(Instant.now());
-                    if (retries >= MAX_OUTBOX_RETRIES) {
-                        entry.setStatus(PvpMatchOutbox.STATUS_FAILED);
-                    } else {
-                        long backoffSec = Math.min(300, 5L * (1L << Math.min(retries, 6)));
-                        entry.setNextRetryAt(Instant.now().plusSeconds(backoffSec));
+        // 2. Process each due DB outbox row in its own isolated transaction so one failure
+        // never rolls back sibling entries or its own retry/FAILED state update.
+        List<UUID> dueIds = outboxRepo.findDuePendingIds(Instant.now());
+        for (UUID outboxId : dueIds) {
+            try {
+                txTemplate.executeWithoutResult(status -> {
+                    PvpMatchOutbox entry = outboxRepo.findPendingByIdForUpdate(outboxId).orElse(null);
+                    if (entry != null) {
+                        applyMatchResultTx(entry, true);
                     }
-                    outboxRepo.save(entry);
+                });
+            } catch (Exception ex) {
+                try {
+                    txTemplate.executeWithoutResult(status -> outboxRepo.findById(outboxId).ifPresent(entry -> {
+                        int retries = entry.getRetryCount() + 1;
+                        entry.setRetryCount(retries);
+                        entry.setLastError(truncate(ex.getMessage(), 500));
+                        entry.setUpdatedAt(Instant.now());
+                        if (retries >= MAX_OUTBOX_RETRIES) {
+                            entry.setStatus(PvpMatchOutbox.STATUS_FAILED);
+                        } else {
+                            long backoffSec = Math.min(300, 5L * (1L << Math.min(retries, 6)));
+                            entry.setNextRetryAt(Instant.now().plusSeconds(backoffSec));
+                        }
+                        outboxRepo.save(entry);
+                    }));
+                } catch (Exception updateEx) {
+                    log.warn("Failed to record retry state for PvP outbox {}: {}", outboxId, updateEx.getMessage());
                 }
             }
-        });
+        }
     }
 
     private Map<String, Map<String, Object>> applyMatchResultTx(PvpMatchOutbox entry, boolean markDoneInOutbox) {
@@ -174,10 +200,22 @@ public class PvpMatchPersistenceService {
                 prog.setUpdatedAt(Instant.now());
                 progressionRepo.save(prog);
             }
-            historyRepo.save(BattleHistory.forPvp(
+            BattleHistory savedHistory = historyRepo.save(BattleHistory.forPvp(
                     idemKey, playerId, opponentId, roomId, deckId,
                     won ? "WIN" : "LOSS", score, exp, gold, durationSec
             ));
+            if (platformEventOutboxService != null) {
+                platformEventOutboxService.enqueueMatchCompleted(
+                        savedHistory.getId() != null ? savedHistory.getId() : idemKey,
+                        playerId,
+                        "PVP",
+                        won ? "WIN" : "LOSS",
+                        score,
+                        exp,
+                        durationSec,
+                        Instant.now()
+                );
+            }
         }
 
         Map<String, Object> reward = new LinkedHashMap<>();

@@ -92,11 +92,9 @@ public class PlayerProfileService implements PlayerLookupService {
             return existing.get();
         }
         String sanitizedName = sanitizeDefaultName(defaultDisplayName);
-        try {
-            return profileRepository.saveAndFlush(new PlayerProfile(playerId, sanitizedName, Instant.now()));
-        } catch (DataIntegrityViolationException race) {
-            return profileRepository.findById(playerId).orElseThrow(() -> race);
-        }
+        profileRepository.insertIfAbsent(playerId, sanitizedName, Instant.now());
+        return profileRepository.findById(playerId)
+                .orElseThrow(() -> new IllegalStateException("Failed to provision player profile for playerId: " + playerId));
     }
 
     private String sanitizeDefaultName(String raw) {

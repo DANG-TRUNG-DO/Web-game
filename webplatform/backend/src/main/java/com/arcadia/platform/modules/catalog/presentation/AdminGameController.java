@@ -2,6 +2,7 @@ package com.arcadia.platform.modules.catalog.presentation;
 
 import com.arcadia.platform.modules.catalog.application.GameCatalogService;
 import com.arcadia.platform.modules.catalog.application.GameResponse;
+import com.arcadia.platform.modules.catalog.application.RotateApiKeyResponse;
 import com.arcadia.platform.modules.catalog.application.UpdateGameStatusRequest;
 import com.arcadia.platform.modules.catalog.application.UpsertGameRequest;
 import jakarta.validation.Valid;
@@ -55,5 +56,10 @@ public class AdminGameController {
             @Valid @RequestBody UpdateGameStatusRequest request
     ) {
         return gameCatalogService.updateGameStatus(slug, request.status());
+    }
+
+    @PostMapping("/{slug}/api-key/rotate")
+    public RotateApiKeyResponse rotateApiKey(@PathVariable String slug) {
+        return gameCatalogService.rotateApiKey(slug);
     }
 }

@@ -3,6 +3,8 @@ package com.arcadia.cardwar.security;
 import com.arcadia.cardwar.config.CardWarProperties;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.stereotype.Service;
 
 import javax.crypto.Mac;
@@ -27,9 +29,28 @@ public class GameJwtService {
     private final CardWarProperties.Jwt jwtProps;
     private final ObjectMapper objectMapper;
 
-    public GameJwtService(CardWarProperties properties, ObjectMapper objectMapper) {
+    public GameJwtService(CardWarProperties properties, ObjectMapper objectMapper, Environment environment) {
         this.jwtProps = properties.jwt();
         this.objectMapper = objectMapper;
+        validateJwtSecret(this.jwtProps, environment);
+    }
+
+    private static void validateJwtSecret(CardWarProperties.Jwt jwt, Environment environment) {
+        String secret = jwt != null ? jwt.secret() : null;
+        boolean isDevOrTest = environment != null && environment.acceptsProfiles(Profiles.of("dev", "test"));
+        if (secret == null || secret.isBlank()) {
+            throw new IllegalStateException(
+                    "CARDWAR_JWT_SECRET must be configured (activate 'dev' profile only for local development)"
+            );
+        }
+        if (secret.getBytes(StandardCharsets.UTF_8).length < 32) {
+            throw new IllegalStateException("CARDWAR_JWT_SECRET must be at least 32 bytes long");
+        }
+        if (!isDevOrTest && secret.startsWith("dev-only-")) {
+            throw new IllegalStateException(
+                    "Refusing to start with default dev JWT secret outside 'dev'/'test' profiles. Set CARDWAR_JWT_SECRET."
+            );
+        }
     }
 
     public String issueToken(UUID playerId, String displayName) {

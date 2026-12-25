@@ -1,0 +1,7 @@
+cardwar:
+  jwt:
+    secret: test-only-cardwar-jwt-secret-key-at-least-32-bytes-long
+  pve:
+    min-win-seconds: 0
+  kafka:
+    enabled: false

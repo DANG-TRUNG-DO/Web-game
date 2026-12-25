@@ -1,0 +1,3 @@
+cardwar:
+  jwt:
+    secret: ${CARDWAR_JWT_SECRET:dev-only-change-me-in-production-at-least-32-bytes-key}

@@ -48,4 +48,26 @@ public interface PvpRoomRepository extends JpaRepository<PvpRoom, UUID> {
               AND status = 'WAITING'
             """, nativeQuery = true)
     int cancelWaitingRoomsByHost(@Param("hostPlayerId") UUID hostPlayerId);
+
+    @Modifying
+    @Query(value = """
+            UPDATE pvp_rooms
+            SET status = 'EXPIRED',
+                version = version + 1,
+                updated_at = NOW()
+            WHERE status IN ('WAITING', 'LOBBY_READY')
+              AND expires_at < NOW()
+            """, nativeQuery = true)
+    int expireStaleWaitingRooms();
+
+    @Modifying
+    @Query(value = """
+            UPDATE pvp_rooms
+            SET status = 'EXPIRED',
+                version = version + 1,
+                updated_at = NOW()
+            WHERE status = 'IN_GAME'
+              AND updated_at < NOW() - INTERVAL '30 minutes'
+            """, nativeQuery = true)
+    int expireOrphanedInGameRooms();
 }

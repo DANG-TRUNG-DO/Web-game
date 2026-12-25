@@ -31,14 +31,12 @@ public class IdentityServiceImpl implements IdentityService {
             return toDto(userRepository.save(user));
         }
 
-        try {
-            PlatformUser created = new PlatformUser(UUID.randomUUID(), keycloakSub, email, roles, now);
-            return toDto(userRepository.saveAndFlush(created));
-        } catch (DataIntegrityViolationException race) {
-            PlatformUser user = userRepository.findByKeycloakSub(keycloakSub)
-                    .orElseThrow(() -> race);
-            return toDto(user);
-        }
+        String joinedRoles = (roles == null || roles.isEmpty()) ? "PLAYER" : String.join(",", roles);
+        userRepository.insertIfAbsent(UUID.randomUUID(), keycloakSub, email, joinedRoles, now);
+        PlatformUser user = userRepository.findByKeycloakSub(keycloakSub)
+                .orElseThrow(() -> new IllegalStateException("Failed to provision platform user for sub: " + keycloakSub));
+        user.syncFromIdp(email, roles, now);
+        return toDto(userRepository.save(user));
     }
 
     @Override

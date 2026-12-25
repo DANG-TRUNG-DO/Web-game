@@ -1,5 +1,9 @@
 package com.arcadia.cardwar.player;
 
+import com.arcadia.cardwar.catalog.CardDefinition;
+import com.arcadia.cardwar.catalog.CardDefinitionRepository;
+import com.arcadia.cardwar.catalog.CreatureDefinition;
+import com.arcadia.cardwar.catalog.CreatureDefinitionRepository;
 import com.arcadia.cardwar.shared.ApiException;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -25,17 +29,17 @@ public class DeckService {
     public static final int MAX_COPIES_PER_CARD = 3;
 
     private final PlayerDeckRepository deckRepo;
-    private final PlayerCreatureRepository creatureRepo;
-    private final PlayerCardRepository cardRepo;
+    private final CreatureDefinitionRepository creatureDefRepo;
+    private final CardDefinitionRepository cardDefRepo;
 
     public DeckService(
             PlayerDeckRepository deckRepo,
-            PlayerCreatureRepository creatureRepo,
-            PlayerCardRepository cardRepo
+            CreatureDefinitionRepository creatureDefRepo,
+            CardDefinitionRepository cardDefRepo
     ) {
         this.deckRepo = deckRepo;
-        this.creatureRepo = creatureRepo;
-        this.cardRepo = cardRepo;
+        this.creatureDefRepo = creatureDefRepo;
+        this.cardDefRepo = cardDefRepo;
     }
 
     @Transactional
@@ -51,8 +55,8 @@ public class DeckService {
             );
         }
 
-        validateCreatures(playerId, request.creatureCodes());
-        validateCards(playerId, request.cardCodes());
+        validateCreatures(request.creatureCodes());
+        validateCards(request.cardCodes());
 
         deck.setName(request.name().trim());
         deck.setCreatureCodes(request.creatureCodes());
@@ -63,7 +67,7 @@ public class DeckService {
         return DeckDto.from(saved);
     }
 
-    private void validateCreatures(UUID playerId, List<String> creatureCodes) {
+    private void validateCreatures(List<String> creatureCodes) {
         if (creatureCodes == null || creatureCodes.size() != REQUIRED_CREATURES) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid Deck", "Deck must contain exactly 3 creatures");
         }
@@ -71,18 +75,18 @@ public class DeckService {
         if (unique.size() != REQUIRED_CREATURES) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid Deck", "Deck creatures must be unique");
         }
-        Set<String> owned = new HashSet<>();
-        for (PlayerCreature pc : creatureRepo.findByPlayerIdOrderByUnlockedAtAsc(playerId)) {
-            owned.add(pc.getCreatureCode());
+        Set<String> validCreatures = new HashSet<>();
+        for (CreatureDefinition cd : creatureDefRepo.findAll()) {
+            validCreatures.add(cd.getCode());
         }
         for (String code : creatureCodes) {
-            if (!owned.contains(code)) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid Deck", "Creature not owned: " + code);
+            if (!validCreatures.contains(code)) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid Deck", "Unknown creature in catalog: " + code);
             }
         }
     }
 
-    private void validateCards(UUID playerId, List<String> cardCodes) {
+    private void validateCards(List<String> cardCodes) {
         if (cardCodes == null || cardCodes.size() < MIN_REQUIRED_CARDS || cardCodes.size() > MAX_ALLOWED_CARDS) {
             throw new ApiException(
                     HttpStatus.BAD_REQUEST,
@@ -90,19 +94,18 @@ public class DeckService {
                     "Deck must contain between " + MIN_REQUIRED_CARDS + " and " + MAX_ALLOWED_CARDS + " cards"
             );
         }
-        Map<String, Integer> ownedQty = new HashMap<>();
-        for (PlayerCard pc : cardRepo.findByPlayerIdOrderByCardCodeAsc(playerId)) {
-            ownedQty.put(pc.getCardCode(), pc.getQuantity());
+        Set<String> validCards = new HashSet<>();
+        for (CardDefinition cd : cardDefRepo.findAll()) {
+            validCards.add(cd.getCode());
         }
         Map<String, Integer> counts = new HashMap<>();
         for (String code : cardCodes) {
+            if (!validCards.contains(code)) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid Deck", "Unknown card in catalog: " + code);
+            }
             int next = counts.merge(code, 1, Integer::sum);
             if (next > MAX_COPIES_PER_CARD) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid Deck", "Maximum 3 copies allowed per card: " + code);
-            }
-            int owned = ownedQty.getOrDefault(code, 0);
-            if (next > owned) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid Deck", "Not enough copies owned for card: " + code);
             }
         }
     }

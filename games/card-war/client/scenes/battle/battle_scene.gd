@@ -13,7 +13,10 @@ var _engine: CombatEngine
 var _pvp_presenter: PvpPresenterScript
 var _current_stage_index: int = 0
 var _match_idempotency_key: String = ""
+var _match_session_id: String = ""
 var _match_start_msec: int = 0
+var _pending_match_summary: Dictionary = {}
+var _retry_submit_btn: Button
 
 var _player_land_slots: Array[LandSlot] = []
 var _enemy_land_slots: Array[LandSlot] = []
@@ -530,12 +533,31 @@ func _build_result_overlay() -> void:
 	next_btn.pressed.connect(func(): _start_stage((_current_stage_index + 1) % _catalog.stages.size()))
 	btn_row.add_child(next_btn)
 
+	_retry_submit_btn = Button.new()
+	_retry_submit_btn.text = "Thử Gửi Lại"
+	_retry_submit_btn.custom_minimum_size = Vector2(150, 46)
+	_retry_submit_btn.visible = false
+	CartoonUITheme.style_button(_retry_submit_btn, "blue", "restart", 16)
+	_retry_submit_btn.pressed.connect(func():
+		if not _pending_match_summary.is_empty():
+			_retry_submit_btn.disabled = true
+			_submit_match_result_async(_pending_match_summary)
+	)
+	btn_row.add_child(_retry_submit_btn)
+
 
 func _start_stage(stage_index: int) -> void:
 	_current_stage_index = clampi(stage_index, 0, _catalog.stages.size() - 1)
 	_session.selected_stage_index = _current_stage_index
 	_match_idempotency_key = GameSession.generate_uuid_v4()
+	_match_session_id = ""
+	_pending_match_summary = {}
+	if _retry_submit_btn != null:
+		_retry_submit_btn.visible = false
+		_retry_submit_btn.disabled = false
 	_match_start_msec = Time.get_ticks_msec()
+	if _session.online_mode and not _is_pvp():
+		_start_pve_session_async(_catalog.stages[_current_stage_index].code, str(_session.get_active_deck().get("id", "")))
 	if _stage_selector != null:
 		_stage_selector.select(_current_stage_index)
 
@@ -2676,17 +2698,61 @@ func _show_pvp_result_overlay(data: Dictionary) -> void:
 		_pvp_presenter.cleanup()
 
 
-func _submit_match_result_async(summary: Dictionary) -> void:
-	var duration_sec := maxi(1, int((Time.get_ticks_msec() - _match_start_msec) / 1000))
-	var deck_id := str(_session.get_active_deck().get("id", ""))
-	var res := await _api.complete_match(
-		_match_idempotency_key,
-		str(summary.get("stageCode", "stage_novice")),
-		deck_id,
-		str(summary.get("result", "LOSS")),
-		duration_sec
-	)
+func _start_pve_session_async(stage_code: String, deck_id: String) -> void:
+	if _session.needs_token_refresh():
+		var rf := await _api.refresh_session()
+		if rf["ok"] and rf["data"] is Dictionary:
+			_session.apply_refreshed_session(rf["data"])
+			_api.access_token = _session.access_token
+	var res := await _api.start_match(stage_code, deck_id)
 	if res["ok"] and res["data"] is Dictionary:
+		_match_session_id = str(res["data"].get("matchSessionId", ""))
+
+
+func _submit_match_result_async(summary: Dictionary) -> void:
+	_pending_match_summary = summary.duplicate(true)
+	var duration_sec := maxi(1, int((Time.get_ticks_msec() - _match_start_msec) / 1000))
+	var stage_code := str(summary.get("stageCode", "stage_novice"))
+	var deck_id := str(_session.get_active_deck().get("id", ""))
+	var result_str := str(summary.get("result", "LOSS"))
+
+	var record := {
+		"idempotencyKey": _match_idempotency_key,
+		"matchSessionId": _match_session_id,
+		"stageCode": stage_code,
+		"deckId": deck_id,
+		"result": result_str,
+		"durationSeconds": duration_sec,
+	}
+	_session.enqueue_pending_match(record)
+
+	var res: Dictionary = {}
+	for attempt in range(3):
+		if _session.needs_token_refresh():
+			var rf := await _api.refresh_session()
+			if rf["ok"] and rf["data"] is Dictionary:
+				_session.apply_refreshed_session(rf["data"])
+				_api.access_token = _session.access_token
+		res = await _api.complete_match(
+			_match_idempotency_key,
+			stage_code,
+			deck_id,
+			result_str,
+			duration_sec,
+			_match_session_id
+		)
+		if res.get("ok", false):
+			break
+		var status := int(res.get("status", 0))
+		if status >= 400 and status < 500 and status != 408 and status != 429:
+			break
+		if attempt < 2 and is_inside_tree():
+			await get_tree().create_timer(1.5 * float(attempt + 1)).timeout
+
+	if res.get("ok", false) and res.get("data", null) is Dictionary:
+		_session.remove_pending_match(_match_idempotency_key)
+		if _retry_submit_btn != null:
+			_retry_submit_btn.visible = false
 		var d: Dictionary = res["data"]
 		_session.level = int(d.get("newLevel", _session.level))
 		_session.exp = int(d.get("totalExp", _session.exp))
@@ -2701,7 +2767,10 @@ func _submit_match_result_async(summary: Dictionary) -> void:
 			_session.gold,
 		]
 	else:
-		_result_stats.text += "\n(Lưu thất bại: %s)" % str(res["error"])
+		if _retry_submit_btn != null:
+			_retry_submit_btn.visible = true
+			_retry_submit_btn.disabled = false
+		_result_stats.text += "\n(Lưu tạm cục bộ — sẽ tự gửi lại khi đồng bộ: %s)" % str(res.get("error", ""))
 
 
 static func _make_hud_label(text: String, color: Color, font_size: int) -> Label:

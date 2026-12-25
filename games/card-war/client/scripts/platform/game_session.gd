@@ -10,6 +10,7 @@ const LOCAL_CUSTOM_DECK_PATH := "user://custom_deck.json"
 var base_url: String = ApiClient.DEFAULT_BASE_URL
 var online_mode: bool = false
 var access_token: String = ""
+var token_expires_at_unix: float = 0.0
 var player_id: String = "11111111-2222-3333-4444-555555555555"
 var display_name: String = "LocalDevPlayer"
 var roles: Array[String] = ["PLAYER"]
@@ -41,7 +42,26 @@ var pvp_client: Node = null
 func _init() -> void:
 	catalog = CatalogData.new()
 	_init_offline_defaults()
-	load_local_custom_deck()
+
+
+func set_token_expiry(expires_in_sec: int) -> void:
+	var ttl := maxi(60, expires_in_sec)
+	token_expires_at_unix = Time.get_unix_time_from_system() + float(ttl)
+
+
+func needs_token_refresh(margin_sec: float = 600.0) -> bool:
+	if access_token.is_empty():
+		return false
+	if token_expires_at_unix <= 0.0:
+		return false
+	return Time.get_unix_time_from_system() >= (token_expires_at_unix - margin_sec)
+
+
+func apply_refreshed_session(data: Dictionary) -> void:
+	var new_token := str(data.get("accessToken", ""))
+	if not new_token.is_empty():
+		access_token = new_token
+		set_token_expiry(int(data.get("expiresIn", 3600)))
 
 
 static func get_or_create() -> GameSession:
@@ -108,18 +128,14 @@ func apply_player_state(state_dict: Dictionary) -> void:
 	owned_cards.clear()
 	for c in state_dict.get("cards", []):
 		if c is Dictionary and c.has("cardCode"):
-			owned_cards[str(c["cardCode"])] = int(c.get("quantity", 1))
-	for entry in catalog.custom_entries:
-		var c_dict: Dictionary = entry.get("card", {})
-		var c_code := str(c_dict.get("code", ""))
-		if not c_code.is_empty():
-			owned_cards[c_code] = 3
+			owned_cards[str(c["cardCode"])] = int(c.get("quantity", 3))
 
 	decks.clear()
 	for d in state_dict.get("decks", []):
 		if d is Dictionary:
 			decks.append(d.duplicate(true))
-	load_local_custom_deck()
+	# Clear any legacy shared local deck file so online accounts always use their own server deck
+	clear_local_custom_deck()
 
 
 func get_active_deck() -> Dictionary:
@@ -138,6 +154,59 @@ func replace_deck(updated_deck: Dictionary) -> void:
 			decks[i] = updated_deck.duplicate(true)
 			return
 	decks.append(updated_deck.duplicate(true))
+
+
+func clear_local_custom_deck() -> void:
+	if FileAccess.file_exists(LOCAL_CUSTOM_DECK_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(LOCAL_CUSTOM_DECK_PATH))
+
+
+func pending_matches_path() -> String:
+	var safe_id := player_id.replace("/", "_").replace("\\", "_").strip_edges()
+	if safe_id.is_empty():
+		safe_id = "default"
+	return "user://pending_matches_%s.json" % safe_id
+
+
+func load_pending_matches() -> Array:
+	var p := pending_matches_path()
+	if not FileAccess.file_exists(p):
+		return []
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(p))
+	return parsed if parsed is Array else []
+
+
+func enqueue_pending_match(record: Dictionary) -> void:
+	var list := load_pending_matches()
+	var key := str(record.get("idempotencyKey", ""))
+	if key.is_empty():
+		return
+	for item in list:
+		if item is Dictionary and str(item.get("idempotencyKey", "")) == key:
+			return
+	list.append(record.duplicate(true))
+	_save_pending_matches(list)
+
+
+func remove_pending_match(idempotency_key: String) -> void:
+	var list := load_pending_matches()
+	var filtered: Array = []
+	for item in list:
+		if item is Dictionary and str(item.get("idempotencyKey", "")) != idempotency_key:
+			filtered.append(item)
+	_save_pending_matches(filtered)
+
+
+func _save_pending_matches(list: Array) -> void:
+	var p := pending_matches_path()
+	if list.is_empty():
+		if FileAccess.file_exists(p):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
+		return
+	var f := FileAccess.open(p, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(list, "\t"))
+		f.close()
 
 
 func save_local_custom_deck(deck_dict: Dictionary) -> void:

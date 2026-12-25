@@ -707,24 +707,26 @@ func _on_save_deck_pressed() -> void:
 	if new_name.is_empty():
 		new_name = "Đội Hình Của Tôi"
 
-	if not _session.online_mode or _session.has_custom_content(_draft_creatures, _draft_cards):
+	if not _session.online_mode:
 		active["name"] = new_name
 		active["creatureCodes"] = _draft_creatures.duplicate()
 		active["cardCodes"] = _draft_cards.duplicate()
 		active["version"] = version + 1
 		_session.save_local_custom_deck(active)
-		_deck_status_label.text = "Đã lưu bộ bài cục bộ (bao gồm thẻ tự tạo) — sẵn sàng chiến đấu!"
+		_deck_status_label.text = "Đã lưu bộ bài cục bộ (chế độ Offline) — sẵn sàng chiến đấu!"
 		_deck_status_label.add_theme_color_override("font_color", CartoonUITheme.ACCENT_GREEN)
 		_rebuild_deck_builder()
 		return
 
+	await _ensure_fresh_token()
 	_deck_status_label.text = "Đang lưu bộ bài lên máy chủ (v%d)..." % version
 	_deck_status_label.add_theme_color_override("font_color", CartoonUITheme.ACCENT_BLUE)
 	var res := await _api.update_deck(deck_id, new_name, _draft_creatures, _draft_cards, version)
 	if res["ok"] and res["data"] is Dictionary:
 		_session.replace_deck(res["data"])
+		_session.clear_local_custom_deck()
 		_load_deck_draft_from_session()
-		_deck_status_label.text = "Lưu thành công! Phiên bản mới: v%d" % int(res["data"].get("version", version + 1))
+		_deck_status_label.text = "Lưu thành công lên máy chủ! Phiên bản mới: v%d" % int(res["data"].get("version", version + 1))
 		_deck_status_label.add_theme_color_override("font_color", CartoonUITheme.ACCENT_GREEN)
 		_rebuild_deck_builder()
 	elif int(res["status"]) == 409:
@@ -939,9 +941,43 @@ func _load_history() -> void:
 		row.add_child(lbl)
 
 
+func _ensure_fresh_token() -> void:
+	if not _session.online_mode or not _session.needs_token_refresh():
+		return
+	var r := await _api.refresh_session()
+	if r["ok"] and r["data"] is Dictionary:
+		_session.apply_refreshed_session(r["data"])
+		_api.access_token = _session.access_token
+
+
+func _flush_pending_pve_matches() -> void:
+	if not _session.online_mode:
+		return
+	var pending := _session.load_pending_matches()
+	for item in pending:
+		if not (item is Dictionary):
+			continue
+		var idem := str(item.get("idempotencyKey", ""))
+		if idem.is_empty():
+			continue
+		var res := await _api.complete_match(
+			idem,
+			str(item.get("stageCode", "stage_novice")),
+			str(item.get("deckId", "")),
+			str(item.get("result", "LOSS")),
+			int(item.get("durationSeconds", 1)),
+			str(item.get("matchSessionId", ""))
+		)
+		var status := int(res.get("status", 0))
+		if res["ok"] or status == 400 or status == 409 or status == 410:
+			_session.remove_pending_match(idem)
+
+
 func _on_sync_pressed() -> void:
 	if not _session.online_mode:
 		return
+	await _ensure_fresh_token()
+	await _flush_pending_pve_matches()
 	var cat_res := await _api.fetch_catalog()
 	if cat_res["ok"] and cat_res["data"] is Dictionary:
 		_session.catalog.apply_remote_catalog(cat_res["data"])
@@ -1187,7 +1223,11 @@ func _on_pvp_create_pressed() -> void:
 	if _session.access_token.is_empty():
 		_pvp_status_label.text = "Cần kết nối Backend (Online Mode) để tạo phòng."
 		return
-	_pvp_status_label.text = "Đang tạo phòng..."
+	_pvp_status_label.text = "Đang đồng bộ danh mục & tạo phòng..."
+	await _ensure_fresh_token()
+	var cat_res := await _api.fetch_catalog()
+	if cat_res["ok"] and cat_res["data"] is Dictionary:
+		_session.catalog.apply_remote_catalog(cat_res["data"])
 	var deck_id := str(_session.get_active_deck().get("id", ""))
 	var res := await _api.create_pvp_room(deck_id)
 	if not res["ok"] or not (res["data"] is Dictionary):
@@ -1204,7 +1244,11 @@ func _on_pvp_join_pressed() -> void:
 	if code.is_empty():
 		_pvp_status_label.text = "Vui lòng nhập Mã phòng."
 		return
-	_pvp_status_label.text = "Đang vào phòng %s..." % code
+	_pvp_status_label.text = "Đang đồng bộ danh mục & vào phòng %s..." % code
+	await _ensure_fresh_token()
+	var cat_res := await _api.fetch_catalog()
+	if cat_res["ok"] and cat_res["data"] is Dictionary:
+		_session.catalog.apply_remote_catalog(cat_res["data"])
 	var deck_id := str(_session.get_active_deck().get("id", ""))
 	var res := await _api.join_pvp_room(code, deck_id)
 	if not res["ok"] or not (res["data"] is Dictionary):

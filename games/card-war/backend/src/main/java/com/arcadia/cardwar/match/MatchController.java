@@ -23,6 +23,14 @@ public class MatchController {
         this.matchService = matchService;
     }
 
+    @PostMapping("/matches/start")
+    public MatchService.StartMatchResponse startMatch(
+            @AuthenticationPrincipal GamePrincipal principal,
+            @Valid @RequestBody MatchService.StartMatchRequest request
+    ) {
+        return matchService.startMatch(principal.playerId(), request);
+    }
+
     @PostMapping("/matches/complete")
     public MatchService.CompleteMatchResponse completeMatch(
             @AuthenticationPrincipal GamePrincipal principal,

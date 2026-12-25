@@ -82,6 +82,9 @@ class CombatVectorParityTest {
                             List<Map<String, Object>> lands = (List<Map<String, Object>>) snap.get("myLands");
                             Map<String, Object> c = lands.get(land);
                             assertThat(c).as("[%s] creature at %d", name, land).isNotNull();
+                            if (step.containsKey("hp")) {
+                                assertThat(((Number) c.get("hp")).intValue()).isEqualTo(((Number) step.get("hp")).intValue());
+                            }
                             if (step.containsKey("shield")) {
                                 assertThat(((Number) c.get("shield")).intValue()).isEqualTo(((Number) step.get("shield")).intValue());
                             }
@@ -126,7 +129,7 @@ class CombatVectorParityTest {
 
     private Map<String, CreatureDefinition> defaultCreatures() {
         return Map.of(
-                "corn_knight", cr("corn_knight", "Hiệp Sĩ Bắp", "CORN", 44, 10, 3, "TOUGH_HUSK", "SHIELD_BASH", "HAS_SHIELD"),
+                "corn_knight", cr("corn_knight", "Hiệp Sĩ Bắp", "CORN", 44, 10, 3, "TOUGH_HUSK", "SHIELD_BASH", "NONE"),
                 "flame_imp", cr("flame_imp", "Tiểu Quỷ Lửa", "FLAME", 32, 12, 1, "BLAZING_AURA", "EMBER_SPARK", "NONE"),
                 "swamp_toad", cr("swamp_toad", "Cóc Đầm Lầy", "SWAMP", 38, 8, 2, "VENOM_SKIN", "TOXIC_SPIT", "NONE"),
                 "plains_pup", cr("plains_pup", "Cún Cỏ Ba Lá", "PLAINS", 34, 8, 2, "PACK_SPIRIT", "HOWL_HEAL", "NONE"),

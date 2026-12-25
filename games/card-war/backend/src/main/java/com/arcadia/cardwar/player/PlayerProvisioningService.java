@@ -78,17 +78,21 @@ public class PlayerProvisioningService {
     }
 
     /**
-     * Ensures every player automatically owns copies of all Admin-created custom cards and creatures.
+     * Ensures every player owns the full shared catalog (all base + Admin-created creatures and x3 of every card).
      */
     private void syncCustomCatalogToPlayer(UUID playerId) {
-        for (CreatureDefinition creature : creatureDefRepo.findByCustomTrue()) {
+        for (CreatureDefinition creature : creatureDefRepo.findAll()) {
             if (!creatureRepo.existsByPlayerIdAndCreatureCode(playerId, creature.getCode())) {
                 creatureRepo.save(new PlayerCreature(playerId, creature.getCode()));
             }
         }
-        for (CardDefinition card : cardDefRepo.findByCustomTrue()) {
-            if (cardRepo.findByPlayerIdAndCardCode(playerId, card.getCode()).isEmpty()) {
-                cardRepo.save(new PlayerCard(playerId, card.getCode(), 3));
+        for (CardDefinition card : cardDefRepo.findAll()) {
+            var existing = cardRepo.findByPlayerIdAndCardCode(playerId, card.getCode());
+            if (existing.isEmpty()) {
+                cardRepo.save(new PlayerCard(playerId, card.getCode(), DeckService.MAX_COPIES_PER_CARD));
+            } else if (existing.get().getQuantity() < DeckService.MAX_COPIES_PER_CARD) {
+                existing.get().setQuantity(DeckService.MAX_COPIES_PER_CARD);
+                cardRepo.save(existing.get());
             }
         }
     }

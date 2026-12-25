@@ -111,6 +111,11 @@ public class Game {
         this.updatedAt = now;
     }
 
+    public void rotateServiceApiKey(String newServiceApiKeyHash, Instant now) {
+        this.serviceApiKeyHash = newServiceApiKeyHash;
+        this.updatedAt = now;
+    }
+
     public UUID getId() {
         return id;
     }

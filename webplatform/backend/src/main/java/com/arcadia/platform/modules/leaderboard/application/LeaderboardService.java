@@ -52,15 +52,25 @@ public class LeaderboardService implements LeaderboardUpdater {
         int winDelta = won ? 1 : 0;
         scoreRepository.upsertScoreAtomic(gameSlug, playerId, safeScore, winDelta, occurredAt);
 
+        Runnable syncRedis = () -> {
+            if (redisLeaderboardStore.hasLeaderboard(gameSlug)) {
+                redisLeaderboardStore.incrementScore(gameSlug, playerId, safeScore);
+            } else {
+                // Rehydrate full leaderboard from PostgreSQL so a write on an empty Redis
+                // never creates a 1-player partial ZSET.
+                rehydrateFullLeaderboard(gameSlug);
+            }
+        };
+
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
-                    redisLeaderboardStore.incrementScore(gameSlug, playerId, safeScore);
+                    syncRedis.run();
                 }
             });
         } else {
-            redisLeaderboardStore.incrementScore(gameSlug, playerId, safeScore);
+            syncRedis.run();
         }
     }
 
@@ -102,15 +112,12 @@ public class LeaderboardService implements LeaderboardUpdater {
             return new LeaderboardResponse(normalizedSlug, entries);
         }
 
-        // Fallback & cache rehydration from PostgreSQL
-        List<LeaderboardScore> dbRows = scoreRepository.findByIdGameSlugOrderByTotalScoreDescUpdatedAtAsc(
-                normalizedSlug,
-                PageRequest.of(0, topN)
-        );
-        List<LeaderboardEntryResponse> entries = new ArrayList<>(dbRows.size());
+        // Fallback & full cache rehydration from PostgreSQL so Redis contains all players
+        List<LeaderboardScore> allDbRows = rehydrateFullLeaderboard(normalizedSlug);
+        List<LeaderboardScore> pageRows = allDbRows.subList(0, Math.min(topN, allDbRows.size()));
+        List<LeaderboardEntryResponse> entries = new ArrayList<>(pageRows.size());
         int rank = 1;
-        for (LeaderboardScore row : dbRows) {
-            redisLeaderboardStore.setScore(normalizedSlug, row.getPlayerId(), row.getTotalScore());
+        for (LeaderboardScore row : pageRows) {
             PlayerSummaryDto player = playerLookupService.findPlayerSummary(row.getPlayerId())
                     .orElse(new PlayerSummaryDto(row.getPlayerId(), "Player-" + row.getPlayerId().toString().substring(0, 8), null));
             entries.add(new LeaderboardEntryResponse(
@@ -124,6 +131,16 @@ public class LeaderboardService implements LeaderboardUpdater {
             ));
         }
         return new LeaderboardResponse(normalizedSlug, entries);
+    }
+
+    private List<LeaderboardScore> rehydrateFullLeaderboard(String gameSlug) {
+        List<LeaderboardScore> allRows = scoreRepository.findByIdGameSlugOrderByTotalScoreDescUpdatedAtAsc(gameSlug);
+        if (!allRows.isEmpty()) {
+            Map<UUID, Long> scoreMap = allRows.stream()
+                    .collect(Collectors.toMap(LeaderboardScore::getPlayerId, LeaderboardScore::getTotalScore, (a, b) -> a));
+            redisLeaderboardStore.setScores(gameSlug, scoreMap);
+        }
+        return allRows;
     }
 
     private int normalizeLimit(Integer limit) {

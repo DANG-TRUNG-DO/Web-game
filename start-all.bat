@@ -11,7 +11,7 @@ if errorlevel 1 (
 )
 
 echo [2/4] Starting Arcadia Docker containers...
-docker start arcadia-platform-postgres arcadia-keycloak arcadia-mock-game arcadia-redis arcadia-kafka arcadia-cardwar-postgres arcadia-mock-platform-api arcadia-mock-platform-host arcadia-cardwar-web
+docker start arcadia-platform-postgres arcadia-keycloak arcadia-mock-game arcadia-redis arcadia-kafka arcadia-cardwar-postgres arcadia-cardwar-redis arcadia-cardwar-web
 if errorlevel 1 (
     echo [WARN] Some containers could not be started with 'docker start'. Trying docker compose...
     docker compose -f webplatform\docker-compose.yml up -d
@@ -26,7 +26,7 @@ echo [4/4] Opening 1 Windows Terminal window with 3 tabs...
 wt -w new ^
     new-tab --title "Arcadia - Platform Backend (8080)" -d "%~dp0webplatform\backend" cmd /k "mvn.cmd spring-boot:run" ; ^
     new-tab --title "Arcadia - Platform Frontend (5173)" -d "%~dp0webplatform\frontend" cmd /k "(if not exist node_modules call npm.cmd install) && call npm.cmd run dev" ; ^
-    new-tab --title "Arcadia - Card War Backend (8081)" -d "%~dp0games\card-war\backend" cmd /k "mvn.cmd spring-boot:run"
+    new-tab --title "Arcadia - Card War Backend (8081)" -d "%~dp0games\card-war\backend" cmd /k "set SPRING_PROFILES_ACTIVE=dev&& set PLATFORM_INTERNAL_API_URL=http://localhost:8080&& set PLATFORM_SERVICE_API_KEY=card-war-dev-api-key&& set CARDWAR_PVP_REDIS_ENABLED=true&& set CARDWAR_REDIS_PORT=6380&& mvn.cmd spring-boot:run"
 goto :after_launch
 
 :fallback_cmd
@@ -34,7 +34,7 @@ echo [WARN] Windows Terminal (wt.exe) not found. Falling back to separate cmd wi
 start "Arcadia - Platform Backend (8080)" /D "%~dp0webplatform\backend" cmd /k "mvn.cmd spring-boot:run"
 echo [4/4] Launching Platform Frontend (port 5173) and Card War Backend (port 8081)...
 start "Arcadia - Platform Frontend (5173)" /D "%~dp0webplatform\frontend" cmd /k "(if not exist node_modules call npm.cmd install) && call npm.cmd run dev"
-start "Arcadia - Card War Backend (8081)" /D "%~dp0games\card-war\backend" cmd /k "mvn.cmd spring-boot:run"
+start "Arcadia - Card War Backend (8081)" /D "%~dp0games\card-war\backend" cmd /k "set "SPRING_PROFILES_ACTIVE=dev" && set "PLATFORM_INTERNAL_API_URL=http://localhost:8080" && set "PLATFORM_SERVICE_API_KEY=card-war-dev-api-key" && set "CARDWAR_PVP_REDIS_ENABLED=true" && set "CARDWAR_REDIS_PORT=6380" && mvn.cmd spring-boot:run"
 
 :after_launch
 

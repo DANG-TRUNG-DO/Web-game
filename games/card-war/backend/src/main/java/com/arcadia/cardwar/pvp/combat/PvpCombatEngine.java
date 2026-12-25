@@ -65,6 +65,8 @@ public class PvpCombatEngine {
     private int hostHeroHp = DEFAULT_HERO_HP;
     private int guestHeroHp = DEFAULT_HERO_HP;
     private int turnNumber = 0;
+    private int plyCount = 0;
+    private String firstTeam = TEAM_HOST;
     private String activeTeam = TEAM_HOST;
     private Step currentStep = Step.SUMMON;
     private String winnerTeam = ""; // "", "HOST", "GUEST"
@@ -92,8 +94,13 @@ public class PvpCombatEngine {
         List<Map<String, Object>> events = new ArrayList<>();
         hostDeck.drawOpeningHand(INITIAL_DRAW);
         guestDeck.drawOpeningHand(INITIAL_DRAW);
-        beginTurn(TEAM_HOST.equals(startingTeam) ? TEAM_HOST : TEAM_GUEST, events);
+        this.firstTeam = TEAM_HOST.equals(startingTeam) ? TEAM_HOST : TEAM_GUEST;
+        beginTurn(this.firstTeam, events);
         return events;
+    }
+
+    public int getPlyCount() {
+        return plyCount;
     }
 
     public static int rarityToStars(String rarity) {
@@ -741,7 +748,7 @@ public class PvpCombatEngine {
     public ActionOutcome attackWithCreature(String team, String creatureId) {
         if (isGameOver()) return fail("Trận đấu đã kết thúc");
         if (!activeTeam.equals(team)) return fail("Chưa tới lượt của bạn");
-        if (turnNumber <= 1) return fail("Người chơi đi trước không được tấn công ở Lượt 1");
+        if (plyCount <= 1) return fail("Người chơi đi trước không được tấn công ở Lượt 1");
         if (currentStep.ordinal() > Step.ATTACK.ordinal()) return fail("Không thể tấn công ở bước hiện tại");
 
         PvpCreatureInstance attacker = getCreatureById(creatureId);
@@ -808,7 +815,7 @@ public class PvpCombatEngine {
     public ActionOutcome attackAll(String team) {
         if (isGameOver()) return fail("Trận đấu đã kết thúc");
         if (!activeTeam.equals(team)) return fail("Chưa tới lượt của bạn");
-        if (turnNumber <= 1) return fail("Người chơi đi trước không được tấn công ở Lượt 1");
+        if (plyCount <= 1) return fail("Người chơi đi trước không được tấn công ở Lượt 1");
         if (currentStep.ordinal() > Step.ATTACK.ordinal()) return fail("Không thể tấn công ở bước hiện tại");
 
         List<Map<String, Object>> allEvents = new ArrayList<>();
@@ -949,10 +956,13 @@ public class PvpCombatEngine {
     private void beginTurn(String team, List<Map<String, Object>> events) {
         if (isGameOver()) return;
         activeTeam = team;
-        turnNumber++;
+        plyCount++;
+        if (team.equals(firstTeam)) {
+            turnNumber++;
+        }
         currentStep = Step.SUMMON;
 
-        if (turnNumber > 2) { // First turn for each player uses their 5-card opening hand
+        if (plyCount > 2) { // First turn for each player uses their 5-card opening hand
             getDeck(team).draw(TURN_DRAW);
         }
 

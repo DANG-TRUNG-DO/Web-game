@@ -7,6 +7,7 @@ import type {
   PlayerActivityListResponse,
   PlayerProfileResponse,
   ProblemDetail,
+  RotateApiKeyResponse,
   UpdateProfileRequest,
   UpsertGameRequest,
 } from './types';
@@ -136,5 +137,15 @@ export const apiClient = {
       token,
       body: { status },
     });
+  },
+
+  rotateGameApiKeyAdmin(token: string, slug: string) {
+    return request<RotateApiKeyResponse>(
+      `/api/v1/admin/games/${encodeURIComponent(slug)}/api-key/rotate`,
+      {
+        method: 'POST',
+        token,
+      },
+    );
   },
 };

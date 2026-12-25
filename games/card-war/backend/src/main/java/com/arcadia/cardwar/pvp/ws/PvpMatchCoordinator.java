@@ -614,7 +614,7 @@ public class PvpMatchCoordinator {
             if ("SURRENDER".equals(type)) {
                 List<Map<String, Object>> events = new ArrayList<>();
                 match.engine.forfeit(team, events);
-                cancelTurnTimer(match);
+                cancelAllTimers(match);
                 broadcastActionResult(match, type, cmdId, events);
                 recordRedisCommand(match, team, type, msg);
                 finalizeMatchInActor(match, "FORFEIT");
@@ -649,19 +649,23 @@ public class PvpMatchCoordinator {
             }
 
             if (match.engine.isGameOver()) {
-                cancelTurnTimer(match);
+                cancelAllTimers(match);
                 finalizeMatchInActor(match, "COMBAT");
             }
     }
 
-    private void handleTurnTimeout(String roomCode, int expectedTurn) {
+    private void handleTurnTimeout(String roomCode, int expectedPly) {
         PvpActiveMatch match = activeMatches.get(roomCode);
         if (match == null) return;
         match.enqueue(virtualExecutor, () -> {
-            if (match.engine == null || match.engine.isGameOver() || match.engine.getTurnNumber() != expectedTurn) {
+            if (match.engine == null || match.engine.isGameOver() || match.engine.getPlyCount() != expectedPly) {
                 return;
             }
-            match.touch();
+            boolean hostOpen = match.hostBinding != null && match.hostBinding.session.isOpen();
+            boolean guestOpen = match.guestBinding != null && match.guestBinding.session.isOpen();
+            if (hostOpen || guestOpen) {
+                match.touch();
+            }
             PvpCombatEngine.ActionOutcome outcome = match.engine.forceEndActiveTurn();
             if (outcome.ok()) {
                 if (!match.engine.isGameOver()) {
@@ -670,7 +674,7 @@ public class PvpMatchCoordinator {
                 broadcastActionResult(match, "TURN_TIMEOUT", outcome.events());
                 recordRedisCommand(match, match.engine.getActiveTeam(), "TURN_TIMEOUT", Map.of());
                 if (match.engine.isGameOver()) {
-                    cancelTurnTimer(match);
+                    cancelAllTimers(match);
                     finalizeMatchInActor(match, "COMBAT");
                 }
             }
@@ -686,7 +690,7 @@ public class PvpMatchCoordinator {
             if (current != null && current.session.isOpen()) return;
             List<Map<String, Object>> events = new ArrayList<>();
             match.engine.forfeit(disconnectedTeam, events);
-            cancelTurnTimer(match);
+            cancelAllTimers(match);
             broadcastActionResult(match, "DISCONNECT_FORFEIT", events);
             recordRedisCommand(match, disconnectedTeam, "DISCONNECT_FORFEIT", Map.of());
             finalizeMatchInActor(match, "DISCONNECT_FORFEIT");
@@ -694,21 +698,25 @@ public class PvpMatchCoordinator {
     }
 
     private void scheduleTurnTimer(PvpActiveMatch match) {
-        cancelTurnTimer(match);
-        int turn = match.engine.getTurnNumber();
+        cancelTurnTimerOnly(match);
+        int ply = match.engine.getPlyCount();
         match.turnDeadlineEpochMs = Instant.now().plusSeconds(TURN_TIMEOUT_SECONDS).toEpochMilli();
         match.turnTimeoutTask = scheduler.schedule(
-                () -> handleTurnTimeout(match.roomCode, turn),
+                () -> handleTurnTimeout(match.roomCode, ply),
                 TURN_TIMEOUT_SECONDS,
                 TimeUnit.SECONDS
         );
     }
 
-    private void cancelTurnTimer(PvpActiveMatch match) {
+    private void cancelTurnTimerOnly(PvpActiveMatch match) {
         if (match.turnTimeoutTask != null) {
             match.turnTimeoutTask.cancel(false);
             match.turnTimeoutTask = null;
         }
+    }
+
+    private void cancelAllTimers(PvpActiveMatch match) {
+        cancelTurnTimerOnly(match);
         if (match.hostDisconnectTask != null) {
             match.hostDisconnectTask.cancel(false);
             match.hostDisconnectTask = null;
@@ -942,7 +950,7 @@ public class PvpMatchCoordinator {
             boolean hostOpen = match.hostBinding != null && match.hostBinding.session.isOpen();
             boolean guestOpen = match.guestBinding != null && match.guestBinding.session.isOpen();
             if (!hostOpen && !guestOpen && match.lastActivityAt.isBefore(cutoff)) {
-                cancelTurnTimer(match);
+                cancelAllTimers(match);
                 activeMatches.remove(entry.getKey(), match);
             }
         }

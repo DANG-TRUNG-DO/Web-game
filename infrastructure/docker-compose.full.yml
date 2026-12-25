@@ -188,7 +188,9 @@ services:
       SPRING_DATASOURCE_PASSWORD: cardwar_dev
       PLATFORM_INTERNAL_API_URL: http://platform-backend:8080
       PLATFORM_SERVICE_API_KEY: card-war-dev-api-key
+      CARDWAR_JWT_SECRET: ${CARDWAR_JWT_SECRET:-arcadia-full-stack-cardwar-jwt-secret-change-in-prod-32bytes}
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      CARDWAR_KAFKA_ENABLED: "true"
       CARDWAR_REDIS_HOST: redis
       CARDWAR_REDIS_PORT: 6379
       CARDWAR_PVP_REDIS_ENABLED: "true"

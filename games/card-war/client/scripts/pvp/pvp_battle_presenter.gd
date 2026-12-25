@@ -29,10 +29,18 @@ var _turn_deadline_local_msec: int = 0
 var _last_timer_sec: int = -1
 var _last_attack_land_index: int = 2
 var _enemy_hand_count: int = 0
+const MAX_SNAPSHOT_RETRIES := 2
+const SNAPSHOT_RETRY_COOLDOWN_MS := 2500
+
 var _pending_snapshot: Dictionary = {}
 var _pending_match_end: Dictionary = {}
 var _hand_instance_ids: Array[String] = []
 var enemy_hand_revealed: Array[String] = []
+var _snapshot_retry_count: int = 0
+var _last_snapshot_req_msec: int = 0
+var _missing_catalog_detected: bool = false
+var _catalog_refresh_attempted: bool = false
+var _token_refresh_in_flight: bool = false
 
 
 func _init(
@@ -60,6 +68,8 @@ func setup(initial_data: Dictionary) -> void:
 
 	client = _session.pvp_client as PvpClientScript
 	client.token_refresh_callback = func() -> String:
+		if _session != null and _session.needs_token_refresh():
+			_refresh_session_token_async()
 		return _session.access_token if _session != null else ""
 	client.action_result.connect(_on_action_result)
 	client.state_snapshot.connect(_on_state_snapshot)
@@ -323,10 +333,49 @@ func apply_snapshot(snap: Dictionary) -> void:
 	var expected_hash := str(snap.get("stateHash", ""))
 	if not expected_hash.is_empty() and not _hand_instance_ids.is_empty():
 		var local_hash := compute_local_state_hash(str(snap.get("activeTeam", "")), step_str)
-		if local_hash != expected_hash and client != null:
-			client.request_snapshot()
+		if local_hash == expected_hash:
+			_snapshot_retry_count = 0
+			_missing_catalog_detected = false
+		elif client != null:
+			var now_ms := Time.get_ticks_msec()
+			if _missing_catalog_detected and not _catalog_refresh_attempted:
+				_catalog_refresh_attempted = true
+				_reload_catalog_and_resync_async()
+			elif _snapshot_retry_count < MAX_SNAPSHOT_RETRIES and (now_ms - _last_snapshot_req_msec) >= SNAPSHOT_RETRY_COOLDOWN_MS:
+				_snapshot_retry_count += 1
+				_last_snapshot_req_msec = now_ms
+				client.request_snapshot()
 
 	snapshot_applied.emit(is_my_turn)
+
+
+func _reload_catalog_and_resync_async() -> void:
+	if client == null or not is_instance_valid(client) or _session == null:
+		return
+	var api := ApiClient.new(_session.base_url, _session.access_token)
+	client.add_child(api)
+	var cat_res := await api.fetch_catalog()
+	api.queue_free()
+	if cat_res["ok"] and cat_res["data"] is Dictionary:
+		_catalog.apply_remote_catalog(cat_res["data"])
+		_missing_catalog_detected = false
+		_snapshot_retry_count = 0
+		if client != null and is_instance_valid(client):
+			_last_snapshot_req_msec = Time.get_ticks_msec()
+			client.request_snapshot()
+
+
+func _refresh_session_token_async() -> void:
+	if _token_refresh_in_flight or client == null or not is_instance_valid(client) or _session == null:
+		return
+	_token_refresh_in_flight = true
+	var api := ApiClient.new(_session.base_url, _session.access_token)
+	client.add_child(api)
+	var r := await api.refresh_session()
+	api.queue_free()
+	_token_refresh_in_flight = false
+	if r["ok"] and r["data"] is Dictionary:
+		_session.apply_refreshed_session(r["data"])
 
 
 func compute_local_state_hash(server_active_team: String, server_step: String) -> String:
@@ -370,6 +419,7 @@ func hydrate_creature(raw: Variant, local_team: String, land_idx: int) -> Creatu
 	var d: Dictionary = raw
 	var c_def := _catalog.get_creature(str(d.get("creatureCode", "")))
 	if c_def == null:
+		_missing_catalog_detected = true
 		return null
 	var src_card := _catalog.get_card(str(d.get("sourceCardCode", "")))
 	var inst := CreatureInstance.new(str(d.get("id", "")), local_team, land_idx, c_def, src_card)

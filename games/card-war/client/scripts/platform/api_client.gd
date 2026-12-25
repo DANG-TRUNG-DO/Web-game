@@ -34,6 +34,10 @@ func exchange_ticket(ticket: String, launch_id: String) -> Dictionary:
 	})
 
 
+func refresh_session() -> Dictionary:
+	return await _request_json(HTTPClient.METHOD_POST, "/api/v1/sessions/refresh", {})
+
+
 func fetch_catalog() -> Dictionary:
 	return await _request_json(HTTPClient.METHOD_GET, "/api/v1/catalog")
 
@@ -172,23 +176,38 @@ func update_deck(
 	})
 
 
+func start_match(stage_code: String, deck_id: String) -> Dictionary:
+	return await _request_json(
+		HTTPClient.METHOD_POST,
+		"/api/v1/matches/start",
+		{
+			"stageCode": stage_code,
+			"deckId": deck_id,
+		}
+	)
+
+
 func complete_match(
 	idempotency_key: String,
 	stage_code: String,
 	deck_id: String,
 	result: String,
-	duration_seconds: int
+	duration_seconds: int,
+	match_session_id: String = ""
 ) -> Dictionary:
 	var extra_headers := PackedStringArray(["Idempotency-Key: " + idempotency_key])
+	var body := {
+		"stageCode": stage_code,
+		"deckId": deck_id,
+		"result": result,
+		"durationSeconds": maxi(1, duration_seconds),
+	}
+	if not match_session_id.is_empty():
+		body["matchSessionId"] = match_session_id
 	return await _request_json(
 		HTTPClient.METHOD_POST,
 		"/api/v1/matches/complete",
-		{
-			"stageCode": stage_code,
-			"deckId": deck_id,
-			"result": result,
-			"durationSeconds": maxi(1, duration_seconds),
-		},
+		body,
 		extra_headers
 	)
 

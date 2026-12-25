@@ -5,10 +5,16 @@ import com.arcadia.cardwar.player.PlayerDeckRepository;
 import com.arcadia.cardwar.player.PlayerProgression;
 import com.arcadia.cardwar.player.PlayerProgressionRepository;
 import com.arcadia.cardwar.shared.ApiException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.security.SecureRandom;
 import java.time.Duration;
@@ -21,6 +27,7 @@ import java.util.UUID;
 @Service
 public class PvpRoomService {
 
+    private static final Logger log = LoggerFactory.getLogger(PvpRoomService.class);
     private static final String CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     private static final int CODE_LENGTH = 6;
     private static final Duration ROOM_TTL = Duration.ofMinutes(15);
@@ -29,31 +36,38 @@ public class PvpRoomService {
     private final PvpRoomRepository roomRepo;
     private final PlayerDeckRepository deckRepo;
     private final PlayerProgressionRepository progressionRepo;
+    private final TransactionTemplate requiresNewTx;
 
     public PvpRoomService(
             PvpRoomRepository roomRepo,
             PlayerDeckRepository deckRepo,
-            PlayerProgressionRepository progressionRepo
+            PlayerProgressionRepository progressionRepo,
+            PlatformTransactionManager txManager
     ) {
         this.roomRepo = roomRepo;
         this.deckRepo = deckRepo;
         this.progressionRepo = progressionRepo;
+        this.requiresNewTx = new TransactionTemplate(txManager);
+        this.requiresNewTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
-    @Transactional
     public RoomView createRoom(UUID hostPlayerId, UUID requestedDeckId) {
         UUID deckId = resolvePlayerDeckId(hostPlayerId, requestedDeckId);
-        roomRepo.cancelWaitingRoomsByHost(hostPlayerId);
+        requiresNewTx.executeWithoutResult(status -> roomRepo.cancelWaitingRoomsByHost(hostPlayerId));
 
         Instant expiresAt = Instant.now().plus(ROOM_TTL);
         for (int attempt = 0; attempt < 5; attempt++) {
             String code = generateRoomCode();
             try {
-                PvpRoom room = new PvpRoom(code, hostPlayerId, deckId, expiresAt);
-                roomRepo.saveAndFlush(room);
-                return toRoomView(room);
+                PvpRoom created = requiresNewTx.execute(status -> {
+                    PvpRoom room = new PvpRoom(code, hostPlayerId, deckId, expiresAt);
+                    return roomRepo.saveAndFlush(room);
+                });
+                if (created != null) {
+                    return toRoomView(created);
+                }
             } catch (DataIntegrityViolationException ignored) {
-                // Retry on rare room code collision
+                // Retry in a fresh transaction on rare room code collision
             }
         }
         throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Room Code Exhausted", "Could not allocate a unique room code, please retry");
@@ -71,9 +85,14 @@ public class PvpRoomService {
 
         PvpRoom existing = existingOpt.get();
         if (existing.getExpiresAt().isBefore(Instant.now()) && PvpRoom.STATUS_WAITING.equals(existing.getStatus())) {
-            existing.setStatus(PvpRoom.STATUS_EXPIRED);
-            existing.setUpdatedAt(Instant.now());
-            roomRepo.save(existing);
+            UUID expiredId = existing.getId();
+            requiresNewTx.executeWithoutResult(status -> roomRepo.findById(expiredId).ifPresent(r -> {
+                if (PvpRoom.STATUS_WAITING.equals(r.getStatus())) {
+                    r.setStatus(PvpRoom.STATUS_EXPIRED);
+                    r.setUpdatedAt(Instant.now());
+                    roomRepo.save(r);
+                }
+            }));
             throw new ApiException(HttpStatus.GONE, "Room Expired", "Phòng đã hết hạn");
         }
 
@@ -115,6 +134,22 @@ public class PvpRoomService {
         room.setStatus(PvpRoom.STATUS_CANCELLED);
         room.setUpdatedAt(Instant.now());
         roomRepo.save(room);
+    }
+
+    @Scheduled(fixedDelay = 60_000)
+    public void cleanupStaleRooms() {
+        try {
+            requiresNewTx.executeWithoutResult(status -> {
+                int expiredWaiting = roomRepo.expireStaleWaitingRooms();
+                int expiredInGame = roomRepo.expireOrphanedInGameRooms();
+                if (expiredWaiting > 0 || expiredInGame > 0) {
+                    log.info("Cleaned up stale PvP rooms: expiredWaiting={}, expiredOrphanedInGame={}",
+                            expiredWaiting, expiredInGame);
+                }
+            });
+        } catch (Exception ex) {
+            log.warn("Failed to clean up stale PvP rooms: {}", ex.getMessage());
+        }
     }
 
     public UUID resolvePlayerDeckId(UUID playerId, UUID requestedDeckId) {

@@ -51,6 +51,8 @@ func _on_authenticated(session_data: Dictionary) -> void:
 	else:
 		session.set_roles(["PLAYER"])
 	session.access_token = str(session_data.get("accessToken", ""))
+	if not session.access_token.is_empty():
+		session.set_token_expiry(int(session_data.get("expiresIn", 3600)))
 
 	await _connect_backend_and_enter_menu(session)
 
@@ -84,6 +86,7 @@ func _connect_backend_and_enter_menu(session: GameSession) -> void:
 		var login_res := await api.dev_login(session.player_id, session.display_name, session.roles)
 		if login_res["ok"] and login_res["data"] is Dictionary:
 			session.access_token = str(login_res["data"].get("accessToken", ""))
+			session.set_token_expiry(int(login_res["data"].get("expiresIn", 3600)))
 			session.display_name = str(login_res["data"].get("displayName", session.display_name))
 			if login_res["data"].has("roles"):
 				session.set_roles(login_res["data"].get("roles"))

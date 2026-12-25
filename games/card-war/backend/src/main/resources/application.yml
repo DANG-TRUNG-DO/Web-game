@@ -11,6 +11,13 @@ spring:
     redis:
       host: ${CARDWAR_REDIS_HOST:localhost}
       port: ${CARDWAR_REDIS_PORT:6379}
+  kafka:
+    bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      retries: 3
   datasource:
     url: ${CARDWAR_DB_URL:jdbc:postgresql://localhost:5433/cardwar_db}
     username: ${CARDWAR_DB_USER:cardwar}
@@ -41,8 +48,16 @@ cardwar:
   jwt:
     issuer: card-war
     audience: card-war
-    secret: ${CARDWAR_JWT_SECRET:dev-only-change-me-in-production-at-least-32-bytes-key}
+    secret: ${CARDWAR_JWT_SECRET:}
     ttl-seconds: 3600
+  pve:
+    min-win-seconds: ${CARDWAR_PVE_MIN_WIN_SECONDS:5}
+    max-starts-per-window: ${CARDWAR_PVE_MAX_STARTS_PER_WINDOW:20}
+    rate-limit-window-seconds: ${CARDWAR_PVE_RATE_LIMIT_WINDOW_SECONDS:300}
+  kafka:
+    enabled: ${CARDWAR_KAFKA_ENABLED:true}
+    game-events-topic: ${CARDWAR_KAFKA_GAME_EVENTS_TOPIC:arcadia.game.events.v1}
+    outbox-poll-ms: ${CARDWAR_KAFKA_OUTBOX_POLL_MS:5000}
   pvp:
     allowed-origins: ${CARDWAR_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:3001,http://localhost:5173,http://localhost:3098,http://127.0.0.1:3001,http://127.0.0.1:5173,http://127.0.0.1:3098}
     ws-max-message-bytes: ${CARDWAR_WS_MAX_MESSAGE_BYTES:16384}

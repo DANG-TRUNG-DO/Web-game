@@ -42,12 +42,6 @@ func authenticate() -> void:
 	var js_setup := """
 		(function() {
 			var allowed = %s;
-			if (document.referrer) {
-				try {
-					var refOrigin = new URL(document.referrer).origin;
-					if (allowed.indexOf(refOrigin) === -1) allowed.push(refOrigin);
-				} catch (e) {}
-			}
 
 			if (!window._arcadiaListenerMounted) {
 				window._arcadiaListenerMounted = true;
@@ -68,17 +62,29 @@ func authenticate() -> void:
 				});
 			}
 
-			var target = '*';
+			var target = '';
 			if (document.referrer) {
-				try { target = new URL(document.referrer).origin; } catch (e) {}
+				try {
+					var refOrigin = new URL(document.referrer).origin;
+					if (allowed.indexOf(refOrigin) !== -1) {
+						target = refOrigin;
+					}
+				} catch (e) {}
 			}
-			console.log('[CardWar WebBridge] Sending GAME_READY to', target);
-			window.parent.postMessage({
+			var readyMsg = {
 				protocolVersion: '1.0',
 				type: 'GAME_READY',
 				timestamp: new Date().toISOString(),
 				payload: { gameSlug: 'card-war', clientVersion: '0.1.0' }
-			}, target);
+			};
+			if (target) {
+				console.log('[CardWar WebBridge] Sending GAME_READY to', target);
+				window.parent.postMessage(readyMsg, target);
+			} else {
+				for (var i = 0; i < allowed.length; i++) {
+					window.parent.postMessage(readyMsg, allowed[i]);
+				}
+			}
 		})();
 	""" % trusted_json
 	JavaScriptBridge.eval(js_setup)
@@ -123,6 +129,7 @@ func _exchange_ticket_async(ticket: String, launch_id: String) -> void:
 			"mode": "WEB_PORTAL",
 			"baseUrl": api_base,
 			"accessToken": str(d.get("accessToken", "")),
+			"expiresIn": int(d.get("expiresIn", 3600)),
 			"playerId": str(d.get("playerId", "")),
 			"displayName": str(d.get("displayName", "Player")),
 			"roles": d.get("roles", ["PLAYER"]),

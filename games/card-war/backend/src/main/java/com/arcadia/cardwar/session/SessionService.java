@@ -3,6 +3,7 @@ package com.arcadia.cardwar.session;
 import com.arcadia.cardwar.player.PlayerProgression;
 import com.arcadia.cardwar.player.PlayerProvisioningService;
 import com.arcadia.cardwar.security.GameJwtService;
+import com.arcadia.cardwar.security.GamePrincipal;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -32,6 +33,10 @@ public class SessionService {
 
     public SessionExchangeResponse createDevSession(UUID playerId, String displayName, List<String> roles) {
         return createSession(playerId, displayName, null, roles);
+    }
+
+    public SessionExchangeResponse refreshSession(GamePrincipal principal) {
+        return createSession(principal.playerId(), principal.displayName(), null, principal.roles());
     }
 
     private SessionExchangeResponse createSession(UUID playerId, String displayName, String avatarUrl, List<String> rawRoles) {

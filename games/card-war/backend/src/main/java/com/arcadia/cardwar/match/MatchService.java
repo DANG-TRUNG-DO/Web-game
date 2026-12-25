@@ -2,8 +2,8 @@ package com.arcadia.cardwar.match;
 
 import com.arcadia.cardwar.catalog.StageDefinition;
 import com.arcadia.cardwar.catalog.StageDefinitionRepository;
-import com.arcadia.cardwar.player.PlayerCreature;
-import com.arcadia.cardwar.player.PlayerCreatureRepository;
+import com.arcadia.cardwar.config.CardWarProperties;
+import com.arcadia.cardwar.events.PlatformEventOutboxService;
 import com.arcadia.cardwar.player.PlayerDeckRepository;
 import com.arcadia.cardwar.player.PlayerProgression;
 import com.arcadia.cardwar.player.PlayerProgressionRepository;
@@ -16,9 +16,11 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
@@ -28,27 +30,68 @@ import java.util.UUID;
 @Service
 public class MatchService {
 
+    private static final Duration PVE_SESSION_TTL = Duration.ofMinutes(30);
+
     private final BattleHistoryRepository historyRepo;
+    private final PveMatchSessionRepository sessionRepo;
     private final StageDefinitionRepository stageRepo;
     private final PlayerDeckRepository deckRepo;
     private final PlayerProgressionRepository progressionRepo;
-    private final PlayerCreatureRepository playerCreatureRepo;
+    private final PlatformEventOutboxService platformEventOutboxService;
+    private final CardWarProperties properties;
     private final TransactionTemplate txTemplate;
 
     public MatchService(
             BattleHistoryRepository historyRepo,
+            PveMatchSessionRepository sessionRepo,
             StageDefinitionRepository stageRepo,
             PlayerDeckRepository deckRepo,
             PlayerProgressionRepository progressionRepo,
-            PlayerCreatureRepository playerCreatureRepo,
+            PlatformEventOutboxService platformEventOutboxService,
+            CardWarProperties properties,
             TransactionTemplate txTemplate
     ) {
         this.historyRepo = historyRepo;
+        this.sessionRepo = sessionRepo;
         this.stageRepo = stageRepo;
         this.deckRepo = deckRepo;
         this.progressionRepo = progressionRepo;
-        this.playerCreatureRepo = playerCreatureRepo;
+        this.platformEventOutboxService = platformEventOutboxService;
+        this.properties = properties;
         this.txTemplate = txTemplate;
+    }
+
+    @Transactional
+    public StartMatchResponse startMatch(UUID playerId, StartMatchRequest request) {
+        StageDefinition stage = stageRepo.findByCode(request.stageCode())
+                .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "Invalid Stage", "Unknown stage: " + request.stageCode()));
+
+        deckRepo.findByIdAndPlayerId(request.deckId(), playerId)
+                .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "Invalid Deck", "Deck does not belong to player"));
+
+        int windowSeconds = properties.pve() != null ? properties.pve().effectiveRateLimitWindowSeconds() : 300;
+        int maxStarts = properties.pve() != null ? properties.pve().effectiveMaxStartsPerWindow() : 20;
+        Instant now = Instant.now();
+        long recentStarts = sessionRepo.countByPlayerIdAndStartedAtAfter(playerId, now.minusSeconds(windowSeconds));
+        if (recentStarts >= maxStarts) {
+            throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "Rate Limited", "Too many PvE matches started recently. Please wait before starting another match.");
+        }
+
+        PveMatchSession session = new PveMatchSession(
+                playerId,
+                stage.getCode(),
+                request.deckId(),
+                now,
+                now.plus(PVE_SESSION_TTL)
+        );
+        sessionRepo.saveAndFlush(session);
+        return new StartMatchResponse(
+                session.getId(),
+                session.getStageCode(),
+                session.getDeckId(),
+                session.getStartedAt(),
+                session.getExpiresAt()
+        );
     }
 
     public CompleteMatchResponse completeMatch(UUID playerId, UUID idempotencyKey, CompleteMatchRequest request) {
@@ -75,6 +118,26 @@ public class MatchService {
             return buildResponse(existing, prog);
         }
 
+        if (request.matchSessionId() == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Missing Match Session", "matchSessionId from /api/v1/matches/start is required");
+        }
+
+        PveMatchSession session = sessionRepo.findByIdAndPlayerIdForUpdate(request.matchSessionId(), playerId)
+                .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "Invalid Match Session", "Unknown or unauthorized matchSessionId"));
+
+        if (!PveMatchSession.STATUS_IN_PROGRESS.equals(session.getStatus())) {
+            throw new ApiException(HttpStatus.CONFLICT, "Match Session Already Closed", "This match session has already been completed or expired");
+        }
+        Instant now = Instant.now();
+        if (session.getExpiresAt().isBefore(now)) {
+            session.markExpired();
+            sessionRepo.save(session);
+            throw new ApiException(HttpStatus.GONE, "Match Session Expired", "This match session has expired");
+        }
+        if (!session.getStageCode().equals(request.stageCode()) || !session.getDeckId().equals(request.deckId())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Match Session Mismatch", "stageCode or deckId does not match the started match session");
+        }
+
         StageDefinition stage = stageRepo.findByCode(request.stageCode())
                 .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "Invalid Stage", "Unknown stage: " + request.stageCode()));
 
@@ -85,9 +148,23 @@ public class MatchService {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Player Not Found", "Player profile missing"));
 
         boolean isWin = "WIN".equals(request.result());
+        long serverElapsedSeconds = Math.max(0L, Duration.between(session.getStartedAt(), now).getSeconds());
+        int minWinSeconds = properties.pve() != null ? properties.pve().effectiveMinWinSeconds() : 5;
+        if (isWin && serverElapsedSeconds < minWinSeconds) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "Suspicious Match Duration",
+                    "Match completed too quickly (" + serverElapsedSeconds + "s < " + minWinSeconds + "s minimum)"
+            );
+        }
+        int effectiveDurationSeconds = (int) Math.max(1L, Math.min(3600L, Math.max(serverElapsedSeconds, request.durationSeconds())));
+
         int expGained = isWin ? stage.getRewardExp() : (int) Math.floor(stage.getRewardExp() * 0.35);
         int goldGained = isWin ? stage.getRewardGold() : (int) Math.floor(stage.getRewardGold() * 0.25);
-        int score = calculateScore(stage.getDifficulty(), isWin, request.durationSeconds());
+        int score = calculateScore(stage.getDifficulty(), isWin, effectiveDurationSeconds);
+
+        session.markCompleted(now);
+        sessionRepo.save(session);
 
         applyRewardsAndLevelUp(prog, expGained, goldGained);
         progressionRepo.save(prog);
@@ -101,9 +178,20 @@ public class MatchService {
                 score,
                 expGained,
                 goldGained,
-                request.durationSeconds()
+                effectiveDurationSeconds
         );
         historyRepo.saveAndFlush(history);
+
+        platformEventOutboxService.enqueueMatchCompleted(
+                history.getId(),
+                playerId,
+                "PVE",
+                request.result(),
+                score,
+                expGained,
+                effectiveDurationSeconds,
+                now
+        );
 
         return buildResponse(history, prog);
     }
@@ -115,18 +203,8 @@ public class MatchService {
         while (prog.getExp() >= expNeededForNextLevel(prog.getLevel())) {
             prog.setExp(prog.getExp() - expNeededForNextLevel(prog.getLevel()));
             prog.setLevel(prog.getLevel() + 1);
-            unlockLevelRewards(prog.getPlayerId(), prog.getLevel());
         }
         prog.setUpdatedAt(Instant.now());
-    }
-
-    private void unlockLevelRewards(UUID playerId, int newLevel) {
-        if (newLevel >= 2 && !playerCreatureRepo.existsByPlayerIdAndCreatureCode(playerId, "swamp_toad")) {
-            playerCreatureRepo.save(new PlayerCreature(playerId, "swamp_toad"));
-        }
-        if (newLevel >= 3 && !playerCreatureRepo.existsByPlayerIdAndCreatureCode(playerId, "flame_drake")) {
-            playerCreatureRepo.save(new PlayerCreature(playerId, "flame_drake"));
-        }
     }
 
     public static int expNeededForNextLevel(int currentLevel) {
@@ -207,7 +285,21 @@ public class MatchService {
 
     private record CursorParts(Instant playedAt, UUID id) {}
 
+    public record StartMatchRequest(
+            @NotBlank String stageCode,
+            @NotNull UUID deckId
+    ) {}
+
+    public record StartMatchResponse(
+            UUID matchSessionId,
+            String stageCode,
+            UUID deckId,
+            Instant startedAt,
+            Instant expiresAt
+    ) {}
+
     public record CompleteMatchRequest(
+            UUID matchSessionId,
             @NotBlank String stageCode,
             @NotNull UUID deckId,
             @NotBlank @Pattern(regexp = "WIN|LOSS") String result,
