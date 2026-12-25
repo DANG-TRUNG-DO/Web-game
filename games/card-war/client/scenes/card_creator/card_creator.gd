@@ -67,9 +67,13 @@ var _wand_undo_btn: Button
 var _wand_reset_btn: Button
 var _wand_hint_lbl: Label
 
+var _archetype_opt: OptionButton
+var _random_stats_btn: Button
 var _hp_spin: SpinBox
 var _atk_spin: SpinBox
 var _def_spin: SpinBox
+var _budget_lbl: Label
+var _stat_rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var _model_scale_slider: HSlider
 var _model_scale_lbl: Label
 var _anim_idle_opt: OptionButton
@@ -168,6 +172,111 @@ const RARITY_LABELS := [
 	"SỬ THI (3★)",
 	"HUYỀN THOẠI (4★)",
 	"THẦN THOẠI (5★)",
+]
+const STAT_WEIGHT_HP := 1
+const STAT_WEIGHT_ATK := 3
+const STAT_WEIGHT_DEF := 4
+const STAT_BUDGET_TOLERANCE := 3
+const CREATURE_ARCHETYPES: Array[Dictionary] = [
+	{
+		"code": "BALANCED",
+		"label": "Cân bằng (Balanced)",
+		"tiers": {
+			1: {"budget": 100, "hp": [40, 45], "atk": [10, 12], "def": [5, 6]},
+			2: {"budget": 118, "hp": [47, 53], "atk": [12, 14], "def": [6, 8]},
+			3: {"budget": 140, "hp": [56, 63], "atk": [15, 17], "def": [7, 9]},
+			4: {"budget": 165, "hp": [66, 74], "atk": [18, 20], "def": [8, 11]},
+			5: {"budget": 195, "hp": [78, 88], "atk": [21, 24], "def": [10, 13]},
+		},
+	},
+	{
+		"code": "STRIKER",
+		"label": "Tấn công (Striker)",
+		"tiers": {
+			1: {"budget": 100, "hp": [28, 34], "atk": [17, 20], "def": [2, 4]},
+			2: {"budget": 118, "hp": [34, 40], "atk": [20, 24], "def": [3, 4]},
+			3: {"budget": 140, "hp": [40, 48], "atk": [24, 28], "def": [3, 5]},
+			4: {"budget": 165, "hp": [47, 56], "atk": [29, 33], "def": [4, 6]},
+			5: {"budget": 195, "hp": [56, 66], "atk": [34, 39], "def": [5, 7]},
+		},
+	},
+	{
+		"code": "TANK",
+		"label": "Phòng thủ giáp dày (Tank)",
+		"tiers": {
+			1: {"budget": 100, "hp": [38, 44], "atk": [5, 7], "def": [9, 11]},
+			2: {"budget": 118, "hp": [45, 52], "atk": [6, 8], "def": [11, 13]},
+			3: {"budget": 140, "hp": [53, 62], "atk": [7, 10], "def": [13, 15]},
+			4: {"budget": 165, "hp": [63, 73], "atk": [9, 12], "def": [15, 18]},
+			5: {"budget": 195, "hp": [74, 86], "atk": [10, 14], "def": [18, 21]},
+		},
+	},
+	{
+		"code": "HP_TANK",
+		"label": "Nhiều máu (HP-Tank)",
+		"tiers": {
+			1: {"budget": 100, "hp": [55, 65], "atk": [7, 9], "def": [3, 4]},
+			2: {"budget": 118, "hp": [65, 76], "atk": [8, 11], "def": [3, 5]},
+			3: {"budget": 140, "hp": [78, 90], "atk": [9, 13], "def": [4, 6]},
+			4: {"budget": 165, "hp": [92, 106], "atk": [11, 15], "def": [5, 7]},
+			5: {"budget": 195, "hp": [108, 126], "atk": [13, 18], "def": [6, 8]},
+		},
+	},
+	{
+		"code": "BRUISER",
+		"label": "Đấu sĩ (Bruiser)",
+		"tiers": {
+			1: {"budget": 100, "hp": [44, 50], "atk": [12, 15], "def": [3, 4]},
+			2: {"budget": 118, "hp": [52, 59], "atk": [14, 17], "def": [3, 5]},
+			3: {"budget": 140, "hp": [62, 70], "atk": [17, 21], "def": [4, 6]},
+			4: {"budget": 165, "hp": [73, 82], "atk": [20, 24], "def": [4, 7]},
+			5: {"budget": 195, "hp": [86, 98], "atk": [23, 28], "def": [5, 8]},
+		},
+	},
+	{
+		"code": "SUPPORT",
+		"label": "Hỗ trợ (Support -10%)",
+		"tiers": {
+			1: {"budget": 90, "hp": [38, 43], "atk": [7, 9], "def": [6, 7]},
+			2: {"budget": 106, "hp": [45, 51], "atk": [8, 11], "def": [7, 8]},
+			3: {"budget": 126, "hp": [53, 60], "atk": [10, 13], "def": [8, 10]},
+			4: {"budget": 149, "hp": [63, 71], "atk": [12, 15], "def": [9, 12]},
+			5: {"budget": 176, "hp": [74, 84], "atk": [14, 18], "def": [11, 14]},
+		},
+	},
+	{
+		"code": "GLASS_CANNON",
+		"label": "[Cực đoan] Siêu Tấn công (Glass Cannon)",
+		"tiers": {
+			1: {"budget": 100, "hp": [16, 20], "atk": [25, 27], "def": [0, 2]},
+			2: {"budget": 118, "hp": [19, 24], "atk": [29, 32], "def": [0, 2]},
+			3: {"budget": 140, "hp": [23, 28], "atk": [35, 38], "def": [1, 2]},
+			4: {"budget": 165, "hp": [27, 33], "atk": [41, 45], "def": [1, 3]},
+			5: {"budget": 195, "hp": [32, 39], "atk": [48, 53], "def": [1, 3]},
+		},
+	},
+	{
+		"code": "COLOSSUS",
+		"label": "[Cực đoan] Siêu Nhiều máu (Colossus)",
+		"tiers": {
+			1: {"budget": 100, "hp": [76, 84], "atk": [4, 6], "def": [0, 2]},
+			2: {"budget": 118, "hp": [90, 99], "atk": [5, 7], "def": [0, 2]},
+			3: {"budget": 140, "hp": [108, 118], "atk": [6, 8], "def": [1, 2]},
+			4: {"budget": 165, "hp": [126, 138], "atk": [7, 10], "def": [1, 3]},
+			5: {"budget": 195, "hp": [150, 164], "atk": [9, 12], "def": [1, 3]},
+		},
+	},
+	{
+		"code": "FORTRESS",
+		"label": "[Cực đoan] Siêu Phòng thủ (Fortress)",
+		"tiers": {
+			1: {"budget": 100, "hp": [23, 29], "atk": [3, 4], "def": [15, 17]},
+			2: {"budget": 118, "hp": [27, 34], "atk": [3, 5], "def": [18, 20]},
+			3: {"budget": 140, "hp": [32, 40], "atk": [4, 6], "def": [21, 24]},
+			4: {"budget": 165, "hp": [38, 47], "atk": [5, 7], "def": [25, 28]},
+			5: {"budget": 195, "hp": [46, 56], "atk": [6, 8], "def": [30, 33]},
+		},
+	},
 ]
 const SPRITE_KEYS := [
 	{"code": "corn_knight", "label": "Hiệp Sĩ Bắp"},
@@ -408,6 +517,7 @@ const SPELL_PRESETS := [
 
 
 func _ready() -> void:
+	_stat_rng.randomize()
 	_session = GameSession.get_or_create()
 	_api = ApiClient.new(_session.base_url, _session.access_token)
 	add_child(_api)
@@ -539,7 +649,10 @@ func _build_ui() -> void:
 	_rarity_opt.clip_text = true
 	for r_lbl in RARITY_LABELS:
 		_rarity_opt.add_item(r_lbl)
-	_rarity_opt.item_selected.connect(func(_i): _refresh_preview())
+	_rarity_opt.item_selected.connect(func(_i):
+		_update_budget_display()
+		_refresh_preview()
+	)
 	row_type.add_child(_rarity_opt)
 
 	# Nhóm thông số Quái Vật (bao gồm phần tạo Model từ ảnh tách nền)
@@ -1047,16 +1160,69 @@ func _build_creature_fields(parent: VBoxContainer) -> void:
 	_bg_wand_count_lbl.add_theme_color_override("font_color", CartoonUITheme.INK_MUTED)
 	_model_wand_row.add_child(_bg_wand_count_lbl)
 
+	# Chọn nhóm nhân vật & nút Random chỉ số theo nhóm + số sao
+	var r_arch := HBoxContainer.new()
+	r_arch.add_theme_constant_override("separation", 8)
+	parent.add_child(r_arch)
+	var l_arch := Label.new()
+	l_arch.text = "Nhóm nhân vật:"
+	l_arch.custom_minimum_size = Vector2(138, 0)
+	r_arch.add_child(l_arch)
+
+	_archetype_opt = OptionButton.new()
+	_archetype_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_archetype_opt.clip_text = true
+	_archetype_opt.fit_to_longest_item = false
+	for arch in CREATURE_ARCHETYPES:
+		_archetype_opt.add_item(str(arch["label"]))
+	_archetype_opt.item_selected.connect(func(_i): _update_budget_display())
+	r_arch.add_child(_archetype_opt)
+
+	_random_stats_btn = Button.new()
+	_random_stats_btn.text = "Random Chỉ Số"
+	_random_stats_btn.custom_minimum_size = Vector2(126, 30)
+	CartoonUITheme.style_button(_random_stats_btn, "sun")
+	_random_stats_btn.pressed.connect(_on_random_stats_pressed)
+	r_arch.add_child(_random_stats_btn)
+
 	var r2 := HBoxContainer.new()
-	r2.add_theme_constant_override("separation", 10)
+	r2.add_theme_constant_override("separation", 8)
 	parent.add_child(r2)
 	var l2 := Label.new()
 	l2.text = "Chỉ số (HP/ATK/DEF):"
 	l2.custom_minimum_size = Vector2(138, 0)
 	r2.add_child(l2)
-	_hp_spin = _add_spin(r2, 10, 120, 40)
-	_atk_spin = _add_spin(r2, 1, 40, 10)
-	_def_spin = _add_spin(r2, 0, 15, 2)
+	var lbl_hp := Label.new()
+	lbl_hp.text = "HP"
+	r2.add_child(lbl_hp)
+	_hp_spin = _add_spin(r2, 10, 200, 43)
+	var lbl_atk := Label.new()
+	lbl_atk.text = "ATK"
+	r2.add_child(lbl_atk)
+	_atk_spin = _add_spin(r2, 1, 80, 11)
+	var lbl_def := Label.new()
+	lbl_def.text = "DEF"
+	r2.add_child(lbl_def)
+	_def_spin = _add_spin(r2, 0, 50, 6)
+
+	for sb in [_hp_spin, _atk_spin, _def_spin]:
+		sb.value_changed.connect(func(_v): _update_budget_display())
+
+	# Hiển thị Điểm sức mạnh (Stat Budget = HP + 3*ATK + 4*DEF)
+	var r_budget := HBoxContainer.new()
+	r_budget.add_theme_constant_override("separation", 8)
+	parent.add_child(r_budget)
+	var l_budget := Label.new()
+	l_budget.text = "↳ Điểm sức mạnh:"
+	l_budget.custom_minimum_size = Vector2(138, 0)
+	r_budget.add_child(l_budget)
+
+	_budget_lbl = Label.new()
+	_budget_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_budget_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_budget_lbl.add_theme_font_size_override("font_size", 12)
+	r_budget.add_child(_budget_lbl)
+	_update_budget_display()
 
 	# Thang kích thước Model khi đặt xuống sân (10 mức: 1 = 50% .. 10 = 100% kích thước max hiện tại)
 	var r_scale := HBoxContainer.new()
@@ -2885,10 +3051,141 @@ func _add_spin(parent: Control, min_v: int, max_v: int, val: int) -> SpinBox:
 	sb.min_value = min_v
 	sb.max_value = max_v
 	sb.value = val
-	sb.custom_minimum_size = Vector2(82, 30)
+	sb.custom_minimum_size = Vector2(76, 30)
 	sb.value_changed.connect(func(_v): _refresh_preview())
 	parent.add_child(sb)
 	return sb
+
+
+static func compute_stat_budget(hp: int, atk: int, def_val: int) -> int:
+	return hp * STAT_WEIGHT_HP + atk * STAT_WEIGHT_ATK + def_val * STAT_WEIGHT_DEF
+
+
+static func get_archetype_tier_spec(archetype_code: String, star_level: int) -> Dictionary:
+	var clamped_star := clampi(star_level, 1, 5)
+	for arch in CREATURE_ARCHETYPES:
+		if str(arch["code"]) == archetype_code:
+			var tiers: Dictionary = arch["tiers"]
+			return tiers.get(clamped_star, tiers[1])
+	var fallback_tiers: Dictionary = CREATURE_ARCHETYPES[0]["tiers"]
+	return fallback_tiers.get(clamped_star, fallback_tiers[1])
+
+
+static func generate_random_stats_for_archetype(archetype_code: String, star_level: int, rng: RandomNumberGenerator = null) -> Dictionary:
+	var spec := get_archetype_tier_spec(archetype_code, star_level)
+	var target_budget := int(spec["budget"])
+	var hp_range: Array = spec["hp"]
+	var atk_range: Array = spec["atk"]
+	var def_range: Array = spec["def"]
+	var hp_min := int(hp_range[0])
+	var hp_max := int(hp_range[1])
+	var atk_min := int(atk_range[0])
+	var atk_max := int(atk_range[1])
+	var def_min := int(def_range[0])
+	var def_max := int(def_range[1])
+
+	var gen := rng
+	if gen == null:
+		gen = RandomNumberGenerator.new()
+		gen.randomize()
+
+	var valid_combos: Array[Dictionary] = []
+	for atk in range(atk_min, atk_max + 1):
+		for def_val in range(def_min, def_max + 1):
+			var spent := atk * STAT_WEIGHT_ATK + def_val * STAT_WEIGHT_DEF
+			var lo_hp := maxi(hp_min, target_budget - STAT_BUDGET_TOLERANCE - spent)
+			var hi_hp := mini(hp_max, target_budget + STAT_BUDGET_TOLERANCE - spent)
+			if lo_hp <= hi_hp:
+				valid_combos.append({
+					"atk": atk,
+					"def": def_val,
+					"hp_lo": lo_hp,
+					"hp_hi": hi_hp,
+				})
+
+	if not valid_combos.is_empty():
+		var picked: Dictionary = valid_combos[gen.randi_range(0, valid_combos.size() - 1)]
+		var final_atk := int(picked["atk"])
+		var final_def := int(picked["def"])
+		var final_hp := gen.randi_range(int(picked["hp_lo"]), int(picked["hp_hi"]))
+		return {
+			"hp": final_hp,
+			"atk": final_atk,
+			"def": final_def,
+			"budget": compute_stat_budget(final_hp, final_atk, final_def),
+			"target_budget": target_budget,
+		}
+
+	# Fallback an toàn (không bao giờ xảy ra với bảng chuẩn): lấy điểm gần nhất với target_budget
+	var mid_atk := int(floor((atk_min + atk_max) * 0.5))
+	var mid_def := int(floor((def_min + def_max) * 0.5))
+	var fallback_hp := clampi(target_budget - mid_atk * STAT_WEIGHT_ATK - mid_def * STAT_WEIGHT_DEF, hp_min, hp_max)
+	return {
+		"hp": fallback_hp,
+		"atk": mid_atk,
+		"def": mid_def,
+		"budget": compute_stat_budget(fallback_hp, mid_atk, mid_def),
+		"target_budget": target_budget,
+	}
+
+
+func _get_selected_star_level() -> int:
+	if _rarity_opt == null:
+		return 1
+	return clampi(_rarity_opt.selected + 1, 1, 5)
+
+
+func _get_selected_archetype_code() -> String:
+	if _archetype_opt == null or _archetype_opt.selected < 0 or _archetype_opt.selected >= CREATURE_ARCHETYPES.size():
+		return "BALANCED"
+	return str(CREATURE_ARCHETYPES[_archetype_opt.selected]["code"])
+
+
+func _on_random_stats_pressed() -> void:
+	if _hp_spin == null or _atk_spin == null or _def_spin == null:
+		return
+	var star_level := _get_selected_star_level()
+	var arch_code := _get_selected_archetype_code()
+	var res := generate_random_stats_for_archetype(arch_code, star_level, _stat_rng)
+	_hp_spin.set_value_no_signal(int(res["hp"]))
+	_atk_spin.set_value_no_signal(int(res["atk"]))
+	_def_spin.set_value_no_signal(int(res["def"]))
+	_update_budget_display()
+	_refresh_preview()
+
+
+func _update_budget_display() -> void:
+	if _budget_lbl == null or _hp_spin == null or _atk_spin == null or _def_spin == null:
+		return
+	var hp := int(_hp_spin.value)
+	var atk := int(_atk_spin.value)
+	var def_val := int(_def_spin.value)
+	var budget := compute_stat_budget(hp, atk, def_val)
+	var star_level := _get_selected_star_level()
+	var arch_code := _get_selected_archetype_code()
+	var spec := get_archetype_tier_spec(arch_code, star_level)
+	var target_budget := int(spec["budget"])
+	var lo := target_budget - STAT_BUDGET_TOLERANCE
+	var hi := target_budget + STAT_BUDGET_TOLERANCE
+	var diff := budget - target_budget
+
+	var hp_range: Array = spec["hp"]
+	var atk_range: Array = spec["atk"]
+	var def_range: Array = spec["def"]
+	var in_arch_range := (
+		hp >= int(hp_range[0]) and hp <= int(hp_range[1])
+		and atk >= int(atk_range[0]) and atk <= int(atk_range[1])
+		and def_val >= int(def_range[0]) and def_val <= int(def_range[1])
+	)
+
+	if abs(diff) <= STAT_BUDGET_TOLERANCE:
+		var range_note := "Đạt chuẩn %d★" % star_level if in_arch_range else "Đạt Budget %d★ (lệch khoảng nhóm)" % star_level
+		_budget_lbl.text = "%d / %dđ (Chuẩn: %d–%d) · %s" % [budget, target_budget, lo, hi, range_note]
+		_budget_lbl.add_theme_color_override("font_color", CartoonUITheme.ACCENT_GREEN if in_arch_range else CartoonUITheme.ACCENT_AMBER)
+	else:
+		var sign_txt := "+%d" % diff if diff > 0 else "%d" % diff
+		_budget_lbl.text = "%d / %dđ (%s so với chuẩn %d★: %d–%d)" % [budget, target_budget, sign_txt, star_level, lo, hi]
+		_budget_lbl.add_theme_color_override("font_color", CartoonUITheme.ACCENT_AMBER if abs(diff) <= 10 else CartoonUITheme.ACCENT_RED)
 
 
 func _on_type_changed(idx: int) -> void:
@@ -4104,6 +4401,9 @@ func _reset_to_create_mode() -> void:
 	if _sp_preset_opt != null:
 		_sp_preset_opt.select(1)
 		_apply_spell_preset("DAMAGE", false)
+	if _archetype_opt != null:
+		_archetype_opt.select(0)
+	_update_budget_display()
 	_sync_bg_controls()
 	_sync_card_art_controls()
 	_auto_fill_description()
@@ -4220,6 +4520,7 @@ func _load_entry_for_edit(entry: Dictionary) -> void:
 		_card_art_path_edit.text = card_art
 
 	_sync_card_art_controls()
+	_update_budget_display()
 	_save_btn.text = "Cập Nhật Thẻ"
 	_new_mode_btn.visible = true
 	var origin_tag := "Thẻ Khởi Tạo" if _session.catalog.is_default_card(_editing_code) else "Thẻ Tự Tạo"

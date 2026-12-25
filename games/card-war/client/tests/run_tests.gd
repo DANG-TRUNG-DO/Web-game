@@ -30,6 +30,7 @@ func _run_all() -> void:
 	_test_card_ui_template_layout_and_stars()
 	_test_card_dictionary_renders_all_card_uis()
 	_test_scenes_instantiate_and_card_creator_edits_default()
+	_test_card_creator_archetype_random_and_budget()
 	_test_skill_ready_vfx_indicators()
 	_test_admin_roles_and_remote_catalog_sync()
 
@@ -541,6 +542,67 @@ func _test_scenes_instantiate_and_card_creator_edits_default() -> void:
 	_assert_eq(str(built["creature"]["code"]), "flame_drake", "Khi lưu thẻ gốc không bị đổi mã thành _unit")
 	_assert_eq(str(built["creature"]["passiveCode"]), "PYRO_SCALE", "Giữ đúng passiveCode của thẻ khởi tạo")
 	_assert_eq(str(built["creature"]["skillCode"]), "DRAGON_ROAR", "Giữ đúng skillCode của thẻ khởi tạo")
+	creator.free()
+	session.set_roles(["PLAYER"])
+
+
+func _test_card_creator_archetype_random_and_budget() -> void:
+	var creator_script := load("res://scenes/card_creator/card_creator.gd")
+	_assert_true(creator_script != null, "Nạp được script card_creator.gd")
+	_assert_eq(creator_script.compute_stat_budget(60, 16, 8), 140, "Budget 3★ Balanced (60/16/8) bằng 140")
+	_assert_eq(creator_script.compute_stat_budget(43, 11, 6), 100, "Budget 1★ Balanced (43/11/6) bằng 100")
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261225
+	var all_valid := true
+	var checked_count := 0
+	for arch in creator_script.CREATURE_ARCHETYPES:
+		var code := str(arch["code"])
+		for star in range(1, 6):
+			var spec: Dictionary = creator_script.get_archetype_tier_spec(code, star)
+			var target_budget := int(spec["budget"])
+			var hp_r: Array = spec["hp"]
+			var atk_r: Array = spec["atk"]
+			var def_r: Array = spec["def"]
+			for _t in range(15):
+				var res: Dictionary = creator_script.generate_random_stats_for_archetype(code, star, rng)
+				var hp := int(res["hp"])
+				var atk := int(res["atk"])
+				var def_v := int(res["def"])
+				var budget := int(res["budget"])
+				checked_count += 1
+				if hp < int(hp_r[0]) or hp > int(hp_r[1]) \
+					or atk < int(atk_r[0]) or atk > int(atk_r[1]) \
+					or def_v < int(def_r[0]) or def_v > int(def_r[1]) \
+					or abs(budget - target_budget) > creator_script.STAT_BUDGET_TOLERANCE:
+					all_valid = false
+					printerr("[LỖI] Random sai chuẩn %s %d★: HP=%d ATK=%d DEF=%d Budget=%d/%d" % [code, star, hp, atk, def_v, budget, target_budget])
+	_assert_true(all_valid and checked_count == 9 * 5 * 15, "Toàn bộ 9 nhóm × 5 sao × 15 lần random đều thỏa mãn khoảng chỉ số và Budget ±3")
+
+	var session := GameSession.get_or_create()
+	session.set_roles(["PLAYER", "ADMIN"])
+	var creator_packed := load("res://scenes/card_creator/card_creator.tscn") as PackedScene
+	var creator := creator_packed.instantiate()
+	root.add_child(creator)
+	_assert_true(creator._archetype_opt != null and creator._archetype_opt.item_count == 9, "CardCreator có OptionButton đủ 9 nhóm nhân vật")
+	_assert_true(creator._random_stats_btn != null and creator._budget_lbl != null, "CardCreator có nút Random Chỉ Số và nhãn Điểm sức mạnh")
+
+	# Chọn 5★ (index 4) + Siêu Phòng thủ (FORTRESS, index 8) và bấm Random
+	creator._rarity_opt.select(4)
+	creator._archetype_opt.select(8)
+	creator._on_random_stats_pressed()
+	var r_hp := int(creator._hp_spin.value)
+	var r_atk := int(creator._atk_spin.value)
+	var r_def := int(creator._def_spin.value)
+	var r_budget: int = int(creator_script.compute_stat_budget(r_hp, r_atk, r_def))
+	_assert_true(r_hp >= 46 and r_hp <= 56 and r_atk >= 6 and r_atk <= 8 and r_def >= 30 and r_def <= 33, "Random 5★ Fortress ra đúng khoảng chỉ số")
+	_assert_true(abs(r_budget - 195) <= 3, "Random 5★ Fortress đạt chuẩn Budget 195 ± 3")
+	_assert_true(creator._budget_lbl.text.begins_with("%d / 195đ" % r_budget), "Nhãn Budget hiển thị đúng điểm vừa random")
+
+	# Người dùng tự chỉnh tay HP sau khi random -> Budget tự cập nhật theo số mới
+	creator._hp_spin.value = r_hp + 10
+	var new_budget: int = r_budget + 10
+	_assert_true(creator._budget_lbl.text.begins_with("%d / 195đ" % new_budget), "Chỉnh tay chỉ số sau khi random tự động cập nhật Điểm sức mạnh")
 	creator.free()
 	session.set_roles(["PLAYER"])
 
