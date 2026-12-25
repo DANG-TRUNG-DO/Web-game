@@ -164,7 +164,7 @@ var _file_dialog_target: String = "MODEL" # "MODEL" | "CARD"
 var _export_png_dialog: FileDialog
 var _web_file_js_cb: JavaScriptObject
 
-const FACTIONS := ["NGÔ", "LỬA", "ĐẦM LẦY", "ĐỒNG BẰNG"]
+const FACTIONS := ["NGÔ", "LỬA", "ĐẦM LẦY", "ĐỒNG BẰNG", "NƯỚC", "KẸO"]
 const RARITIES := ["THƯỜNG", "HIẾM", "SỬ THI", "HUYỀN THOẠI", "THẦN THOẠI"]
 const RARITY_LABELS := [
 	"THƯỜNG (1★)",
@@ -406,6 +406,8 @@ const SPELL_FACTION_OPTS := [
 	{"code": "FLAME", "label": "LỬA"},
 	{"code": "SWAMP", "label": "ĐẦM LẦY"},
 	{"code": "PLAINS", "label": "ĐỒNG BẰNG"},
+	{"code": "WATER", "label": "NƯỚC"},
+	{"code": "CANDY", "label": "KẸO"},
 ]
 const SPELL_ROLES := [
 	{"code": "EFFECT", "label": "Tác động (EFFECT)"},
@@ -1224,7 +1226,7 @@ func _build_creature_fields(parent: VBoxContainer) -> void:
 	r_budget.add_child(_budget_lbl)
 	_update_budget_display()
 
-	# Thang kích thước Model khi đặt xuống sân (10 mức: 1 = 50% .. 10 = 100% kích thước max hiện tại)
+	# Thang kích thước Model khi đặt xuống sân (20 mức: 1 = 50% .. 20 = 200%)
 	var r_scale := HBoxContainer.new()
 	r_scale.add_theme_constant_override("separation", 10)
 	parent.add_child(r_scale)
@@ -1237,7 +1239,7 @@ func _build_creature_fields(parent: VBoxContainer) -> void:
 	_model_scale_slider.min_value = 1
 	_model_scale_slider.max_value = CreatureDef.MODEL_SCALE_STEPS
 	_model_scale_slider.step = 1
-	_model_scale_slider.value = CreatureDef.MODEL_SCALE_STEPS
+	_model_scale_slider.value = CreatureDef.DEFAULT_MODEL_SCALE_LEVEL
 	_model_scale_slider.tick_count = CreatureDef.MODEL_SCALE_STEPS
 	_model_scale_slider.ticks_on_borders = true
 	_model_scale_slider.custom_minimum_size = Vector2(180, 24)
@@ -4143,7 +4145,7 @@ func _build_entry_dict(for_save: bool = false) -> Dictionary:
 				"rarity": rarity,
 				"spriteKey": effective_sprite_key,
 				"artworkPath": effective_model_art,
-				"modelScaleLevel": int(_model_scale_slider.value) if _model_scale_slider != null else CreatureDef.MODEL_SCALE_STEPS,
+				"modelScaleLevel": int(_model_scale_slider.value) if _model_scale_slider != null else CreatureDef.DEFAULT_MODEL_SCALE_LEVEL,
 				"animIdle": (_anim_idle_opt.selected + 1) if _anim_idle_opt != null else 1,
 				"animAttack": (_anim_attack_opt.selected + 1) if _anim_attack_opt != null else 1,
 				"animHit": (_anim_hit_opt.selected + 1) if _anim_hit_opt != null else 1,
@@ -4223,7 +4225,7 @@ func _refresh_preview() -> void:
 		_preview_holder.add_child(arena_bg)
 
 		_preview_model_host = CreatureModelHost.new()
-		var scale_lv := int(cr.get("modelScaleLevel", CreatureDef.MODEL_SCALE_STEPS))
+		var scale_lv := int(cr.get("modelScaleLevel", CreatureDef.DEFAULT_MODEL_SCALE_LEVEL))
 		var sf := 0.96 * CreatureDef.scale_level_to_factor(scale_lv)
 		var y_drop := (1.0 - CreatureDef.scale_level_to_factor(scale_lv)) * 22.0
 		_preview_model_host.position = Vector2(77, 86 + y_drop)
@@ -4377,7 +4379,7 @@ func _reset_to_create_mode() -> void:
 	if _bg_mode_opt != null:
 		_bg_mode_opt.select(0)
 	if _model_scale_slider != null:
-		_model_scale_slider.value = CreatureDef.MODEL_SCALE_STEPS
+		_model_scale_slider.value = CreatureDef.DEFAULT_MODEL_SCALE_LEVEL
 		_update_model_scale_label()
 	if _anim_idle_opt != null:
 		_anim_idle_opt.select(0)
@@ -4442,7 +4444,7 @@ func _load_entry_for_edit(entry: Dictionary) -> void:
 		_atk_spin.value = int(cr.get("baseAtk", 10))
 		_def_spin.value = int(cr.get("baseDef", 2))
 		if _model_scale_slider != null:
-			_model_scale_slider.value = clampi(int(cr.get("modelScaleLevel", CreatureDef.MODEL_SCALE_STEPS)), 1, CreatureDef.MODEL_SCALE_STEPS)
+			_model_scale_slider.value = clampi(int(cr.get("modelScaleLevel", CreatureDef.DEFAULT_MODEL_SCALE_LEVEL)), 1, CreatureDef.MODEL_SCALE_STEPS)
 			_update_model_scale_label()
 		if _anim_idle_opt != null:
 			_anim_idle_opt.select(clampi(int(cr.get("animIdle", 1)), 1, CreatureDef.ANIM_VARIANT_COUNT) - 1)

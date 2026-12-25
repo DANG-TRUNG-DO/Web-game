@@ -134,6 +134,10 @@ static func normalize_faction(raw: String) -> String:
 			return "SWAMP"
 		"ĐỒNG BẰNG", "PLAINS":
 			return "PLAINS"
+		"NƯỚC", "WATER":
+			return "WATER"
+		"KẸO", "CANDY":
+			return "CANDY"
 		_:
 			return s
 
@@ -148,6 +152,10 @@ static func faction_label(raw: String) -> String:
 			return "ĐẦM LẦY"
 		"PLAINS":
 			return "ĐỒNG BẰNG"
+		"WATER":
+			return "NƯỚC"
+		"CANDY":
+			return "KẸO"
 		_:
 			return raw.strip_edges()
 

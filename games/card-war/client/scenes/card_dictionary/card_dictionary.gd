@@ -31,6 +31,8 @@ const ATTR_FILTERS := [
 	{"code": "LỬA", "label": "Hệ Lửa"},
 	{"code": "ĐẦM LẦY", "label": "Hệ Đầm Lầy"},
 	{"code": "ĐỒNG BẰNG", "label": "Hệ Đồng Bằng"},
+	{"code": "NƯỚC", "label": "Hệ Nước"},
+	{"code": "KẸO", "label": "Hệ Kẹo"},
 	{"code": "SPELL", "label": "Phép Thuật"},
 ]
 
@@ -421,7 +423,7 @@ func _refresh_detail_panel() -> void:
 			+ "[color=#2470c7]%s  •  Hệ: %s  •  %s[/color]\n" % [origin_txt, cdef.faction, card.rarity]
 			+ "[b]Triệu hồi:[/b] %s\n" % tribute_txt
 			+ "[b]HP:[/b] %d   |   [b]ATK:[/b] %d   |   [b]DEF:[/b] %d\n" % [cdef.base_hp, cdef.base_atk, cdef.base_def]
-			+ "[b]Cỡ Model trên sân:[/b] Mức %d/10 (%d%%)\n\n" % [cdef.model_scale_level, int(round(cdef.get_model_scale_factor() * 100.0))]
+			+ "[b]Cỡ Model trên sân:[/b] Mức %d/%d (%d%%)\n\n" % [cdef.model_scale_level, CreatureDef.MODEL_SCALE_STEPS, int(round(cdef.get_model_scale_factor() * 100.0))]
 			+ "[color=#1c8f47][b]Nội tại — %s:[/b][/color]\n%s\n\n" % [cdef.passive_name, cdef.passive_description]
 			+ "[color=#b84a00][b]Kĩ năng — %s:[/b][/color]\n%s" % [cdef.skill_name, cdef.skill_description]
 		)

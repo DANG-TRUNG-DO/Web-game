@@ -71,6 +71,8 @@ public final class PvpSpellSpec {
             case "LỬA", "FLAME" -> "FLAME";
             case "ĐẦM LẦY", "SWAMP" -> "SWAMP";
             case "ĐỒNG BẰNG", "PLAINS" -> "PLAINS";
+            case "NƯỚC", "WATER" -> "WATER";
+            case "KẸO", "CANDY" -> "CANDY";
             default -> s;
         };
     }
@@ -81,6 +83,8 @@ public final class PvpSpellSpec {
             case "FLAME" -> "LỬA";
             case "SWAMP" -> "ĐẦM LẦY";
             case "PLAINS" -> "ĐỒNG BẰNG";
+            case "WATER" -> "NƯỚC";
+            case "CANDY" -> "KẸO";
             default -> raw == null ? "" : raw.trim();
         };
     }

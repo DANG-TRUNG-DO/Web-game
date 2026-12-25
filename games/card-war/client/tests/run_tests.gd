@@ -31,6 +31,7 @@ func _run_all() -> void:
 	_test_card_dictionary_renders_all_card_uis()
 	_test_scenes_instantiate_and_card_creator_edits_default()
 	_test_card_creator_archetype_random_and_budget()
+	_test_water_candy_factions_and_20_scale_levels()
 	_test_skill_ready_vfx_indicators()
 	_test_admin_roles_and_remote_catalog_sync()
 
@@ -603,6 +604,36 @@ func _test_card_creator_archetype_random_and_budget() -> void:
 	creator._hp_spin.value = r_hp + 10
 	var new_budget: int = r_budget + 10
 	_assert_true(creator._budget_lbl.text.begins_with("%d / 195đ" % new_budget), "Chỉnh tay chỉ số sau khi random tự động cập nhật Điểm sức mạnh")
+	creator.free()
+	session.set_roles(["PLAYER"])
+
+
+func _test_water_candy_factions_and_20_scale_levels() -> void:
+	# 1. Kiểm thử 2 hệ mới: NƯỚC & KẸO
+	_assert_eq(SpellSpec.normalize_faction("NƯỚC"), "WATER", "SpellSpec chuẩn hóa NƯỚC -> WATER")
+	_assert_eq(SpellSpec.normalize_faction("KẸO"), "CANDY", "SpellSpec chuẩn hóa KẸO -> CANDY")
+	_assert_eq(SpellSpec.faction_label("WATER"), "NƯỚC", "SpellSpec hiển thị nhãn WATER -> NƯỚC")
+	_assert_eq(SpellSpec.faction_label("CANDY"), "KẸO", "SpellSpec hiển thị nhãn CANDY -> KẸO")
+	_assert_true(CardUI.ELEMENT_ICON_PATHS.has("NƯỚC") and CardUI.ELEMENT_ICON_PATHS.has("KẸO"), "CardUI có cấu hình icon cho NƯỚC và KẸO")
+
+	# 2. Kiểm thử thang kích thước Model 20 mức (50% .. 200%)
+	_assert_eq(CreatureDef.MODEL_SCALE_STEPS, 20, "MODEL_SCALE_STEPS mở rộng thành 20 mức")
+	_assert_true(is_equal_approx(CreatureDef.scale_level_to_factor(1), 0.5), "Mức 1 giữ nguyên 50% (0.5)")
+	_assert_true(is_equal_approx(CreatureDef.scale_level_to_factor(20), 2.0), "Mức 20 đạt 200% (2.0 — gấp đôi max cũ)")
+	var big_def := CreatureDef.from_dict({"code": "giant_candy", "name": "Kẹo Khổng Lồ", "faction": "KẸO", "modelScaleLevel": 20})
+	_assert_eq(big_def.model_scale_level, 20, "CreatureDef giữ nguyên mức scale 20")
+	_assert_eq(big_def.faction, "KẸO", "CreatureDef giữ nguyên hệ KẸO")
+
+	var session := GameSession.get_or_create()
+	session.set_roles(["PLAYER", "ADMIN"])
+	var creator_packed := load("res://scenes/card_creator/card_creator.tscn") as PackedScene
+	var creator := creator_packed.instantiate()
+	root.add_child(creator)
+	_assert_eq(creator._faction_opt.item_count, 6, "CardCreator có đủ 6 hệ (gồm NƯỚC và KẸO)")
+	_assert_eq(int(creator._model_scale_slider.min_value), 1, "Slider cỡ model bắt đầu từ mức 1")
+	_assert_eq(int(creator._model_scale_slider.max_value), 20, "Slider cỡ model mở rộng tới mức 20")
+	creator._model_scale_slider.value = 20
+	_assert_true(creator._model_scale_lbl.text.find("20/20") >= 0 and creator._model_scale_lbl.text.find("200%") >= 0, "Nhãn cỡ model hiển thị đúng Mức 20/20 (200%)")
 	creator.free()
 	session.set_roles(["PLAYER"])
 

@@ -132,7 +132,7 @@ public class AdminCatalogService {
         creature.setSkillSpec(payload.skillSpec() != null ? payload.skillSpec() : Map.of());
         creature.setPassiveSpec(payload.passiveSpec() != null ? payload.passiveSpec() : Map.of());
         creature.setArtworkPath(safeString(payload.artworkPath()));
-        creature.setModelScaleLevel(payload.modelScaleLevel() != null ? payload.modelScaleLevel() : 10);
+        creature.setModelScaleLevel(payload.modelScaleLevel() != null ? Math.max(1, Math.min(20, payload.modelScaleLevel())) : 7);
         creature.setAnimIdle(payload.animIdle() != null ? payload.animIdle() : 1);
         creature.setAnimAttack(payload.animAttack() != null ? payload.animAttack() : 1);
         creature.setAnimHit(payload.animHit() != null ? payload.animHit() : 1);

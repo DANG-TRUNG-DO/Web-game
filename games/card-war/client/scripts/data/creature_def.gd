@@ -6,19 +6,20 @@ extends Resource
 
 @export var code: String = ""
 @export var display_name: String = ""
-@export var faction: String = "ĐỒNG BẰNG" # ĐỒNG BẰNG, NGÔ, ĐẦM LẦY, LỬA
+@export var faction: String = "ĐỒNG BẰNG" # ĐỒNG BẰNG, NGÔ, ĐẦM LẦY, LỬA, NƯỚC, KẸO
 @export var base_hp: int = 35
 @export var base_atk: int = 8
 @export var base_def: int = 2
 @export var rarity: String = "THƯỜNG"
 @export var sprite_key: String = ""
 @export var artwork_path: String = ""
-## Độ lớn model khi đặt xuống sân: thang 1..10 (1 = 50% kích thước chuẩn, 10 = 100% kích thước tối đa hiện tại).
-@export_range(1, 10) var model_scale_level: int = 10
+## Độ lớn model khi đặt xuống sân: thang 1..20 (1 = 50% kích thước chuẩn, 20 = 200% — gấp đôi mức max cũ).
+@export_range(1, 20) var model_scale_level: int = 7
 
 const MIN_MODEL_SCALE_FACTOR := 0.5
-const MAX_MODEL_SCALE_FACTOR := 1.0
-const MODEL_SCALE_STEPS := 10
+const MAX_MODEL_SCALE_FACTOR := 2.0
+const MODEL_SCALE_STEPS := 20
+const DEFAULT_MODEL_SCALE_LEVEL := 7
 const ANIM_VARIANT_COUNT := 9
 const SKILL_ANIM_VARIANT_COUNT := 3
 const SUMMON_ANIM_VARIANT_COUNT := 6
@@ -129,7 +130,7 @@ static func from_dict(d: Dictionary) -> CreatureDef:
 	res.rarity = str(d.get("rarity", "THƯỜNG"))
 	res.sprite_key = str(d.get("spriteKey", d.get("sprite_key", res.code)))
 	res.artwork_path = str(d.get("artworkPath", d.get("artwork_path", "")))
-	res.model_scale_level = clampi(int(d.get("modelScaleLevel", d.get("model_scale_level", 10))), 1, MODEL_SCALE_STEPS)
+	res.model_scale_level = clampi(int(d.get("modelScaleLevel", d.get("model_scale_level", DEFAULT_MODEL_SCALE_LEVEL))), 1, MODEL_SCALE_STEPS)
 	res.anim_idle = clampi(int(d.get("animIdle", d.get("anim_idle", 1))), 1, ANIM_VARIANT_COUNT)
 	res.anim_attack = clampi(int(d.get("animAttack", d.get("anim_attack", 1))), 1, ANIM_VARIANT_COUNT)
 	res.anim_hit = clampi(int(d.get("animHit", d.get("anim_hit", 1))), 1, ANIM_VARIANT_COUNT)

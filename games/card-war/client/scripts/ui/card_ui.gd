@@ -4,7 +4,7 @@ extends Control
 ## Thẻ bài 2D Cartoon theo chuẩn Card Wars Template:
 ## - Khung ảnh chiếm đúng 1/2 chiều cao thẻ (98 / 196 px).
 ## - Góc trên bên trái: Huy hiệu tròn hiển thị HP (Quái Vật) / Hiệu lực (Phép).
-## - Góc trên bên phải: Huy hiệu thuộc tính (Ngô, Lửa, Đầm Lầy, Đồng Bằng, Phép).
+## - Góc trên bên phải: Huy hiệu thuộc tính (Ngô, Lửa, Đầm Lầy, Đồng Bằng, Nước, Kẹo, Phép).
 ## - Giữa thẻ: Dải băng tên thẻ; Nửa dưới: Mô tả Nội tại & Kĩ năng chữ nhỏ vừa khung.
 ## - Góc dưới bên trái: ATK + Kiếm đỏ; Góc dưới bên phải: Khiên xanh + DEF.
 ## - Dưới cùng ở giữa: Số sao thể hiện độ hiếm (Thường/Normal 1★ -> Thần Thoại 5★).
@@ -26,6 +26,10 @@ const ELEMENT_ICON_PATHS := {
 	"SWAMP": "res://assets/art/icons/damlay.png",
 	"ĐỒNG BẰNG": "res://assets/art/icons/dongbang.png",
 	"PLAINS": "res://assets/art/icons/dongbang.png",
+	"NƯỚC": "res://assets/art/icons/water.svg",
+	"WATER": "res://assets/art/icons/water.svg",
+	"KẸO": "res://assets/art/icons/candy.svg",
+	"CANDY": "res://assets/art/icons/candy.svg",
 }
 const ATK_ICON_PATH := "res://assets/art/icons/atk_icon.svg"
 const DEF_ICON_PATH := "res://assets/art/icons/def_icon.svg"
@@ -536,6 +540,24 @@ static func _palette_for_attribute(attr_key: String) -> Dictionary:
 				"sky": Color(0.84, 0.92, 0.79),
 				"hill": Color(0.50, 0.64, 0.42),
 				"hp_fill": Color(0.34, 0.15, 0.54),
+			}
+		"NƯỚC", "WATER":
+			return {
+				"frame": Color(0.36, 0.67, 0.86),
+				"body": Color(0.33, 0.63, 0.82),
+				"cream": Color(0.89, 0.96, 0.99),
+				"sky": Color(0.78, 0.93, 0.99),
+				"hill": Color(0.28, 0.58, 0.80),
+				"hp_fill": Color(0.12, 0.34, 0.64),
+			}
+		"KẸO", "CANDY":
+			return {
+				"frame": Color(0.89, 0.54, 0.73),
+				"body": Color(0.85, 0.50, 0.69),
+				"cream": Color(0.99, 0.92, 0.96),
+				"sky": Color(0.99, 0.87, 0.94),
+				"hill": Color(0.92, 0.60, 0.78),
+				"hp_fill": Color(0.62, 0.16, 0.48),
 			}
 		"PHÉP CÔNG":
 			return {
