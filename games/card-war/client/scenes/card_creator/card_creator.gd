@@ -173,111 +173,12 @@ const RARITY_LABELS := [
 	"HUYỀN THOẠI (4★)",
 	"THẦN THOẠI (5★)",
 ]
+const STAT_RULES_PATH := "res://assets/data/creature_stat_rules.json"
 const STAT_WEIGHT_HP := 1
 const STAT_WEIGHT_ATK := 3
 const STAT_WEIGHT_DEF := 4
 const STAT_BUDGET_TOLERANCE := 3
-const CREATURE_ARCHETYPES: Array[Dictionary] = [
-	{
-		"code": "BALANCED",
-		"label": "Cân bằng (Balanced)",
-		"tiers": {
-			1: {"budget": 100, "hp": [40, 45], "atk": [10, 12], "def": [5, 6]},
-			2: {"budget": 118, "hp": [47, 53], "atk": [12, 14], "def": [6, 8]},
-			3: {"budget": 140, "hp": [56, 63], "atk": [15, 17], "def": [7, 9]},
-			4: {"budget": 165, "hp": [66, 74], "atk": [18, 20], "def": [8, 11]},
-			5: {"budget": 195, "hp": [78, 88], "atk": [21, 24], "def": [10, 13]},
-		},
-	},
-	{
-		"code": "STRIKER",
-		"label": "Tấn công (Striker)",
-		"tiers": {
-			1: {"budget": 100, "hp": [28, 34], "atk": [17, 20], "def": [2, 4]},
-			2: {"budget": 118, "hp": [34, 40], "atk": [20, 24], "def": [3, 4]},
-			3: {"budget": 140, "hp": [40, 48], "atk": [24, 28], "def": [3, 5]},
-			4: {"budget": 165, "hp": [47, 56], "atk": [29, 33], "def": [4, 6]},
-			5: {"budget": 195, "hp": [56, 66], "atk": [34, 39], "def": [5, 7]},
-		},
-	},
-	{
-		"code": "TANK",
-		"label": "Phòng thủ giáp dày (Tank)",
-		"tiers": {
-			1: {"budget": 100, "hp": [38, 44], "atk": [5, 7], "def": [9, 11]},
-			2: {"budget": 118, "hp": [45, 52], "atk": [6, 8], "def": [11, 13]},
-			3: {"budget": 140, "hp": [53, 62], "atk": [7, 10], "def": [13, 15]},
-			4: {"budget": 165, "hp": [63, 73], "atk": [9, 12], "def": [15, 18]},
-			5: {"budget": 195, "hp": [74, 86], "atk": [10, 14], "def": [18, 21]},
-		},
-	},
-	{
-		"code": "HP_TANK",
-		"label": "Nhiều máu (HP-Tank)",
-		"tiers": {
-			1: {"budget": 100, "hp": [55, 65], "atk": [7, 9], "def": [3, 4]},
-			2: {"budget": 118, "hp": [65, 76], "atk": [8, 11], "def": [3, 5]},
-			3: {"budget": 140, "hp": [78, 90], "atk": [9, 13], "def": [4, 6]},
-			4: {"budget": 165, "hp": [92, 106], "atk": [11, 15], "def": [5, 7]},
-			5: {"budget": 195, "hp": [108, 126], "atk": [13, 18], "def": [6, 8]},
-		},
-	},
-	{
-		"code": "BRUISER",
-		"label": "Đấu sĩ (Bruiser)",
-		"tiers": {
-			1: {"budget": 100, "hp": [44, 50], "atk": [12, 15], "def": [3, 4]},
-			2: {"budget": 118, "hp": [52, 59], "atk": [14, 17], "def": [3, 5]},
-			3: {"budget": 140, "hp": [62, 70], "atk": [17, 21], "def": [4, 6]},
-			4: {"budget": 165, "hp": [73, 82], "atk": [20, 24], "def": [4, 7]},
-			5: {"budget": 195, "hp": [86, 98], "atk": [23, 28], "def": [5, 8]},
-		},
-	},
-	{
-		"code": "SUPPORT",
-		"label": "Hỗ trợ (Support -10%)",
-		"tiers": {
-			1: {"budget": 90, "hp": [38, 43], "atk": [7, 9], "def": [6, 7]},
-			2: {"budget": 106, "hp": [45, 51], "atk": [8, 11], "def": [7, 8]},
-			3: {"budget": 126, "hp": [53, 60], "atk": [10, 13], "def": [8, 10]},
-			4: {"budget": 149, "hp": [63, 71], "atk": [12, 15], "def": [9, 12]},
-			5: {"budget": 176, "hp": [74, 84], "atk": [14, 18], "def": [11, 14]},
-		},
-	},
-	{
-		"code": "GLASS_CANNON",
-		"label": "[Cực đoan] Siêu Tấn công (Glass Cannon)",
-		"tiers": {
-			1: {"budget": 100, "hp": [16, 20], "atk": [25, 27], "def": [0, 2]},
-			2: {"budget": 118, "hp": [19, 24], "atk": [29, 32], "def": [0, 2]},
-			3: {"budget": 140, "hp": [23, 28], "atk": [35, 38], "def": [1, 2]},
-			4: {"budget": 165, "hp": [27, 33], "atk": [41, 45], "def": [1, 3]},
-			5: {"budget": 195, "hp": [32, 39], "atk": [48, 53], "def": [1, 3]},
-		},
-	},
-	{
-		"code": "COLOSSUS",
-		"label": "[Cực đoan] Siêu Nhiều máu (Colossus)",
-		"tiers": {
-			1: {"budget": 100, "hp": [76, 84], "atk": [4, 6], "def": [0, 2]},
-			2: {"budget": 118, "hp": [90, 99], "atk": [5, 7], "def": [0, 2]},
-			3: {"budget": 140, "hp": [108, 118], "atk": [6, 8], "def": [1, 2]},
-			4: {"budget": 165, "hp": [126, 138], "atk": [7, 10], "def": [1, 3]},
-			5: {"budget": 195, "hp": [150, 164], "atk": [9, 12], "def": [1, 3]},
-		},
-	},
-	{
-		"code": "FORTRESS",
-		"label": "[Cực đoan] Siêu Phòng thủ (Fortress)",
-		"tiers": {
-			1: {"budget": 100, "hp": [23, 29], "atk": [3, 4], "def": [15, 17]},
-			2: {"budget": 118, "hp": [27, 34], "atk": [3, 5], "def": [18, 20]},
-			3: {"budget": 140, "hp": [32, 40], "atk": [4, 6], "def": [21, 24]},
-			4: {"budget": 165, "hp": [38, 47], "atk": [5, 7], "def": [25, 28]},
-			5: {"budget": 195, "hp": [46, 56], "atk": [6, 8], "def": [30, 33]},
-		},
-	},
-]
+static var _stat_rules_cache: Dictionary = {}
 const SPRITE_KEYS := [
 	{"code": "corn_knight", "label": "Hiệp Sĩ Bắp"},
 	{"code": "flame_imp", "label": "Tiểu Quỷ Lửa"},
@@ -1175,8 +1076,8 @@ func _build_creature_fields(parent: VBoxContainer) -> void:
 	_archetype_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_archetype_opt.clip_text = true
 	_archetype_opt.fit_to_longest_item = false
-	for arch in CREATURE_ARCHETYPES:
-		_archetype_opt.add_item(str(arch["label"]))
+	for arch in get_archetypes():
+		_archetype_opt.add_item(str(arch.get("label", arch.get("code", ""))))
 	_archetype_opt.item_selected.connect(func(_i): _update_budget_display())
 	r_arch.add_child(_archetype_opt)
 
@@ -1194,18 +1095,25 @@ func _build_creature_fields(parent: VBoxContainer) -> void:
 	l2.text = "Chỉ số (HP/ATK/DEF):"
 	l2.custom_minimum_size = Vector2(138, 0)
 	r2.add_child(l2)
+	var max_b := 195
+	var sb_map: Dictionary = get_stat_rules().get("star_budgets", {})
+	for v in sb_map.values():
+		max_b = maxi(max_b, int(v))
+	var hp_cap := maxi(200, int(ceil(float(max_b) * 1.1)))
+	var atk_cap := maxi(80, int(ceil(float(max_b) * 0.45)))
+	var def_cap := maxi(50, int(ceil(float(max_b) * 0.25)))
 	var lbl_hp := Label.new()
 	lbl_hp.text = "HP"
 	r2.add_child(lbl_hp)
-	_hp_spin = _add_spin(r2, 10, 200, 43)
+	_hp_spin = _add_spin(r2, 10, hp_cap, 43)
 	var lbl_atk := Label.new()
 	lbl_atk.text = "ATK"
 	r2.add_child(lbl_atk)
-	_atk_spin = _add_spin(r2, 1, 80, 11)
+	_atk_spin = _add_spin(r2, 1, atk_cap, 11)
 	var lbl_def := Label.new()
 	lbl_def.text = "DEF"
 	r2.add_child(lbl_def)
-	_def_spin = _add_spin(r2, 0, 50, 6)
+	_def_spin = _add_spin(r2, 0, def_cap, 6)
 
 	for sb in [_hp_spin, _atk_spin, _def_spin]:
 		sb.value_changed.connect(func(_v): _update_budget_display())
@@ -3059,21 +2967,101 @@ func _add_spin(parent: Control, min_v: int, max_v: int, val: int) -> SpinBox:
 	return sb
 
 
+static func get_stat_rules(force_reload: bool = false) -> Dictionary:
+	if not force_reload and not _stat_rules_cache.is_empty():
+		return _stat_rules_cache
+	if FileAccess.file_exists(STAT_RULES_PATH):
+		var f := FileAccess.open(STAT_RULES_PATH, FileAccess.READ)
+		if f != null:
+			var parsed: Variant = JSON.parse_string(f.get_as_text())
+			if parsed is Dictionary:
+				_stat_rules_cache = parsed
+				return _stat_rules_cache
+	# Fallback tối thiểu nếu thiếu file JSON
+	_stat_rules_cache = {
+		"weights": {"hp": STAT_WEIGHT_HP, "atk": STAT_WEIGHT_ATK, "def": STAT_WEIGHT_DEF},
+		"budget_tolerance": STAT_BUDGET_TOLERANCE,
+		"star_budgets": {"1": 100, "2": 118, "3": 140, "4": 165, "5": 195},
+		"archetypes": [
+			{
+				"code": "BALANCED",
+				"label": "Cân bằng (Balanced)",
+				"budget_multiplier": 1.0,
+				"ratios": {"hp": [0.40, 0.45], "atk": [0.30, 0.37], "def": [0.20, 0.26]},
+			}
+		],
+	}
+	return _stat_rules_cache
+
+
+static func get_archetypes() -> Array:
+	var rules := get_stat_rules()
+	var arr: Variant = rules.get("archetypes", [])
+	return arr if arr is Array else []
+
+
 static func compute_stat_budget(hp: int, atk: int, def_val: int) -> int:
-	return hp * STAT_WEIGHT_HP + atk * STAT_WEIGHT_ATK + def_val * STAT_WEIGHT_DEF
+	var weights: Dictionary = get_stat_rules().get("weights", {})
+	var w_hp := int(weights.get("hp", STAT_WEIGHT_HP))
+	var w_atk := int(weights.get("atk", STAT_WEIGHT_ATK))
+	var w_def := int(weights.get("def", STAT_WEIGHT_DEF))
+	return hp * w_hp + atk * w_atk + def_val * w_def
 
 
 static func get_archetype_tier_spec(archetype_code: String, star_level: int) -> Dictionary:
+	var rules := get_stat_rules()
+	var weights: Dictionary = rules.get("weights", {})
+	var w_hp := maxi(1, int(weights.get("hp", STAT_WEIGHT_HP)))
+	var w_atk := maxi(1, int(weights.get("atk", STAT_WEIGHT_ATK)))
+	var w_def := maxi(1, int(weights.get("def", STAT_WEIGHT_DEF)))
+	var star_budgets: Dictionary = rules.get("star_budgets", {})
 	var clamped_star := clampi(star_level, 1, 5)
-	for arch in CREATURE_ARCHETYPES:
-		if str(arch["code"]) == archetype_code:
-			var tiers: Dictionary = arch["tiers"]
-			return tiers.get(clamped_star, tiers[1])
-	var fallback_tiers: Dictionary = CREATURE_ARCHETYPES[0]["tiers"]
-	return fallback_tiers.get(clamped_star, fallback_tiers[1])
+	var base_budget := int(star_budgets.get(str(clamped_star), 100))
+
+	var archetypes := get_archetypes()
+	var chosen: Dictionary = archetypes[0] if not archetypes.is_empty() else {}
+	for arch in archetypes:
+		if str(arch.get("code", "")) == archetype_code:
+			chosen = arch
+			break
+
+	# Hỗ trợ cả dạng mới (ratios + budget_multiplier) lẫn dạng cũ (tiers) nếu có
+	if chosen.has("tiers") and chosen["tiers"] is Dictionary:
+		var tiers: Dictionary = chosen["tiers"]
+		if tiers.has(str(clamped_star)):
+			return tiers[str(clamped_star)]
+		if tiers.has(clamped_star):
+			return tiers[clamped_star]
+
+	var mult := float(chosen.get("budget_multiplier", 1.0))
+	var target_budget := int(round(float(base_budget) * mult))
+	var ratios: Dictionary = chosen.get("ratios", {"hp": [0.40, 0.45], "atk": [0.30, 0.37], "def": [0.20, 0.26]})
+	var hp_r: Array = ratios.get("hp", [0.40, 0.45])
+	var atk_r: Array = ratios.get("atk", [0.30, 0.37])
+	var def_r: Array = ratios.get("def", [0.20, 0.26])
+
+	var hp_min := maxi(1, int(round(float(target_budget) * float(hp_r[0]) / float(w_hp))))
+	var hp_max := maxi(hp_min, int(round(float(target_budget) * float(hp_r[1]) / float(w_hp))))
+	var atk_min := maxi(1, int(round(float(target_budget) * float(atk_r[0]) / float(w_atk))))
+	var atk_max := maxi(atk_min, int(round(float(target_budget) * float(atk_r[1]) / float(w_atk))))
+	var def_min := maxi(0, int(round(float(target_budget) * float(def_r[0]) / float(w_def))))
+	var def_max := maxi(def_min, int(round(float(target_budget) * float(def_r[1]) / float(w_def))))
+
+	return {
+		"budget": target_budget,
+		"hp": [hp_min, hp_max],
+		"atk": [atk_min, atk_max],
+		"def": [def_min, def_max],
+	}
 
 
 static func generate_random_stats_for_archetype(archetype_code: String, star_level: int, rng: RandomNumberGenerator = null) -> Dictionary:
+	var rules := get_stat_rules()
+	var weights: Dictionary = rules.get("weights", {})
+	var w_atk := int(weights.get("atk", STAT_WEIGHT_ATK))
+	var w_def := int(weights.get("def", STAT_WEIGHT_DEF))
+	var tol := int(rules.get("budget_tolerance", STAT_BUDGET_TOLERANCE))
+
 	var spec := get_archetype_tier_spec(archetype_code, star_level)
 	var target_budget := int(spec["budget"])
 	var hp_range: Array = spec["hp"]
@@ -3094,9 +3082,9 @@ static func generate_random_stats_for_archetype(archetype_code: String, star_lev
 	var valid_combos: Array[Dictionary] = []
 	for atk in range(atk_min, atk_max + 1):
 		for def_val in range(def_min, def_max + 1):
-			var spent := atk * STAT_WEIGHT_ATK + def_val * STAT_WEIGHT_DEF
-			var lo_hp := maxi(hp_min, target_budget - STAT_BUDGET_TOLERANCE - spent)
-			var hi_hp := mini(hp_max, target_budget + STAT_BUDGET_TOLERANCE - spent)
+			var spent := atk * w_atk + def_val * w_def
+			var lo_hp := maxi(hp_min, target_budget - tol - spent)
+			var hi_hp := mini(hp_max, target_budget + tol - spent)
 			if lo_hp <= hi_hp:
 				valid_combos.append({
 					"atk": atk,
@@ -3118,10 +3106,9 @@ static func generate_random_stats_for_archetype(archetype_code: String, star_lev
 			"target_budget": target_budget,
 		}
 
-	# Fallback an toàn (không bao giờ xảy ra với bảng chuẩn): lấy điểm gần nhất với target_budget
 	var mid_atk := int(floor((atk_min + atk_max) * 0.5))
 	var mid_def := int(floor((def_min + def_max) * 0.5))
-	var fallback_hp := clampi(target_budget - mid_atk * STAT_WEIGHT_ATK - mid_def * STAT_WEIGHT_DEF, hp_min, hp_max)
+	var fallback_hp := clampi(target_budget - mid_atk * w_atk - mid_def * w_def, hp_min, hp_max)
 	return {
 		"hp": fallback_hp,
 		"atk": mid_atk,
@@ -3138,9 +3125,10 @@ func _get_selected_star_level() -> int:
 
 
 func _get_selected_archetype_code() -> String:
-	if _archetype_opt == null or _archetype_opt.selected < 0 or _archetype_opt.selected >= CREATURE_ARCHETYPES.size():
+	var archetypes := get_archetypes()
+	if _archetype_opt == null or _archetype_opt.selected < 0 or _archetype_opt.selected >= archetypes.size():
 		return "BALANCED"
-	return str(CREATURE_ARCHETYPES[_archetype_opt.selected]["code"])
+	return str(archetypes[_archetype_opt.selected].get("code", "BALANCED"))
 
 
 func _on_random_stats_pressed() -> void:

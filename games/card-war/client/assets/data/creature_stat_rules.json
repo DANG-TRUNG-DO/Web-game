@@ -1,0 +1,181 @@
+{
+  "version": 2,
+  "weights": {
+    "hp": 1,
+    "atk": 3,
+    "def": 4
+  },
+  "budget_tolerance": 3,
+  "star_budgets": {
+    "1": 100,
+    "2": 118,
+    "3": 140,
+    "4": 165,
+    "5": 195
+  },
+  "model_scale": {
+    "min": 1,
+    "max": 20,
+    "ladder": ["XXS", "XS", "S", "M", "L", "XL", "XXL", "XXXL"],
+    "aliases": {
+      "xxs": "XXS",
+      "xs": "XS",
+      "xsmall": "XS",
+      "tiny": "XS",
+      "s": "S",
+      "small": "S",
+      "nho": "S",
+      "m": "M",
+      "med": "M",
+      "medium": "M",
+      "vua": "M",
+      "l": "L",
+      "large": "L",
+      "lon": "L",
+      "xl": "XL",
+      "xlarge": "XL",
+      "ratlon": "XL",
+      "xxl": "XXL",
+      "xxlarge": "XXL",
+      "khonglo": "XXL",
+      "xxxl": "XXXL"
+    },
+    "single_size_fallback": {
+      "XXS": [1, 2],
+      "XS": [1, 3],
+      "S": [1, 5],
+      "M": [6, 10],
+      "L": [11, 15],
+      "XL": [16, 20],
+      "XXL": [18, 20],
+      "XXXL": [19, 20]
+    }
+  },
+  "rarities": {
+    "1": "THƯỜNG",
+    "2": "HIẾM",
+    "3": "SỬ THI",
+    "4": "HUYỀN THOẠI",
+    "5": "THẦN THOẠI"
+  },
+  "factions": {
+    "NGÔ": ["ngo", "corn", "bap"],
+    "LỬA": ["lua", "flame", "fire", "hoa"],
+    "ĐẦM LẦY": ["damlay", "dam_lay", "swamp", "bog"],
+    "ĐỒNG BẰNG": ["dongbang", "dong_bang", "plains", "plain", "meadow", "grass"],
+    "NƯỚC": ["nuoc", "water", "ocean", "sea", "aqua", "bien"],
+    "KẸO": ["keo", "candy", "candy_creature", "sweet", "sweets"]
+  },
+  "defaults": {
+    "model_suffix": "_x",
+    "description": "Đặt lên Land trống.",
+    "passiveCode": "NONE",
+    "skillCode": "NONE",
+    "skillCondition": "ALWAYS",
+    "anim_variant": 1
+  },
+  "extreme_modifiers": [
+    "super", "sieu", "allin", "all_in", "max", "full", "pure", "ultra", "mega", "extreme", "cucdoan", "cuc_doan"
+  ],
+  "archetypes": [
+    {
+      "code": "BALANCED",
+      "label": "Cân bằng (Balanced)",
+      "budget_multiplier": 1.0,
+      "aliases": ["balanced", "balance", "bal", "canbang", "can_bang", "allrounder", "normal", "default"],
+      "ratios": {
+        "hp": [0.40, 0.45],
+        "atk": [0.30, 0.37],
+        "def": [0.20, 0.26]
+      }
+    },
+    {
+      "code": "STRIKER",
+      "label": "Tấn công (Striker)",
+      "budget_multiplier": 1.0,
+      "aliases": ["striker", "atk", "attack", "cong", "tancong", "tan_cong", "dmg", "damage", "dps", "assassin", "satthu", "sat_thu"],
+      "ratios": {
+        "hp": [0.28, 0.34],
+        "atk": [0.51, 0.60],
+        "def": [0.08, 0.14]
+      }
+    },
+    {
+      "code": "TANK",
+      "label": "Phòng thủ giáp dày (Tank)",
+      "budget_multiplier": 1.0,
+      "aliases": ["tank", "def", "defense", "defence", "thu", "phongthu", "phong_thu", "giap", "armor", "guardian", "shield"],
+      "ratios": {
+        "hp": [0.38, 0.44],
+        "atk": [0.15, 0.22],
+        "def": [0.36, 0.44]
+      }
+    },
+    {
+      "code": "HP_TANK",
+      "label": "Nhiều máu (HP-Tank)",
+      "budget_multiplier": 1.0,
+      "aliases": ["hp_tank", "hptank", "hp", "mau", "nhieumau", "nhieu_mau", "juggernaut", "health", "vitality"],
+      "ratios": {
+        "hp": [0.55, 0.65],
+        "atk": [0.20, 0.28],
+        "def": [0.10, 0.18]
+      }
+    },
+    {
+      "code": "BRUISER",
+      "label": "Đấu sĩ (Bruiser)",
+      "budget_multiplier": 1.0,
+      "aliases": ["bruiser", "fighter", "dausi", "dau_si", "warrior", "brawler", "melee"],
+      "ratios": {
+        "hp": [0.44, 0.50],
+        "atk": [0.36, 0.44],
+        "def": [0.10, 0.16]
+      }
+    },
+    {
+      "code": "SUPPORT",
+      "label": "Hỗ trợ (Support -10%)",
+      "budget_multiplier": 0.9,
+      "aliases": ["support", "sup", "sp", "hotro", "ho_tro", "tech", "utility", "healer", "buff"],
+      "ratios": {
+        "hp": [0.42, 0.48],
+        "atk": [0.23, 0.31],
+        "def": [0.24, 0.32]
+      }
+    },
+    {
+      "code": "GLASS_CANNON",
+      "label": "[Cực đoan] Siêu Tấn công (Glass Cannon)",
+      "budget_multiplier": 1.0,
+      "aliases": ["glass_cannon", "glasscannon", "glass", "cannon", "phaothuytinh", "sieu_atk", "super_atk", "all_in_atk", "allin_atk", "max_atk", "full_atk", "sieu_cong", "sieu_tan_cong"],
+      "ratios": {
+        "hp": [0.16, 0.20],
+        "atk": [0.74, 0.82],
+        "def": [0.00, 0.06]
+      }
+    },
+    {
+      "code": "COLOSSUS",
+      "label": "[Cực đoan] Siêu Nhiều máu (Colossus)",
+      "budget_multiplier": 1.0,
+      "aliases": ["colossus", "meatshield", "sieu_hp", "super_hp", "all_in_hp", "allin_hp", "max_hp", "full_hp", "sieu_mau", "sieu_nhieu_mau"],
+      "ratios": {
+        "hp": [0.76, 0.84],
+        "atk": [0.12, 0.18],
+        "def": [0.00, 0.06]
+      }
+    },
+    {
+      "code": "FORTRESS",
+      "label": "[Cực đoan] Siêu Phòng thủ (Fortress)",
+      "budget_multiplier": 1.0,
+      "aliases": ["fortress", "ironwall", "phaodai", "sieu_def", "super_def", "all_in_def", "allin_def", "max_def", "full_def", "sieu_thu", "sieu_giap", "sieu_phong_thu"],
+      "ratios": {
+        "hp": [0.23, 0.29],
+        "atk": [0.08, 0.13],
+        "def": [0.60, 0.68]
+      }
+    }
+  ]
+}

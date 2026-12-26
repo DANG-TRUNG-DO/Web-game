@@ -557,7 +557,7 @@ func _test_card_creator_archetype_random_and_budget() -> void:
 	rng.seed = 20261225
 	var all_valid := true
 	var checked_count := 0
-	for arch in creator_script.CREATURE_ARCHETYPES:
+	for arch in creator_script.get_archetypes():
 		var code := str(arch["code"])
 		for star in range(1, 6):
 			var spec: Dictionary = creator_script.get_archetype_tier_spec(code, star)
@@ -596,7 +596,8 @@ func _test_card_creator_archetype_random_and_budget() -> void:
 	var r_atk := int(creator._atk_spin.value)
 	var r_def := int(creator._def_spin.value)
 	var r_budget: int = int(creator_script.compute_stat_budget(r_hp, r_atk, r_def))
-	_assert_true(r_hp >= 46 and r_hp <= 56 and r_atk >= 6 and r_atk <= 8 and r_def >= 30 and r_def <= 33, "Random 5★ Fortress ra đúng khoảng chỉ số")
+	var f5_spec: Dictionary = creator_script.get_archetype_tier_spec("FORTRESS", 5)
+	_assert_true(r_hp >= int(f5_spec["hp"][0]) and r_hp <= int(f5_spec["hp"][1]) and r_atk >= int(f5_spec["atk"][0]) and r_atk <= int(f5_spec["atk"][1]) and r_def >= int(f5_spec["def"][0]) and r_def <= int(f5_spec["def"][1]), "Random 5★ Fortress ra đúng khoảng chỉ số")
 	_assert_true(abs(r_budget - 195) <= 3, "Random 5★ Fortress đạt chuẩn Budget 195 ± 3")
 	_assert_true(creator._budget_lbl.text.begins_with("%d / 195đ" % r_budget), "Nhãn Budget hiển thị đúng điểm vừa random")
 
