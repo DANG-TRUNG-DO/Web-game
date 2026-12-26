@@ -8,10 +8,10 @@ extends SceneTree
 ##     --script <abs_path_to_this_script> -- <input_dir> [--dry-run] [--tolerance 0.24]
 
 const IMAGE_EXTS := ["png", "webp", "jpg", "jpeg"]
-const CORNER_START_RATIO := 0.74
+const CORNER_START_RATIO := 0.76
 const MAX_WATERMARK_AREA_RATIO := 0.045
-const MIN_WATERMARK_PIXELS := 8
-const ALPHA_THRESHOLD := 0.12
+const MIN_WATERMARK_PIXELS := 1
+const ALPHA_THRESHOLD := 0.015
 
 
 func _init() -> void:
@@ -60,27 +60,38 @@ func _run() -> void:
 		# Chạy thử tách nền viền (không lưu) để kiểm tra thành phần liên thông ở góc dưới bên phải
 		var probe_res := ImageBgRemover.process_image_with_meta(img, 0.16, true, ImageBgRemover.MODE_EDGE_FLOOD, [])
 		var probe_img: Image = probe_res.get("image", img)
-		var seeds := _detect_bottom_right_watermark_seeds(probe_img)
-		if seeds.is_empty():
+		var comps := _detect_bottom_right_watermark_components(probe_img)
+		if comps.is_empty():
 			continue
 
 		detected += 1
 		if dry_run:
-			print("[DETECTED] %s (%d corner component(s))" % [path, seeds.size()])
+			print("[DETECTED] %s (%d corner component(s))" % [path, comps.size()])
 			continue
 
 		# Áp dụng chính ImageBgRemover chế độ 3 (MODE_HYBRID_WAND) với các điểm Magic Wand tại logo Gemini
 		var current := probe_img
 		var total_erased := 0
 		for _pass in range(3):
-			var pass_seeds := _detect_bottom_right_watermark_seeds(current)
-			if pass_seeds.is_empty():
+			var pass_comps := _detect_bottom_right_watermark_components(current)
+			if pass_comps.is_empty():
 				break
+			var pass_seeds: Array[Vector2] = []
+			for c: Dictionary in pass_comps:
+				pass_seeds.append(c["center"] as Vector2)
 			var res := ImageBgRemover.process_image_with_meta(
 				current, tolerance, true, ImageBgRemover.MODE_HYBRID_WAND, pass_seeds
 			)
 			current = res.get("image", current)
 			total_erased += int(res.get("wand_erased_count", 0))
+			# Quét sạch phần viền mờ anti-aliasing còn sót lại trong cụm tách biệt ở góc dưới-phải
+			var residual_comps := _detect_bottom_right_watermark_components(current)
+			if not residual_comps.is_empty():
+				_erase_component_rects(current, residual_comps)
+				var recrop := ImageBgRemover.process_image_with_meta(
+					current, 0.16, true, ImageBgRemover.MODE_HYBRID_WAND, []
+				)
+				current = recrop.get("image", current)
 
 		var saved_ok := _save_image_same_format(current, path)
 		if saved_ok:
@@ -115,7 +126,7 @@ func _collect_model_files(dir_path: String, out: Array[String]) -> void:
 	da.list_dir_end()
 
 
-func _detect_bottom_right_watermark_seeds(img: Image) -> Array[Vector2]:
+func _detect_bottom_right_watermark_components(img: Image) -> Array[Dictionary]:
 	var w := img.get_width()
 	var h := img.get_height()
 	if w < 16 or h < 16:
@@ -127,7 +138,7 @@ func _detect_bottom_right_watermark_seeds(img: Image) -> Array[Vector2]:
 
 	var visited := PackedByteArray()
 	visited.resize(w * h)
-	var seeds: Array[Vector2] = []
+	var comps: Array[Dictionary] = []
 
 	for y in range(roi_y0, h):
 		for x in range(roi_x0, w):
@@ -162,7 +173,10 @@ func _detect_bottom_right_watermark_seeds(img: Image) -> Array[Vector2]:
 				if py < min_y: min_y = py
 				if py > max_y: max_y = py
 
-				for d: Vector2i in [Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(0, 1)]:
+				for d: Vector2i in [
+					Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(0, 1),
+					Vector2i(-1, -1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(1, 1),
+				]:
 					var nx: int = px + d.x
 					var ny: int = py + d.y
 					if nx < 0 or nx >= w or ny < 0 or ny >= h:
@@ -180,9 +194,26 @@ func _detect_bottom_right_watermark_seeds(img: Image) -> Array[Vector2]:
 				and min_x >= roi_x0 and min_y >= roi_y0:
 				var cx := clampf((sum_x / float(count)) / float(w), 0.0, 0.999)
 				var cy := clampf((sum_y / float(count)) / float(h), 0.0, 0.999)
-				seeds.append(Vector2(cx, cy))
+				comps.append({
+					"center": Vector2(cx, cy),
+					"rect": Rect2i(min_x, min_y, max_x - min_x + 1, max_y - min_y + 1),
+				})
 
-	return seeds
+	return comps
+
+
+func _erase_component_rects(img: Image, comps: Array[Dictionary]) -> void:
+	var w := img.get_width()
+	var h := img.get_height()
+	for c: Dictionary in comps:
+		var r: Rect2i = c["rect"]
+		var x0 := maxi(0, r.position.x - 2)
+		var y0 := maxi(0, r.position.y - 2)
+		var x1 := mini(w - 1, r.position.x + r.size.x + 1)
+		var y1 := mini(h - 1, r.position.y + r.size.y + 1)
+		for py in range(y0, y1 + 1):
+			for px in range(x0, x1 + 1):
+				img.set_pixel(px, py, Color(0.0, 0.0, 0.0, 0.0))
 
 
 func _save_image_same_format(img: Image, path: String) -> bool:
