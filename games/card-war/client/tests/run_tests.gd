@@ -617,12 +617,12 @@ func _test_water_candy_factions_and_20_scale_levels() -> void:
 	_assert_eq(SpellSpec.faction_label("CANDY"), "KẸO", "SpellSpec hiển thị nhãn CANDY -> KẸO")
 	_assert_true(CardUI.ELEMENT_ICON_PATHS.has("NƯỚC") and CardUI.ELEMENT_ICON_PATHS.has("KẸO"), "CardUI có cấu hình icon cho NƯỚC và KẸO")
 
-	# 2. Kiểm thử thang kích thước Model 20 mức (50% .. 200%)
-	_assert_eq(CreatureDef.MODEL_SCALE_STEPS, 20, "MODEL_SCALE_STEPS mở rộng thành 20 mức")
+	# 2. Kiểm thử thang kích thước Model 40 mức (50% .. 400%)
+	_assert_eq(CreatureDef.MODEL_SCALE_STEPS, 40, "MODEL_SCALE_STEPS mở rộng thành 40 mức")
 	_assert_true(is_equal_approx(CreatureDef.scale_level_to_factor(1), 0.5), "Mức 1 giữ nguyên 50% (0.5)")
-	_assert_true(is_equal_approx(CreatureDef.scale_level_to_factor(20), 2.0), "Mức 20 đạt 200% (2.0 — gấp đôi max cũ)")
-	var big_def := CreatureDef.from_dict({"code": "giant_candy", "name": "Kẹo Khổng Lồ", "faction": "KẸO", "modelScaleLevel": 20})
-	_assert_eq(big_def.model_scale_level, 20, "CreatureDef giữ nguyên mức scale 20")
+	_assert_true(is_equal_approx(CreatureDef.scale_level_to_factor(40), 4.0), "Mức 40 đạt 400% (4.0)")
+	var big_def := CreatureDef.from_dict({"code": "giant_candy", "name": "Kẹo Khổng Lồ", "faction": "KẸO", "modelScaleLevel": 40})
+	_assert_eq(big_def.model_scale_level, 40, "CreatureDef giữ nguyên mức scale 40")
 	_assert_eq(big_def.faction, "KẸO", "CreatureDef giữ nguyên hệ KẸO")
 
 	var session := GameSession.get_or_create()
@@ -632,9 +632,9 @@ func _test_water_candy_factions_and_20_scale_levels() -> void:
 	root.add_child(creator)
 	_assert_eq(creator._faction_opt.item_count, 6, "CardCreator có đủ 6 hệ (gồm NƯỚC và KẸO)")
 	_assert_eq(int(creator._model_scale_slider.min_value), 1, "Slider cỡ model bắt đầu từ mức 1")
-	_assert_eq(int(creator._model_scale_slider.max_value), 20, "Slider cỡ model mở rộng tới mức 20")
-	creator._model_scale_slider.value = 20
-	_assert_true(creator._model_scale_lbl.text.find("20/20") >= 0 and creator._model_scale_lbl.text.find("200%") >= 0, "Nhãn cỡ model hiển thị đúng Mức 20/20 (200%)")
+	_assert_eq(int(creator._model_scale_slider.max_value), 40, "Slider cỡ model mở rộng tới mức 40")
+	creator._model_scale_slider.value = 40
+	_assert_true(creator._model_scale_lbl.text.find("40/40") >= 0 and creator._model_scale_lbl.text.find("400%") >= 0, "Nhãn cỡ model hiển thị đúng Mức 40/40 (400%)")
 	creator.free()
 	session.set_roles(["PLAYER"])
 

@@ -1134,7 +1134,7 @@ func _build_creature_fields(parent: VBoxContainer) -> void:
 	r_budget.add_child(_budget_lbl)
 	_update_budget_display()
 
-	# Thang kích thước Model khi đặt xuống sân (20 mức: 1 = 50% .. 20 = 200%)
+	# Thang kích thước Model khi đặt xuống sân (40 mức: 1 = 50% .. 40 = 400%)
 	var r_scale := HBoxContainer.new()
 	r_scale.add_theme_constant_override("separation", 10)
 	parent.add_child(r_scale)

@@ -15,7 +15,7 @@
   },
   "model_scale": {
     "min": 1,
-    "max": 20,
+    "max": 40,
     "ladder": ["XXS", "XS", "S", "M", "L", "XL", "XXL", "XXXL"],
     "aliases": {
       "xxs": "XXS",
@@ -40,15 +40,16 @@
       "khonglo": "XXL",
       "xxxl": "XXXL"
     },
-    "single_size_fallback": {
+    "auto_range": [6, 11],
+    "band_ranges": {
       "XXS": [1, 2],
-      "XS": [1, 3],
-      "S": [1, 5],
-      "M": [6, 10],
-      "L": [11, 15],
-      "XL": [16, 20],
-      "XXL": [18, 20],
-      "XXXL": [19, 20]
+      "XS": [1, 4],
+      "S": [2, 6],
+      "M": [7, 12],
+      "L": [13, 18],
+      "XL": [23, 29],
+      "XXL": [30, 35],
+      "XXXL": [36, 40]
     }
   },
   "rarities": {

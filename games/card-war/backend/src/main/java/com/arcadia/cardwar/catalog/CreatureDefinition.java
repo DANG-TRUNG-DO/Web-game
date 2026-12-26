@@ -154,7 +154,7 @@ public class CreatureDefinition {
     public void setSkillSpec(Map<String, Object> skillSpec) { this.skillSpec = skillSpec != null ? new LinkedHashMap<>(skillSpec) : new LinkedHashMap<>(); }
     public void setPassiveSpec(Map<String, Object> passiveSpec) { this.passiveSpec = passiveSpec != null ? new LinkedHashMap<>(passiveSpec) : new LinkedHashMap<>(); }
     public void setArtworkPath(String artworkPath) { this.artworkPath = artworkPath; }
-    public void setModelScaleLevel(int modelScaleLevel) { this.modelScaleLevel = Math.max(1, Math.min(10, modelScaleLevel)); }
+    public void setModelScaleLevel(int modelScaleLevel) { this.modelScaleLevel = Math.max(1, Math.min(40, modelScaleLevel)); }
     public void setAnimIdle(int animIdle) { this.animIdle = Math.max(1, Math.min(9, animIdle)); }
     public void setAnimAttack(int animAttack) { this.animAttack = Math.max(1, Math.min(9, animAttack)); }
     public void setAnimHit(int animHit) { this.animHit = Math.max(1, Math.min(9, animHit)); }

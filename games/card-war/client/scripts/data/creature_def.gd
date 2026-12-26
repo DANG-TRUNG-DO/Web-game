@@ -13,12 +13,12 @@ extends Resource
 @export var rarity: String = "THƯỜNG"
 @export var sprite_key: String = ""
 @export var artwork_path: String = ""
-## Độ lớn model khi đặt xuống sân: thang 1..20 (1 = 50% kích thước chuẩn, 20 = 200% — gấp đôi mức max cũ).
-@export_range(1, 20) var model_scale_level: int = 7
+## Độ lớn model khi đặt xuống sân: thang 1..40 (1 = 50% kích thước chuẩn, 40 = 400%).
+@export_range(1, 40) var model_scale_level: int = 7
 
 const MIN_MODEL_SCALE_FACTOR := 0.5
-const MAX_MODEL_SCALE_FACTOR := 2.0
-const MODEL_SCALE_STEPS := 20
+const MAX_MODEL_SCALE_FACTOR := 4.0
+const MODEL_SCALE_STEPS := 40
 const DEFAULT_MODEL_SCALE_LEVEL := 7
 const ANIM_VARIANT_COUNT := 9
 const SKILL_ANIM_VARIANT_COUNT := 3

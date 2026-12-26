@@ -133,31 +133,24 @@ def parse_archetype_tag(tag: str, rules: dict):
     return None
 
 
-def compute_dynamic_size_ranges(used_bands: list[str], rules: dict) -> dict[str, tuple[int, int]]:
-    ladder = rules["model_scale"]["ladder"]
+def compute_size_ranges(used_bands: list[str], rules: dict) -> dict[str, tuple[int, int]]:
+    ms = rules["model_scale"]
+    ladder = ms["ladder"]
     ordered = [b for b in ladder if b in set(used_bands)]
     if not ordered:
         return {}
-    if len(ordered) == 1:
-        b = ordered[0]
-        lo, hi = rules["model_scale"]["single_size_fallback"].get(b, [6, 10])
-        return {b: (int(lo), int(hi))}
 
-    s_min = int(rules["model_scale"]["min"])
-    s_max = int(rules["model_scale"]["max"])
-    total = s_max - s_min + 1
-    n = len(ordered)
-    base_span = total // n
-    remainder = total % n
+    s_min = int(ms["min"])
+    s_max = int(ms["max"])
+    band_ranges = ms.get("band_ranges") or ms.get("single_size_fallback") or {}
+    default_lo, default_hi = ms.get("auto_range", [6, 11])
 
     ranges = {}
-    cur = s_min
-    for idx, band in enumerate(ordered):
-        span = base_span + (1 if idx < remainder else 0)
-        lo = cur
-        hi = cur + span - 1
+    for band in ordered:
+        lo, hi = band_ranges.get(band, [default_lo, default_hi])
+        lo = max(s_min, min(s_max, int(lo)))
+        hi = max(lo, min(s_max, int(hi)))
         ranges[band] = (lo, hi)
-        cur = hi + 1
     return ranges
 
 
@@ -372,7 +365,7 @@ def main():
                 "faction": faction or "ĐỒNG BẰNG",
             })
 
-    dynamic_size_ranges = compute_dynamic_size_ranges(used_size_bands, rules)
+    dynamic_size_ranges = compute_size_ranges(used_bands=used_size_bands, rules=rules)
 
     seed = args.seed
     if seed == 0:
@@ -409,7 +402,8 @@ def main():
         size_spec = rec["size_spec"]
         if size_spec is None:
             size_label = "AUTO"
-            scale_level = rng.randint(6, 12)
+            auto_lo, auto_hi = rules["model_scale"].get("auto_range", [6, 11])
+            scale_level = rng.randint(int(auto_lo), int(auto_hi))
         elif size_spec[0] == "FIXED":
             size_label = f"LV{size_spec[1]}"
             scale_level = int(size_spec[1])

@@ -1,7 +1,7 @@
 ---
 name: card-war-creature-importer
 description: >-
-  Import formatted Card War creature image folders (any folder order, dynamic size bands 1..20,
+  Import formatted Card War creature image folders (any folder order, tiered size bands 1..40,
   fuzzy 9-archetype inference, AI-assisted Vietnamese naming from image content + filename,
   automatic Gemini watermark cleanup via ImageBgRemover Mode 3 Hybrid+Magic Wand) into
   custom_cards_bundle.json, Flyway SQL migration, and cardwar_db.
@@ -11,13 +11,13 @@ description: >-
 
 # Card War Creature Importer Skill
 
-Quy trình tự động tạo hàng loạt thẻ Quái Vật (Creatures) cho **Card War** từ thư mục ảnh `formatted/`, không phụ thuộc thứ tự thư mục con, tự động chia dải kích thước `1..20`, suy luận mờ 9 nhóm nhân vật, đặt tên tiếng Việt dựa trên **cả tên file lẫn nội dung ảnh thật**, và tự động làm sạch logo Gemini ở góc dưới-phải ảnh model (`*_x.*`) bằng chính `ImageBgRemover` chế độ 3 (`MODE_HYBRID_WAND`).
+Quy trình tự động tạo hàng loạt thẻ Quái Vật (Creatures) cho **Card War** từ thư mục ảnh `formatted/`, không phụ thuộc thứ tự thư mục con, ánh xạ dải kích thước phân tầng `1..40` (`S/M/L` giữ cỡ vừa `59%–203%`, `XL/XXL/XXXL` vọt lên `247%–400%`), suy luận mờ 9 nhóm nhân vật, đặt tên tiếng Việt dựa trên **cả tên file lẫn nội dung ảnh thật**, và tự động làm sạch logo Gemini ở góc dưới-phải ảnh model (`*_x.*`) bằng chính `ImageBgRemover` chế độ 3 (`MODE_HYBRID_WAND`).
 
 ---
 
 ## Cấu trúc file & Nguồn chân lý duy nhất (Single Source of Truth)
 * `games/card-war/client/assets/data/creature_stat_rules.json` — **Nguồn chân lý duy nhất (SSOT)** được dùng chung bởi cả **Game (`card_creator.gd`)** và **Skill (`import_creatures.py`)**: chứa trọng số `1:3:4`, dung sai `±3`, 1 dòng `star_budgets` (`1★..5★`), 6 hệ, `size_ladder`, và 9 nhóm nhân vật theo `% tỷ trọng` + alias. Khi muốn đổi khoảng cách Budget giữa các sao, sửa tỷ trọng nhóm, hay thêm nhóm/hệ mới → chỉ sửa đúng 1 file này.
-* `scripts/import_creatures.py` — Đọc trực tiếp `creature_stat_rules.json`, parse không phụ thuộc thứ tự folder + chia dải Size động `1..20` + suy luận mờ 9 nhóm + sinh `custom_cards_bundle.json` & Flyway migration `V<next>__add_<slug>_creatures.sql`.
+* `scripts/import_creatures.py` — Đọc trực tiếp `creature_stat_rules.json`, parse không phụ thuộc thứ tự folder + ánh xạ Size phân tầng `1..40` (`band_ranges`) + suy luận mờ 9 nhóm + sinh `custom_cards_bundle.json` & Flyway migration `V<next>__add_<slug>_creatures.sql`.
 * `scripts/clean_gemini_watermark.gd` — Script Godot Headless tự động phát hiện cụm logo Gemini tách biệt ở góc dưới-phải của ảnh model (`*_x.*`) và xóa bằng `ImageBgRemover` chế độ 3 (`MODE_HYBRID_WAND`).
 
 ---
@@ -34,7 +34,9 @@ python .agents/skills/card-war-creature-importer/scripts/import_creatures.py `
 
 Kiểm tra output:
 1. **Thứ tự folder bất kỳ:** Script tự đọc toàn bộ tên thư mục cha thành tập hợp tag (sao, size, nhóm, hệ).
-2. **Chia dải Size động `1..20`:** Script tự đếm các mức Size thực tế xuất hiện trong đợt import (ví dụ 3 mức `S/M/L` → `1–7 / 8–14 / 15–20`; 4 mức `S/M/L/XL` → `1–5 / 6–10 / 11–15 / 16–20`; 6 mức `XS..XXL` → chia đều `1..20`).
+2. **Ánh xạ dải Size phân tầng `1..40` (`band_ranges` trong `creature_stat_rules.json`):**
+   - Nhóm thường giữ cỡ vừa phải (`50%–203%`): `XXS` (`1–2`), `XS` (`1–4`), `S` (`2–6` ≈ `59%–95%`), `M` (`7–12` ≈ `104%–149%`), `L` (`13–18` ≈ `158%–203%`), `AUTO` (`6–11` ≈ `95%–140%`).
+   - Nhóm khổng lồ vọt lên `247%–400%`: `XL` (`23–29` ≈ `247%–301%`), `XXL` (`30–35` ≈ `310%–355%`), `XXXL` (`36–40` ≈ `364%–400%`).
 3. **Nếu có `unknown_tags`:** Agent tự suy luận ngữ nghĩa sang `star`, `size`, `archetype` (1 trong 9 mã: `BALANCED`, `STRIKER`, `TANK`, `HP_TANK`, `BRUISER`, `SUPPORT`, `GLASS_CANNON`, `COLOSSUS`, `FORTRESS`), hoặc `faction`, rồi ghi file `<SCRATCH_DIR>/tag_overrides.json` dạng:
    ```json
    { "bao_cat": { "type": "archetype", "value": "COLOSSUS" } }
