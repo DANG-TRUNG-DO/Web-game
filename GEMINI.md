@@ -2,11 +2,15 @@
 
 This repository is the **Arcadia Gaming Platform** monorepo: a Senior-grade multi-game browser gaming platform (`webplatform/`) and its first independent 2D Cartoon game, **Card War** (`games/card-war/`).
 
-Before making architectural or implementation changes, read the relevant specification:
+Before making architectural or implementation changes, read the relevant specification and navigation docs:
+- **Code Graph (START HERE to locate files & dependencies):** `docs/CODE_GRAPH.md`
+- **Domain Invariants (Combat rules, schemas, constraints):** `docs/DOMAIN_INVARIANTS.md`
+- **Architecture Decisions (WHY key choices were made):** `docs/adr/`
+- **Track-Scoped Guides:** `webplatform/GEMINI.md` (Track A), `games/card-war/GEMINI.md` (Track B)
 - **Master Spec & Contracts:** `ARCADIA_REQUIREMENTS.md`
 - **Track A (Web Platform):** `webplatform/REQUIREMENTS.md`, `webplatform/PLAN.md`
 - **Track B (Card War):** `games/card-war/REQUIREMENTS.md`, `games/card-war/PLAN.md`
-- **Frozen Contracts:** `contracts/openapi/platform-public.yaml`, `contracts/openapi/platform-internal.yaml`, `contracts/game-sdk/postmessage-v1.md`
+- **Frozen Contracts:** `contracts/openapi/platform-public.yaml`, `contracts/openapi/platform-internal.yaml`, `contracts/game-sdk/postmessage-v1.md`, `contracts/card-war/combat-test-vectors.json`
 
 ---
 
@@ -90,3 +94,17 @@ docker compose -f games/card-war/docker-compose.yml up -d
   - Concurrency/Security tests: atomic ticket redemption race test, replay attack test, Optimistic Locking conflict test, Idempotency duplicate-submit test.
   - Architecture tests: ArchUnit in `webplatform/backend`.
 - **Phased Infrastructure:** Do not introduce Redis, Kafka, or OpenTelemetry/Grafana ahead of their designated phases in `PLAN.md`.
+
+---
+
+## 6. Agent Context Maintenance Policy (When to Update Docs)
+
+Before finishing a task, evaluate whether any of the triggers below were touched. **Do NOT touch context docs** for routine bug fixes, UI/CSS/VFX tweaks, internal refactors within an existing package, or standard card/creature/map data additions (except running `sync-code-graph.ps1 -Update` if a Flyway migration was added).
+
+| Change Trigger | Required Action |
+| :--- | :--- |
+| Added/deleted source files, Flyway migrations, or changed cross-module imports | Run `.\scripts\sync-code-graph.ps1 -Update`. |
+| Added/removed a module, service, package, or Godot scene | Also update the Mermaid graph / routing table in `docs/CODE_GRAPH.md`. |
+| Changed combat rules, status effects, `SpellSpec` schema, or security/concurrency invariants | Update `docs/DOMAIN_INVARIANTS.md`. |
+| Made a major architectural decision or reversed an existing ADR | Add a new `docs/adr/00X-<slug>.md` and link it in `docs/adr/README.md` (never edit old ADRs). |
+| Changed ports, tool paths, or build/test commands | Update the relevant `GEMINI.md` (`webplatform/GEMINI.md`, `games/card-war/GEMINI.md`, or root). |
