@@ -133,6 +133,8 @@ func _build_layout() -> void:
 	for i in range(GameState.LAND_COUNT):
 		var e_slot := LandSlot.new()
 		e_slot.setup(GameState.TEAM_ENEMY, i)
+		e_slot.arena_view = _arena_view
+		e_slot.is_3d_overlay_mode = _arena_view.is_3d_mode()
 		e_slot.set_map_slot_style("none" if _arena_view.is_3d_mode() else _active_map.slot_style)
 		e_slot.land_clicked.connect(_on_land_clicked)
 		_slots_layer.add_child(e_slot)
@@ -140,6 +142,8 @@ func _build_layout() -> void:
 
 		var p_slot := LandSlot.new()
 		p_slot.setup(GameState.TEAM_PLAYER, i)
+		p_slot.arena_view = _arena_view
+		p_slot.is_3d_overlay_mode = _arena_view.is_3d_mode()
 		p_slot.set_map_slot_style("none" if _arena_view.is_3d_mode() else _active_map.slot_style)
 		p_slot.creature_card_dropped.connect(_on_creature_card_dropped_on_land)
 		p_slot.land_clicked.connect(_on_land_clicked)
@@ -332,7 +336,9 @@ func _build_layout() -> void:
 	_build_graveyard_modal()
 
 
-func _create_arena_view(_map_def: BattlefieldMapDef) -> ArenaView:
+func _create_arena_view(map_def: BattlefieldMapDef) -> ArenaView:
+	if map_def != null and map_def.is_3d():
+		return Arena3DView.new()
 	return Arena2DView.new()
 
 
@@ -357,12 +363,16 @@ func _apply_arena_slot_rects() -> void:
 		_enemy_land_slots[i].position = e_rect.position
 		_enemy_land_slots[i].size = e_rect.size
 		_enemy_land_slots[i].z_index = _arena_view.get_slot_z_index(GameState.TEAM_ENEMY, i)
+		_enemy_land_slots[i].is_3d_overlay_mode = is_3d
+		_enemy_land_slots[i].hit_polygon_local = _arena_view.get_slot_hit_polygon(GameState.TEAM_ENEMY, i)
 		_enemy_land_slots[i].set_map_slot_style("none" if is_3d else _active_map.slot_style)
 	for i in range(mini(GameState.LAND_COUNT, _player_land_slots.size())):
 		var p_rect := _arena_view.get_slot_screen_rect(GameState.TEAM_PLAYER, i)
 		_player_land_slots[i].position = p_rect.position
 		_player_land_slots[i].size = p_rect.size
 		_player_land_slots[i].z_index = _arena_view.get_slot_z_index(GameState.TEAM_PLAYER, i)
+		_player_land_slots[i].is_3d_overlay_mode = is_3d
+		_player_land_slots[i].hit_polygon_local = _arena_view.get_slot_hit_polygon(GameState.TEAM_PLAYER, i)
 		_player_land_slots[i].set_map_slot_style("none" if is_3d else _active_map.slot_style)
 
 

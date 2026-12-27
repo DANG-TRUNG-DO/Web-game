@@ -391,4 +391,39 @@ static func create_default_maps() -> Array[BattlefieldMapDef]:
 		{"id": "c_peek", "asset_key": "mp_peek", "asset_path": MP_ROOT + "/ui/decor/peek.png", "x": 0.95, "y": 0.88, "w": 0.07, "h": 0.11, "rotation_deg": -8.0, "alpha": 0.95, "tint": "#ffffff", "layer": "BACK"},
 	]
 
-	return [m1, m2]
+	# Bản đồ 3: Vương Quốc Kẹo (2D) — Bản đồ 2D độc lập sử dụng ảnh Candy 2D
+	var m3 := BattlefieldMapDef.new()
+	m3.code = "map_candy_2d"
+	m3.name = "Vương Quốc Kẹo (2D)"
+	m3.is_default = false
+	m3.is_builtin = true
+	m3.render_mode = "2D"
+	m3.enemy_bg_color = "#f2a7c3"
+	m3.player_bg_color = "#f7c4d6"
+	m3.divider_color = "#ffe680"
+	m3.bg_overlay_asset = "none"
+	m3.background_image_path = "res://assets/lane/candy/candy1.png"
+	m3.slot_style = "none"
+	m3.slot_size_level = 7
+	m3.perspective_tilt = 0.28
+	m3.perspective_height = 0.68
+	m3.perspective_bottom = 0.90
+	m3.apply_slot_preset("classic")
+
+	# Bản đồ 4: Vương Quốc Kẹo (3D) — Bản đồ 3D độc lập hoàn toàn với bản 2D
+	var m4 := BattlefieldMapDef.new()
+	m4.code = "map_candy_3d"
+	m4.name = "Vương Quốc Kẹo (3D)"
+	m4.is_default = false
+	m4.is_builtin = true
+	m4.render_mode = "3D"
+	m4.slot_style = "none"
+	m4.arena3d = {
+		"scenePath": "res://arena3d/candy/candy_arena.tscn",
+		"packUrl": "/packs/arena3d_candy_v1.pck",
+		"cameraPreset": "bounded_orbit_42",
+		"defaultQuality": "HIGH",
+	}
+	m4.apply_slot_preset("classic")
+
+	return [m1, m2, m3, m4]

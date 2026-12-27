@@ -32,6 +32,9 @@ var _last_skill_ready_visual: int = -1 # -1 unset, 0 false, 1 true
 var _map_slot_style: StyleBox = null
 var _is_highlighted: bool = false
 var _idle_land_style: StyleBoxFlat = null
+var arena_view: ArenaView = null
+var is_3d_overlay_mode: bool = false
+var hit_polygon_local: PackedVector2Array = PackedVector2Array()
 
 static var _cached_transparent_style: StyleBoxFlat = null
 static var _cached_skill_norm: StyleBoxFlat = null
@@ -194,6 +197,8 @@ func bind_creature(inst: CreatureInstance, display_snapshot: Dictionary = {}) ->
 	if team == GameState.TEAM_PLAYER and _action_bar != null:
 		_action_bar.visible = true
 		_center_action_bar()
+	if arena_view != null:
+		arena_view.set_land_occupied(team, land_index, true)
 	return creature_node
 
 
@@ -207,6 +212,8 @@ func clear_creature() -> void:
 	_empty_label.visible = false
 	if _action_bar != null:
 		_action_bar.visible = false
+	if arena_view != null:
+		arena_view.set_land_occupied(team, land_index, false)
 
 
 func bind_land_state(land_state: LandState) -> void:
@@ -217,6 +224,8 @@ func bind_land_state(land_state: LandState) -> void:
 
 
 func bind_land_statuses_raw(raw_statuses: Array) -> void:
+	if arena_view != null:
+		arena_view.set_land_statuses(team, land_index, raw_statuses)
 	if _land_status_bar == null:
 		return
 	for ch in _land_status_bar.get_children():
@@ -422,6 +431,11 @@ func set_map_slot_style(style_code: String) -> void:
 
 func set_land_highlight(active: bool, color: Color = Color(0.32, 0.92, 0.50)) -> void:
 	_is_highlighted = active
+	if arena_view != null:
+		arena_view.set_land_highlight(team, land_index, active, color)
+	if is_3d_overlay_mode:
+		_set_transparent_style()
+		return
 	if active:
 		# Chỉ hiển thị khung ô đặt thẻ khi người chơi đang chọn / kéo thả thẻ bài xuống sân
 		if _map_slot_style != null:
@@ -434,6 +448,9 @@ func set_land_highlight(active: bool, color: Color = Color(0.32, 0.92, 0.50)) ->
 
 func _apply_idle_or_transparent_style() -> void:
 	if _bg_panel == null:
+		return
+	if is_3d_overlay_mode:
+		_set_transparent_style()
 		return
 	if _idle_land_style != null:
 		_bg_panel.add_theme_stylebox_override("panel", _idle_land_style)
@@ -494,9 +511,22 @@ func set_drag_hover(active: bool) -> void:
 	if _drag_hovering == active:
 		return
 	_drag_hovering = active
+	if arena_view != null:
+		arena_view.set_land_hover(team, land_index, active)
 	if is_inside_tree():
 		var tw := create_tween()
 		tw.tween_property(self, "scale", Vector2(1.04, 1.04) if active else Vector2.ONE, 0.08).set_ease(Tween.EASE_OUT)
+
+
+func _has_point(point: Vector2) -> bool:
+	if is_3d_overlay_mode and hit_polygon_local.size() >= 3:
+		if Geometry2D.is_point_in_polygon(point, hit_polygon_local):
+			return true
+		if is_instance_valid(creature_node):
+			var compact := Rect2(Vector2(size.x * 0.14, size.y * 0.16), Vector2(size.x * 0.72, size.y * 0.84))
+			return compact.has_point(point)
+		return false
+	return Rect2(Vector2.ZERO, size).has_point(point)
 
 
 func _gui_input(event: InputEvent) -> void:

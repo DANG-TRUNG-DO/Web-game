@@ -1,0 +1,355 @@
+class_name Arena3DView
+extends ArenaView
+
+## Cài đặt ArenaView cho Battle Map 3D.
+## Vẽ thế giới 3D trong SubViewport phía sau, chiếu 10 LandAnchor 3D sang tọa độ 2D màn hình
+## (căn chân Foot-Pivot khớp tâm bệ 3D), tính đa giác hitbox hình thang cho LandSlot,
+## quản lý Camera Bounded Orbit (chuột phải kéo xoay & tự trượt về mặc định, cuộn chuột giữ Zoom + nút Reset).
+
+var _vp_container: SubViewportContainer = null
+var _viewport: SubViewport = null
+var _arena_scene: Arena3DSceneBase = null
+var _back_layer: Control = null
+var _front_layer: Control = null
+
+var _cam_hud: PanelContainer = null
+var _zoom_lbl: Label = null
+var _reset_btn: Button = null
+
+var _is_rmb_dragging: bool = false
+var _last_vp_size: Vector2 = Vector2.ZERO
+var _cached_rects: Dictionary = {}
+var _cached_polys: Dictionary = {}
+var _cached_scales: Dictionary = {}
+var _cached_z: Dictionary = {}
+var _needs_reproject: bool = true
+
+
+func _init() -> void:
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	_vp_container = SubViewportContainer.new()
+	_vp_container.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_vp_container.stretch = true
+	_vp_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_vp_container)
+
+	_viewport = SubViewport.new()
+	_viewport.handle_input_locally = false
+	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_viewport.msaa_3d = Viewport.MSAA_2X
+	_vp_container.add_child(_viewport)
+
+	_back_layer = Control.new()
+	_back_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_back_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_back_layer)
+
+	_front_layer = Control.new()
+	_front_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_front_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_front_layer)
+
+	_build_camera_hud()
+
+
+func _build_camera_hud() -> void:
+	_cam_hud = PanelContainer.new()
+	_cam_hud.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_cam_hud.offset_left = -246
+	_cam_hud.offset_right = -14
+	_cam_hud.offset_top = -152
+	_cam_hud.offset_bottom = -118
+	_cam_hud.z_index = 40
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.12, 0.08, 0.16, 0.74)
+	st.border_color = Color(1.0, 0.86, 0.56, 0.70)
+	st.set_border_width_all(1)
+	st.set_corner_radius_all(10)
+	st.content_margin_left = 10
+	st.content_margin_right = 8
+	st.content_margin_top = 4
+	st.content_margin_bottom = 4
+	_cam_hud.add_theme_stylebox_override("panel", st)
+	_front_layer.add_child(_cam_hud)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	_cam_hud.add_child(row)
+
+	_zoom_lbl = Label.new()
+	_zoom_lbl.text = "Zoom: 100% (mặc định)"
+	_zoom_lbl.add_theme_font_size_override("font_size", 11)
+	_zoom_lbl.add_theme_color_override("font_color", Color(1.0, 0.96, 0.86))
+	_zoom_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(_zoom_lbl)
+
+	_reset_btn = Button.new()
+	_reset_btn.text = "Reset (R)"
+	_reset_btn.tooltip_text = "Chuột phải kéo để xoay | Cuộn chuột để Zoom | Phím R để đưa về 100%"
+	_reset_btn.custom_minimum_size = Vector2(68, 22)
+	_reset_btn.add_theme_font_size_override("font_size", 10)
+	_reset_btn.pressed.connect(reset_camera)
+	row.add_child(_reset_btn)
+
+
+func setup(p_map_def: BattlefieldMapDef) -> void:
+	super.setup(p_map_def)
+	_load_arena_scene()
+
+
+func _load_arena_scene() -> void:
+	if _arena_scene != null:
+		_arena_scene.queue_free()
+		_arena_scene = null
+	var scene_path := map_def.get_arena3d_scene_path() if map_def != null else ""
+	if scene_path.is_empty() or not ResourceLoader.exists(scene_path):
+		scene_path = "res://arena3d/greybox/greybox_arena.tscn"
+	var packed := load(scene_path) as PackedScene
+	if packed == null:
+		push_warning("[Arena3DView] Không nạp được scene 3D: %s" % scene_path)
+		return
+	var inst := packed.instantiate()
+	if inst is Arena3DSceneBase:
+		_arena_scene = inst as Arena3DSceneBase
+	else:
+		push_warning("[Arena3DView] Scene 3D không kế thừa Arena3DSceneBase: %s" % scene_path)
+		inst.queue_free()
+		return
+	_viewport.add_child(_arena_scene)
+	_arena_scene.camera_changed.connect(_on_camera_changed)
+	_arena_scene.apply_quality_tier(quality_tier)
+	_needs_reproject = true
+
+
+func is_3d_mode() -> bool:
+	return _arena_scene != null
+
+
+func get_back_layer() -> Control:
+	return _back_layer
+
+
+func get_front_layer() -> Control:
+	return _front_layer
+
+
+func set_quality(tier: int) -> void:
+	super.set_quality(tier)
+	if _vp_container != null:
+		match quality_tier:
+			QUALITY_LOW:
+				_vp_container.stretch_shrink = 2
+				_viewport.msaa_3d = Viewport.MSAA_DISABLED
+			QUALITY_MEDIUM:
+				_vp_container.stretch_shrink = 1
+				_viewport.msaa_3d = Viewport.MSAA_DISABLED
+			_:
+				_vp_container.stretch_shrink = 1
+				_viewport.msaa_3d = Viewport.MSAA_2X
+	if _arena_scene != null:
+		_arena_scene.apply_quality_tier(quality_tier)
+	_needs_reproject = true
+
+
+func refresh_layout() -> void:
+	if _arena_scene == null or size.x <= 4.0 or size.y <= 4.0:
+		return
+	if not _last_vp_size.is_equal_approx(size):
+		_last_vp_size = size
+		var scale_div := maxi(1, _vp_container.stretch_shrink)
+		var vp_sz := Vector2(maxf(16.0, size.x / float(scale_div)), maxf(16.0, size.y / float(scale_div)))
+		_arena_scene.auto_frame_for_viewport(vp_sz, safe_top_px / float(scale_div), (safe_bottom_px + 28.0) / float(scale_div))
+	_reproject_all_slots()
+
+
+func _on_camera_changed() -> void:
+	_needs_reproject = true
+	_update_zoom_hud()
+
+
+func _process(_delta: float) -> void:
+	if _needs_reproject and _arena_scene != null and size.x > 4.0 and size.y > 4.0:
+		_reproject_all_slots()
+		slot_layout_changed.emit()
+
+
+func _input(event: InputEvent) -> void:
+	if _arena_scene == null or not is_visible_in_tree():
+		return
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_RIGHT:
+			if mb.pressed:
+				_is_rmb_dragging = true
+				_arena_scene.begin_orbit_drag()
+			else:
+				if _is_rmb_dragging:
+					_is_rmb_dragging = false
+					_arena_scene.end_orbit_drag()
+		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_arena_scene.adjust_zoom(-0.06)
+			_update_zoom_hud()
+		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_arena_scene.adjust_zoom(0.06)
+			_update_zoom_hud()
+	elif event is InputEventMouseMotion and _is_rmb_dragging:
+		var mm := event as InputEventMouseMotion
+		_arena_scene.orbit_drag(mm.relative)
+	elif event is InputEventKey:
+		var k := event as InputEventKey
+		if k.pressed and not k.echo and k.keycode == KEY_R:
+			reset_camera()
+
+
+func set_orbit_angles_immediate(yaw_deg: float, pitch_deg: float, zoom_val: float) -> void:
+	if _arena_scene != null:
+		_arena_scene.set_orbit_angles_immediate(yaw_deg, pitch_deg, zoom_val)
+		_reproject_all_slots()
+		_update_zoom_hud()
+		slot_layout_changed.emit()
+
+
+func reset_camera() -> void:
+	if _arena_scene != null:
+		_arena_scene.reset_camera()
+		_update_zoom_hud()
+
+
+func get_camera_zoom_ratio() -> float:
+	return _arena_scene.get_zoom_ratio() if _arena_scene != null else 1.0
+
+
+func _update_zoom_hud() -> void:
+	if _zoom_lbl == null:
+		return
+	var pct := int(round(get_camera_zoom_ratio() * 100.0))
+	if abs(pct - 100) <= 2:
+		_zoom_lbl.text = "Zoom: 100% (mặc định)"
+	else:
+		_zoom_lbl.text = "Zoom: %d%% (chuẩn 100%%)" % pct
+
+
+func _reproject_all_slots() -> void:
+	_needs_reproject = false
+	_cached_rects.clear()
+	_cached_polys.clear()
+	_cached_scales.clear()
+	_cached_z.clear()
+	if _arena_scene == null:
+		return
+	var cam := _arena_scene.get_camera()
+	if cam == null:
+		return
+	var vp_scale := float(maxi(1, _vp_container.stretch_shrink))
+
+	# Tính khoảng cách tới camera để sort Z-index động (hàng gần luôn vẽ đè hàng xa)
+	var depth_entries: Array[Dictionary] = []
+	var player_ref_h := 1.0
+
+	for team in [GameState.TEAM_PLAYER, GameState.TEAM_ENEMY]:
+		for i in range(GameState.LAND_COUNT):
+			var key := "%s_%d" % [team, i]
+			var anchor := _arena_scene.get_anchor(team, i)
+			if anchor == null:
+				continue
+			var foot_vp := cam.unproject_position(anchor.global_position) * vp_scale
+			var head_vp := cam.unproject_position(anchor.global_position + Vector3.UP * _arena_scene.creature_ref_height) * vp_scale
+			var creature_h := clampf(foot_vp.y - head_vp.y, 44.0, size.y * 0.42)
+			if team == GameState.TEAM_PLAYER and i == 2:
+				player_ref_h = maxf(1.0, creature_h)
+
+			# Căn chân (Foot-Pivot): trong LandSlot + CreatureNode, đáy model nằm ở (slot_h - 86) cho Player và (slot_h - 71) cho Enemy
+			var foot_bottom_pad := 86.0 if team == GameState.TEAM_PLAYER else 71.0
+			var slot_h := maxf(110.0, creature_h + foot_bottom_pad + 8.0)
+			var slot_w := maxf(90.0, creature_h * BattlefieldMapDef.SLOT_ASPECT_W_OVER_H + 28.0)
+			var slot_x := foot_vp.x - slot_w * 0.5
+			var slot_y := foot_vp.y - (slot_h - foot_bottom_pad)
+			var rect := Rect2(Vector2(slot_x, slot_y), Vector2(slot_w, slot_h))
+			_cached_rects[key] = rect
+			_cached_scales[key] = creature_h
+
+			# Chiếu 4 góc bệ 3D để tạo đa giác hitbox hình thang khớp mặt sàn
+			var pad := _arena_scene.get_pad(team, i)
+			var poly := PackedVector2Array()
+			if pad != null:
+				for corner in pad.get_world_corners():
+					var cp := cam.unproject_position(corner) * vp_scale - rect.position
+					poly.append(cp)
+			_cached_polys[key] = poly
+
+			var dist_sq := cam.global_position.distance_squared_to(anchor.global_position)
+			depth_entries.append({"key": key, "dist_sq": dist_sq})
+
+	# Chuẩn hóa depth_scale (1.0 tại hàng Player giữa)
+	for key in _cached_scales.keys():
+		_cached_scales[key] = float(_cached_scales[key]) / maxf(1.0, player_ref_h)
+
+	# Xa nhất -> z_index thấp (1), gần nhất -> z_index cao (10)
+	depth_entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return float(a["dist_sq"]) > float(b["dist_sq"])
+	)
+	for rank in range(depth_entries.size()):
+		_cached_z[str(depth_entries[rank]["key"])] = rank + 1
+
+
+func get_slot_screen_rect(team: String, land_idx: int) -> Rect2:
+	var key := "%s_%d" % [team, land_idx]
+	if _cached_rects.has(key):
+		return _cached_rects[key] as Rect2
+	return super.get_slot_screen_rect(team, land_idx)
+
+
+func get_slot_hit_polygon(team: String, land_idx: int) -> PackedVector2Array:
+	var key := "%s_%d" % [team, land_idx]
+	if _cached_polys.has(key):
+		return _cached_polys[key] as PackedVector2Array
+	return PackedVector2Array()
+
+
+func get_depth_scale(team: String, land_idx: int) -> float:
+	var key := "%s_%d" % [team, land_idx]
+	return float(_cached_scales.get(key, 1.0))
+
+
+func get_slot_z_index(team: String, land_idx: int) -> int:
+	var key := "%s_%d" % [team, land_idx]
+	return int(_cached_z.get(key, 0))
+
+
+func set_land_highlight(team: String, land_idx: int, active: bool, color: Color = Color.WHITE) -> void:
+	if _arena_scene == null:
+		return
+	var pad := _arena_scene.get_pad(team, land_idx)
+	if pad != null:
+		pad.set_highlight(active, color)
+
+
+func set_land_hover(team: String, land_idx: int, active: bool) -> void:
+	if _arena_scene == null:
+		return
+	var pad := _arena_scene.get_pad(team, land_idx)
+	if pad != null:
+		pad.set_hover(active)
+
+
+func set_land_statuses(team: String, land_idx: int, statuses: Array) -> void:
+	if _arena_scene == null:
+		return
+	var pad := _arena_scene.get_pad(team, land_idx)
+	if pad != null:
+		pad.set_land_statuses(statuses)
+
+
+func set_land_occupied(team: String, land_idx: int, occupied: bool) -> void:
+	if _arena_scene == null:
+		return
+	var pad := _arena_scene.get_pad(team, land_idx)
+	if pad != null:
+		pad.set_occupied(occupied)
+
+
+func on_battle_event(ev: Dictionary) -> void:
+	if _arena_scene != null:
+		_arena_scene.handle_battle_event(ev)
