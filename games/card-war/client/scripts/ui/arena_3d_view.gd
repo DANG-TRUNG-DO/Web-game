@@ -9,6 +9,8 @@ extends ArenaView
 var _vp_container: SubViewportContainer = null
 var _viewport: SubViewport = null
 var _arena_scene: Arena3DSceneBase = null
+var _pack_loader: Arena3DPackLoader = null
+var _loading_lbl: Label = null
 var _back_layer: Control = null
 var _front_layer: Control = null
 
@@ -106,14 +108,53 @@ func _build_camera_hud() -> void:
 
 func setup(p_map_def: BattlefieldMapDef) -> void:
 	super.setup(p_map_def)
-	_load_arena_scene()
+	var scene_path := map_def.get_arena3d_scene_path() if map_def != null else ""
+	var pack_url := str(map_def.arena3d.get("packUrl", "")) if (map_def != null and map_def.arena3d is Dictionary) else ""
+	if not scene_path.is_empty() and ResourceLoader.exists(scene_path):
+		_load_arena_scene(scene_path)
+		return
+	# Nạp trước Greybox để người chơi không bị màn hình đen, đồng thời tải lười gói 3D trên nền
+	_load_arena_scene("res://arena3d/greybox/greybox_arena.tscn")
+	if not pack_url.is_empty():
+		_show_loading_banner(true)
+		if _pack_loader == null:
+			_pack_loader = Arena3DPackLoader.new()
+			_pack_loader.pack_ready.connect(_on_pack_ready)
+			add_child(_pack_loader)
+		_pack_loader.ensure_scene_available(scene_path, pack_url)
 
 
-func _load_arena_scene() -> void:
+func _on_pack_ready(scene_path: String, ok: bool) -> void:
+	_show_loading_banner(false)
+	if ok and ResourceLoader.exists(scene_path):
+		_load_arena_scene(scene_path)
+		_last_vp_size = Vector2.ZERO
+		refresh_layout()
+
+
+func _show_loading_banner(show_it: bool) -> void:
+	if _loading_lbl == null:
+		_loading_lbl = Label.new()
+		_loading_lbl.text = "Đang tải gói bản đồ 3D..."
+		_loading_lbl.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+		_loading_lbl.offset_left = -220
+		_loading_lbl.offset_right = -16
+		_loading_lbl.offset_top = 66
+		_loading_lbl.offset_bottom = 90
+		_loading_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		_loading_lbl.add_theme_font_size_override("font_size", 12)
+		_loading_lbl.add_theme_color_override("font_color", Color(1.0, 0.94, 0.62))
+		_loading_lbl.add_theme_color_override("font_outline_color", Color(0.1, 0.06, 0.14))
+		_loading_lbl.add_theme_constant_override("outline_size", 3)
+		_front_layer.add_child(_loading_lbl)
+	_loading_lbl.visible = show_it
+
+
+func _load_arena_scene(target_path: String = "") -> void:
 	if _arena_scene != null:
 		_arena_scene.queue_free()
 		_arena_scene = null
-	var scene_path := map_def.get_arena3d_scene_path() if map_def != null else ""
+	var scene_path := target_path if not target_path.is_empty() else (map_def.get_arena3d_scene_path() if map_def != null else "")
 	if scene_path.is_empty() or not ResourceLoader.exists(scene_path):
 		scene_path = "res://arena3d/greybox/greybox_arena.tscn"
 	var packed := load(scene_path) as PackedScene

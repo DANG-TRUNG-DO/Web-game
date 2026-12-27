@@ -1,4 +1,4 @@
-$ErrorActionPreference = "Stop"
+﻿$ErrorActionPreference = "Stop"
 
 $godot = "C:\Users\PC\Downloads\Godot_v4.8-stable_win64.exe\Godot_v4.8-stable_win64_console.exe"
 $projectDir = Join-Path $PSScriptRoot "client"
@@ -61,6 +61,15 @@ if ($LASTEXITCODE -ne 0) {
 }
 Write-Host "Exporting Card War HTML5 (Single-Threaded) -> $outHtml ..."
 & $godot --headless --path $projectDir --export-release "Web" $outHtml
+if ($LASTEXITCODE -ne 0) {
+    exit $LASTEXITCODE
+}
+
+$packsDir = Join-Path $outDir "packs"
+New-Item -ItemType Directory -Force -Path $packsDir | Out-Null
+$candyPack = Join-Path $packsDir "arena3d_candy_v1.pck"
+Write-Host "Exporting Lazy 3D Arena Pack (Candy 3D) -> $candyPack ..."
+& $godot --headless --path $projectDir --export-pack "Arena3DCandyPack" $candyPack
 if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }
