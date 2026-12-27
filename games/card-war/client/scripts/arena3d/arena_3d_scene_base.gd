@@ -8,13 +8,13 @@ extends Node3D
 signal camera_changed
 
 const DEFAULT_YAW_DEG := 0.0
-const DEFAULT_PITCH_DEG := 42.0
+const DEFAULT_PITCH_DEG := 23.0
 const DEFAULT_ZOOM := 1.0
 
 const MIN_YAW_DEG := -38.0
 const MAX_YAW_DEG := 38.0
-const MIN_PITCH_DEG := 28.0
-const MAX_PITCH_DEG := 62.0
+const MIN_PITCH_DEG := 16.0
+const MAX_PITCH_DEG := 48.0
 const MIN_ZOOM := 0.72
 const MAX_ZOOM := 1.35
 
@@ -24,8 +24,8 @@ const ZOOM_SMOOTH_SPEED := 12.0
 ## Chiều cao chuẩn (đơn vị mét 3D) đại diện cho 1 quái vật đứng trên bệ để tính chiều cao slot trên màn hình
 @export var creature_ref_height: float = 2.35
 @export var camera_fov: float = 38.0
-@export var board_center: Vector3 = Vector3(0.0, 0.25, 0.55)
-@export var base_camera_distance: float = 17.5
+@export var board_center: Vector3 = Vector3(0.0, 1.15, -0.45)
+@export var base_camera_distance: float = 18.0
 
 var camera_rig: Node3D = null
 var yaw_pivot: Node3D = null
