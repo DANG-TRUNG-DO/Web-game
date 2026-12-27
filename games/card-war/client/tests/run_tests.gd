@@ -714,3 +714,7 @@ func _test_admin_roles_and_remote_catalog_sync() -> void:
 		_assert_eq(remote_card.display_name, "Phượng Hoàng Bầu Trời", "Tên thẻ đồng bộ chính xác")
 	var remote_cr := cat.get_creature("sky_phoenix")
 	_assert_true(remote_cr != null, "CatalogData đồng bộ được quái vật mới do Admin tạo")
+	_assert_true(cat.is_server_synced_card("mon_sky_phoenix"), "Thẻ từ remote catalog được đánh dấu đã đồng bộ server")
+	_assert_true(not cat.is_server_synced_card("local_only_unregistered_card"), "Thẻ chỉ tồn tại ở local không được phép gửi khi lưu bộ bài Online")
+	_assert_true(cat.is_server_synced_creature("sky_phoenix"), "Quái vật từ remote catalog được đánh dấu đã đồng bộ server")
+	_assert_true(not cat.is_server_synced_creature("local_only_unregistered_unit"), "Quái vật chỉ tồn tại ở local bị lọc khi lưu bộ bài Online")

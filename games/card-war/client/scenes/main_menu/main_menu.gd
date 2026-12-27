@@ -572,6 +572,13 @@ func _rebuild_deck_builder() -> void:
 	for ch in _deck_cards_grid.get_children():
 		ch.queue_free()
 
+	if _session.online_mode:
+		var filtered_draft: Array[String] = []
+		for c in _draft_cards:
+			if _session.catalog.is_server_synced_card(c):
+				filtered_draft.append(c)
+		_draft_cards = filtered_draft
+
 	var deck := _session.get_active_deck()
 	_deck_count_label.text = "Số lá trong bộ bài: %d (Tối thiểu 15)  •  v%d" % [
 		_draft_cards.size(), int(deck.get("version", 0))
@@ -582,6 +589,8 @@ func _rebuild_deck_builder() -> void:
 		_deck_count_label.add_theme_color_override("font_color", CartoonUITheme.ACCENT_RED)
 
 	for code in _session.catalog.cards.keys():
+		if _session.online_mode and not _session.catalog.is_server_synced_card(str(code)):
+			continue
 		var card: CardDef = _session.catalog.get_card(code)
 		var owned_qty := int(_session.owned_cards.get(code, 3))
 		var in_deck := _count_in_draft(code)
@@ -678,10 +687,17 @@ func _count_in_draft(code: String) -> int:
 
 
 func _ensure_valid_background_creatures() -> void:
+	if _session.online_mode:
+		var valid_draft: Array[String] = []
+		for code in _draft_creatures:
+			if _session.catalog.is_server_synced_creature(code) and not valid_draft.has(code):
+				valid_draft.append(code)
+		_draft_creatures = valid_draft
 	if _draft_creatures.size() == 3:
 		return
-	_draft_creatures.clear()
 	for code in _session.owned_creatures:
+		if _session.online_mode and not _session.catalog.is_server_synced_creature(code):
+			continue
 		if not _draft_creatures.has(code):
 			_draft_creatures.append(code)
 		if _draft_creatures.size() == 3:
@@ -694,6 +710,12 @@ func _ensure_valid_background_creatures() -> void:
 
 
 func _on_save_deck_pressed() -> void:
+	if _session.online_mode:
+		var synced_draft: Array[String] = []
+		for c in _draft_cards:
+			if _session.catalog.is_server_synced_card(c):
+				synced_draft.append(c)
+		_draft_cards = synced_draft
 	if _draft_cards.size() < 15:
 		_deck_status_label.text = "Bộ bài cần có tối thiểu 15 lá bài (hiện có %d/15)!" % _draft_cards.size()
 		_deck_status_label.add_theme_color_override("font_color", CartoonUITheme.ACCENT_RED)

@@ -19,6 +19,9 @@ var active_map_code: String = ""
 var custom_entries: Array[Dictionary] = []
 var default_creature_codes: PackedStringArray = PackedStringArray()
 var default_card_codes: PackedStringArray = PackedStringArray()
+var remote_synced: bool = false
+var remote_card_codes: Dictionary = {} # code -> true
+var remote_creature_codes: Dictionary = {} # code -> true
 
 
 func _init() -> void:
@@ -32,6 +35,9 @@ func load_default_catalog() -> void:
 	custom_entries.clear()
 	default_creature_codes.clear()
 	default_card_codes.clear()
+	remote_synced = false
+	remote_card_codes.clear()
+	remote_creature_codes.clear()
 
 	for c_dict in _default_creatures():
 		var c := CreatureDef.from_dict(c_dict)
@@ -187,31 +193,50 @@ func apply_remote_catalog(remote_dict: Dictionary) -> void:
 		return
 	var remote_creatures = remote_dict.get("creatures", [])
 	if remote_creatures is Array:
+		remote_creature_codes.clear()
 		for cr in remote_creatures:
 			if not (cr is Dictionary):
 				continue
 			var code := str(cr.get("code", ""))
 			if code.is_empty():
 				continue
+			remote_creature_codes[code] = true
 			if bool(cr.get("isCustom", false)) or not creatures.has(code):
 				creatures[code] = CreatureDef.from_dict(cr)
 
 	var remote_cards = remote_dict.get("cards", [])
 	if remote_cards is Array:
+		remote_card_codes.clear()
 		for c in remote_cards:
 			if not (c is Dictionary):
 				continue
 			var code := str(c.get("code", ""))
 			if code.is_empty():
 				continue
+			remote_card_codes[code] = true
 			if bool(c.get("isCustom", false)) or not cards.has(code):
 				cards[code] = CardDef.from_dict(c)
+
+	if not remote_card_codes.is_empty() or not remote_creature_codes.is_empty():
+		remote_synced = true
 
 	var remote_maps = remote_dict.get("maps", [])
 	if remote_maps is Array:
 		for m in remote_maps:
 			if m is Dictionary:
 				upsert_remote_map(m)
+
+
+func is_server_synced_card(card_code: String) -> bool:
+	if not remote_synced:
+		return true
+	return remote_card_codes.has(card_code)
+
+
+func is_server_synced_creature(creature_code: String) -> bool:
+	if not remote_synced:
+		return true
+	return remote_creature_codes.has(creature_code)
 
 
 func load_maps() -> void:
@@ -321,10 +346,14 @@ func upsert_remote_entry(card_dict: Dictionary, creature_dict: Variant = null) -
 		var c_def := CreatureDef.from_dict(creature_dict)
 		if not c_def.code.is_empty():
 			creatures[c_def.code] = c_def
+			if remote_synced:
+				remote_creature_codes[c_def.code] = true
 	if not card_dict.is_empty():
 		var card_def := CardDef.from_dict(card_dict)
 		if not card_def.code.is_empty():
 			cards[card_def.code] = card_def
+			if remote_synced:
+				remote_card_codes[card_def.code] = true
 
 
 func get_default_player_creatures() -> Array[CreatureDef]:
