@@ -210,29 +210,32 @@ func _rebuild_variants() -> void:
 		stage.add_theme_stylebox_override("panel", ssb)
 		vb.add_child(stage)
 
-		# Overhead / Land SVG icon badge preview
-		var badge_hb := HBoxContainer.new()
-		badge_hb.set_anchors_preset(Control.PRESET_TOP_WIDE)
-		badge_hb.offset_top = 6
-		badge_hb.offset_bottom = 28
-		badge_hb.alignment = BoxContainer.ALIGNMENT_CENTER
-		stage.add_child(badge_hb)
+		# Right-side SVG icon badge preview (outside creature body)
+		var badge_vb := VBoxContainer.new()
+		badge_vb.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
+		badge_vb.offset_left = -30
+		badge_vb.offset_right = -4
+		badge_vb.offset_top = 6
+		badge_vb.offset_bottom = -6
+		badge_vb.alignment = BoxContainer.ALIGNMENT_BEGIN
+		stage.add_child(badge_vb)
 
 		var pill := PanelContainer.new()
+		pill.size_flags_horizontal = Control.SIZE_SHRINK_END
 		var psb := StyleBoxFlat.new()
 		psb.bg_color = Color(0.06, 0.08, 0.14, 0.90)
 		psb.border_color = col
 		psb.set_border_width_all(1)
-		psb.set_corner_radius_all(5)
-		psb.content_margin_left = 5
-		psb.content_margin_right = 6
-		psb.content_margin_top = 2
-		psb.content_margin_bottom = 2
+		psb.set_corner_radius_all(3)
+		psb.content_margin_left = 3
+		psb.content_margin_right = 4
+		psb.content_margin_top = 1
+		psb.content_margin_bottom = 1
 		pill.add_theme_stylebox_override("panel", psb)
-		badge_hb.add_child(pill)
+		badge_vb.add_child(pill)
 
 		var p_hb := HBoxContainer.new()
-		p_hb.add_theme_constant_override("separation", 4)
+		p_hb.add_theme_constant_override("separation", 2)
 		pill.add_child(p_hb)
 		var ico_tex := StatusVfxLayerScript.get_icon_texture(_selected_code)
 		if ico_tex != null:
@@ -240,11 +243,11 @@ func _rebuild_variants() -> void:
 			ico.texture = ico_tex
 			ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			ico.custom_minimum_size = Vector2(16, 16)
+			ico.custom_minimum_size = Vector2(8, 8)
 			p_hb.add_child(ico)
 		var p_lbl := Label.new()
-		p_lbl.text = "%s 2L" % lbl
-		p_lbl.add_theme_font_size_override("font_size", 10)
+		p_lbl.text = "2"
+		p_lbl.add_theme_font_size_override("font_size", 8)
 		p_lbl.add_theme_color_override("font_color", col.lightened(0.2))
 		p_hb.add_child(p_lbl)
 

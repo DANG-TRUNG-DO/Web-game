@@ -18,7 +18,7 @@ var _bg_panel: Panel
 var _empty_label: Label
 var _creature_holder: Control
 var _land_vfx: StatusVfxLayerScript
-var _land_status_bar: HBoxContainer
+var _land_status_bar: VBoxContainer
 var _action_bar: HBoxContainer
 var _recall_btn: Button
 var _skill_btn: Button
@@ -82,15 +82,11 @@ func _build_ui() -> void:
 	_creature_holder.mouse_filter = Control.MOUSE_FILTER_PASS
 	add_child(_creature_holder)
 
-	_land_status_bar = HBoxContainer.new()
-	_land_status_bar.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	_land_status_bar.offset_left = 4
-	_land_status_bar.offset_right = -4
-	_land_status_bar.offset_top = 3
-	_land_status_bar.offset_bottom = 23
-	_land_status_bar.alignment = BoxContainer.ALIGNMENT_CENTER
-	_land_status_bar.add_theme_constant_override("separation", 3)
+	_land_status_bar = VBoxContainer.new()
+	_land_status_bar.alignment = BoxContainer.ALIGNMENT_END
+	_land_status_bar.add_theme_constant_override("separation", 2)
 	_land_status_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_land_status_bar.z_index = 24
 	_land_status_bar.visible = false
 	add_child(_land_status_bar)
 
@@ -155,6 +151,9 @@ func _update_responsive_layout() -> void:
 		var holder_y := 2.0 if team == GameState.TEAM_PLAYER else (ACTION_H * 0.5 + 2.0)
 		_creature_holder.position = Vector2(4.0, holder_y)
 		_creature_holder.size = Vector2(maxf(40.0, size.x - 8.0), holder_h)
+	if _land_status_bar != null:
+		_land_status_bar.position = Vector2(maxf(0.0, size.x - 28.0), 4.0)
+		_land_status_bar.size = Vector2(26.0, maxf(24.0, size.y - ACTION_H - 8.0))
 	_center_action_bar()
 
 
@@ -249,25 +248,26 @@ func bind_land_statuses_raw(raw_statuses: Array) -> void:
 		var col := LandState.get_color(st_type)
 		if primary_col.a <= 0.01 or st_type == LandState.LAND_SEAL:
 			primary_col = col
-		var txt := ""
+		var tip := ""
 		match st_type:
 			LandState.LAND_SEAL:
-				txt = "PHONG ẤN %dL" % turns
+				tip = "PHONG ẤN (%d lượt)" % turns
 			LandState.LAND_HAZARD:
-				txt = "ĐỘC %d/%dL" % [val, turns]
+				tip = "ĐỘC %d/lượt (%d lượt)" % [val, turns]
 			LandState.LAND_BLESSING:
-				txt = "+%d %s/%dL" % [val, "THỦ" if stat_name == "DEF" else "CÔNG", turns]
+				tip = "+%d %s (%d lượt)" % [val, "THỦ" if stat_name == "DEF" else "CÔNG", turns]
 			_:
 				if StatusRegistry.is_elemental(st_type):
 					if st_type == StatusRegistry.CHILL:
-						txt = "-%d ATK/%dL" % [val, turns]
+						tip = "%s -%d ATK (%d lượt)" % [StatusRegistry.get_label(st_type), val, turns]
 					elif val > 0:
-						txt = "%d/%dL" % [val, turns]
+						tip = "%s %d/lượt (%d lượt)" % [StatusRegistry.get_label(st_type), val, turns]
 					else:
-						txt = "%dL" % turns
+						tip = "%s (%d lượt)" % [StatusRegistry.get_label(st_type), turns]
 				else:
-					txt = "%s %dL" % [st_type, turns]
-		_land_status_bar.add_child(_make_land_badge_pill(st_type, txt, col))
+					tip = "%s (%d lượt)" % [st_type, turns]
+		var count_txt := "%d" % turns if turns > 0 else ""
+		_land_status_bar.add_child(_make_land_badge_pill(st_type, count_txt, col, tip))
 
 	_land_status_bar.visible = has_any
 	if _land_vfx != null:
@@ -278,9 +278,12 @@ func bind_land_statuses_raw(raw_statuses: Array) -> void:
 		_apply_idle_or_transparent_style()
 
 
-func _make_land_badge_pill(st_type: String, txt: String, col: Color) -> PanelContainer:
+func _make_land_badge_pill(st_type: String, txt: String, col: Color, tip: String = "") -> PanelContainer:
 	var pill := PanelContainer.new()
+	pill.size_flags_horizontal = Control.SIZE_SHRINK_END
 	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if not tip.is_empty():
+		pill.tooltip_text = tip
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.08, 0.10, 0.16, 0.88)
 	sb.border_width_left = 1
@@ -288,19 +291,19 @@ func _make_land_badge_pill(st_type: String, txt: String, col: Color) -> PanelCon
 	sb.border_width_right = 1
 	sb.border_width_bottom = 1
 	sb.border_color = Color(col.r, col.g, col.b, 0.92)
-	sb.corner_radius_top_left = 5
-	sb.corner_radius_top_right = 5
-	sb.corner_radius_bottom_left = 5
-	sb.corner_radius_bottom_right = 5
-	sb.content_margin_left = 4
-	sb.content_margin_right = 5
+	sb.corner_radius_top_left = 3
+	sb.corner_radius_top_right = 3
+	sb.corner_radius_bottom_left = 3
+	sb.corner_radius_bottom_right = 3
+	sb.content_margin_left = 2
+	sb.content_margin_right = 3
 	sb.content_margin_top = 1
 	sb.content_margin_bottom = 1
 	pill.add_theme_stylebox_override("panel", sb)
 
 	var hb := HBoxContainer.new()
 	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hb.add_theme_constant_override("separation", 3)
+	hb.add_theme_constant_override("separation", 2)
 	hb.alignment = BoxContainer.ALIGNMENT_CENTER
 	pill.add_child(hb)
 
@@ -310,16 +313,17 @@ func _make_land_badge_pill(st_type: String, txt: String, col: Color) -> PanelCon
 		ico.texture = tex
 		ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		ico.custom_minimum_size = Vector2(14, 14)
+		ico.custom_minimum_size = Vector2(8, 8)
 		ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		hb.add_child(ico)
 
-	var lbl := Label.new()
-	lbl.text = txt
-	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	lbl.add_theme_font_size_override("font_size", 9)
-	lbl.add_theme_color_override("font_color", Color(col.r, col.g, col.b).lightened(0.22))
-	hb.add_child(lbl)
+	if not txt.is_empty() or tex == null:
+		var lbl := Label.new()
+		lbl.text = txt if tex != null else ("%s %s" % [LandState.get_label(st_type), txt]).strip_edges()
+		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lbl.add_theme_font_size_override("font_size", 8)
+		lbl.add_theme_color_override("font_color", Color(col.r, col.g, col.b).lightened(0.22))
+		hb.add_child(lbl)
 	return pill
 
 

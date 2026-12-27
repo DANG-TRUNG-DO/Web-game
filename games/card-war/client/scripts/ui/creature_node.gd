@@ -38,7 +38,7 @@ var _stats_label: Label
 const StatusVfxLayerScript = preload("res://scripts/ui/status_vfx_layer.gd")
 
 var _status_label: Label
-var _status_icon_bar: HBoxContainer
+var _status_icon_bar: VBoxContainer
 var _status_vfx: StatusVfxLayerScript
 var _is_built: bool = false
 var _is_dying: bool = false
@@ -136,15 +136,17 @@ func _build_ui() -> void:
 	add_child(_skill_sparks_front)
 
 	_name_label = Label.new()
-	_name_label.position = Vector2(4, 2)
-	_name_label.size = Vector2(208, 12)
+	_name_label.position = Vector2(4, 156)
+	_name_label.size = Vector2(208, 10)
 	_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_name_label.add_theme_font_size_override("font_size", 7)
+	_name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_name_label.add_theme_font_size_override("font_size", 6)
 	_name_label.add_theme_color_override("font_color", Color.WHITE)
 	_name_label.add_theme_color_override("font_outline_color", Color(0.08, 0.06, 0.12))
 	_name_label.add_theme_constant_override("outline_size", 2)
 	_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_name_label.z_index = 20
 	add_child(_name_label)
 
 	_hp_bar_bg = ColorRect.new()
@@ -198,10 +200,10 @@ func _build_ui() -> void:
 	_status_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_status_label)
 
-	_status_icon_bar = HBoxContainer.new()
+	_status_icon_bar = VBoxContainer.new()
 	_status_icon_bar.name = "StatusIconBar"
-	_status_icon_bar.alignment = BoxContainer.ALIGNMENT_CENTER
-	_status_icon_bar.add_theme_constant_override("separation", 3)
+	_status_icon_bar.alignment = BoxContainer.ALIGNMENT_BEGIN
+	_status_icon_bar.add_theme_constant_override("separation", 2)
 	_status_icon_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_status_icon_bar.z_index = 25
 	_status_icon_bar.visible = false
@@ -223,15 +225,13 @@ func _update_responsive_layout() -> void:
 	var w := size.x
 	var h := size.y
 
-	_name_label.position = Vector2(4.0, 2.0)
-	_name_label.size = Vector2(maxf(20.0, w - 8.0), 14.0)
-
+	const STATUS_RAIL_W := 26.0
 	if _status_icon_bar != null:
-		_status_icon_bar.position = Vector2(2.0, 16.0)
-		_status_icon_bar.size = Vector2(maxf(20.0, w - 4.0), 22.0)
+		_status_icon_bar.position = Vector2(maxf(0.0, w - STATUS_RAIL_W), 4.0)
+		_status_icon_bar.size = Vector2(STATUS_RAIL_W, maxf(24.0, h - 56.0))
 
 	var bar_w := maxf(40.0, w * 0.78)
-	_hp_bar_bg.position = Vector2((w - bar_w) * 0.5, maxf(18.0, h - 46.0))
+	_hp_bar_bg.position = Vector2((w - bar_w) * 0.5, maxf(18.0, h - 50.0))
 	_hp_bar_bg.custom_minimum_size = Vector2(bar_w, 3.0)
 	_hp_bar_bg.size = Vector2(bar_w, 3.0)
 	if _has_display_state or creature != null:
@@ -240,23 +240,26 @@ func _update_responsive_layout() -> void:
 	else:
 		_hp_bar_fill.size = Vector2(bar_w, 3.0)
 
-	_hp_label.position = Vector2(4.0, maxf(22.0, h - 41.0))
-	_hp_label.size = Vector2(maxf(20.0, w - 8.0), 13.0)
+	_name_label.position = Vector2(4.0, maxf(21.0, h - 46.0))
+	_name_label.size = Vector2(maxf(20.0, w - 8.0), 10.0)
 
-	_stats_label.position = Vector2(4.0, maxf(35.0, h - 28.0))
-	_stats_label.size = Vector2(maxf(20.0, w - 8.0), 13.0)
+	_hp_label.position = Vector2(4.0, maxf(31.0, h - 36.0))
+	_hp_label.size = Vector2(maxf(20.0, w - 8.0), 11.0)
 
-	_status_label.position = Vector2(4.0, maxf(48.0, h - 15.0))
-	_status_label.size = Vector2(maxf(20.0, w - 8.0), 13.0)
+	_stats_label.position = Vector2(4.0, maxf(42.0, h - 25.0))
+	_stats_label.size = Vector2(maxf(20.0, w - 8.0), 11.0)
 
-	# Vùng an toàn cho model: từ dưới tên (18px) đến phía trên thanh HP (h - 52px), không bao giờ đè lên HP bar.
+	_status_label.position = Vector2(4.0, maxf(53.0, h - 14.0))
+	_status_label.size = Vector2(maxf(20.0, w - 8.0), 11.0)
+
+	# Vùng an toàn cho model: từ trên (14px) đến phía trên thanh HP (h - 54px), không đè lên HP bar và tên bên dưới.
 	# Kích thước max (100%) bị giới hạn chặt bởi kích thước ô đặt thẻ; đáy (chân) model luôn cố định tại bottom_y.
 	const MODEL_REF_SPAN := 112.0
 	const MODEL_HALF_H := 56.0
-	var top_y := 18.0
-	var bottom_y := maxf(top_y + 24.0, h - 52.0)
+	var top_y := 6.0
+	var bottom_y := maxf(top_y + 24.0, h - 54.0)
 	var avail_h := maxf(24.0, bottom_y - top_y)
-	var avail_w := maxf(24.0, w - 12.0)
+	var avail_w := maxf(24.0, w - STATUS_RAIL_W - 8.0)
 	var max_scale := minf(avail_w / MODEL_REF_SPAN, avail_h / MODEL_REF_SPAN)
 	var model_factor := creature.def.get_model_scale_factor() if (creature != null and creature.def != null) else 1.0
 	var final_scale := maxf(0.18, max_scale * model_factor)
@@ -426,7 +429,7 @@ func _apply_display_ui() -> void:
 			var st_val := int(s.get("value", 0))
 			if not st_type.is_empty():
 				vfx_codes.append(st_type)
-			var suffix := "(%dL)" % st_turns if st_turns > 0 else ("(%d lần)" % st_charges if st_charges > 0 else "")
+			var suffix := "(%d)" % st_turns if st_turns > 0 else ("(%d lần)" % st_charges if st_charges > 0 else "")
 			var label := StatusRegistry.get_label(st_type)
 			chips.append("%s%s" % [label, suffix])
 			if _status_icon_bar != null:
@@ -458,6 +461,7 @@ func _make_custom_tooltip(for_text: String) -> Object:
 func _make_status_icon_badge(st_type: String, turns: int, charges: int, val: int) -> PanelContainer:
 	var col := StatusVfxLayerScript.get_effect_color(st_type)
 	var badge := PanelContainer.new()
+	badge.size_flags_horizontal = Control.SIZE_SHRINK_END
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.07, 0.09, 0.14, 0.88)
@@ -466,9 +470,9 @@ func _make_status_icon_badge(st_type: String, turns: int, charges: int, val: int
 	sb.border_width_right = 1
 	sb.border_width_bottom = 1
 	sb.border_color = col
-	sb.set_corner_radius_all(5)
-	sb.content_margin_left = 3
-	sb.content_margin_right = 4
+	sb.set_corner_radius_all(3)
+	sb.content_margin_left = 2
+	sb.content_margin_right = 3
 	sb.content_margin_top = 1
 	sb.content_margin_bottom = 1
 	badge.add_theme_stylebox_override("panel", sb)
@@ -485,15 +489,15 @@ func _make_status_icon_badge(st_type: String, turns: int, charges: int, val: int
 		ico.texture = tex
 		ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		ico.custom_minimum_size = Vector2(15, 15)
+		ico.custom_minimum_size = Vector2(8, 8)
 		ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		hb.add_child(ico)
 
-	var count_txt := "%dL" % turns if turns > 0 else ("%d×" % charges if charges > 0 else "")
+	var count_txt := "%d" % turns if turns > 0 else ("%d×" % charges if charges > 0 else "")
 	if not count_txt.is_empty() or tex == null:
 		var lbl := Label.new()
 		lbl.text = count_txt if tex != null else ("%s %s" % [StatusRegistry.get_label(st_type), count_txt]).strip_edges()
-		lbl.add_theme_font_size_override("font_size", 9)
+		lbl.add_theme_font_size_override("font_size", 8)
 		lbl.add_theme_color_override("font_color", col.lightened(0.22))
 		lbl.add_theme_color_override("font_outline_color", Color(0.05, 0.05, 0.08))
 		lbl.add_theme_constant_override("outline_size", 2)
@@ -508,7 +512,8 @@ func _make_status_icon_badge(st_type: String, turns: int, charges: int, val: int
 			desc_extra = " (%d%%)" % val
 		else:
 			desc_extra = " (%d/lượt)" % val
-	badge.tooltip_text = "%s%s %s" % [StatusRegistry.get_label(st_type), desc_extra, count_txt]
+	var turn_tip := "(%d lượt)" % turns if turns > 0 else ("(%d lần)" % charges if charges > 0 else "")
+	badge.tooltip_text = ("%s%s %s" % [StatusRegistry.get_label(st_type), desc_extra, turn_tip]).strip_edges()
 	return badge
 
 
