@@ -46,6 +46,8 @@ var _spring_returning: bool = false
 var _quality_tier: int = ArenaView.QUALITY_HIGH
 var _shake_amp: float = 0.0
 var _shake_time: float = 0.0
+var _intro_active: bool = false
+var _sun_base_color: Color = Color(1.0, 0.94, 0.84)
 
 
 func _ready() -> void:
@@ -123,6 +125,25 @@ func _process(delta: float) -> void:
 	if dirty:
 		_apply_camera_transform()
 		camera_changed.emit()
+
+
+func play_intro() -> void:
+	_intro_active = true
+	_is_orbiting = false
+	_yaw_deg = -14.0
+	_pitch_deg = clampf(DEFAULT_PITCH_DEG + 8.0, MIN_PITCH_DEG, MAX_PITCH_DEG)
+	_zoom = clampf(DEFAULT_ZOOM + 0.16, MIN_ZOOM, MAX_ZOOM)
+	_target_zoom = DEFAULT_ZOOM
+	_spring_returning = true
+	_apply_camera_transform()
+	camera_changed.emit()
+
+
+func cancel_intro() -> void:
+	if _intro_active:
+		_intro_active = false
+		_spring_returning = true
+		_target_zoom = DEFAULT_ZOOM
 
 
 func _apply_camera_transform() -> void:
@@ -295,8 +316,27 @@ func handle_battle_event(ev: Dictionary) -> void:
 		"hit":
 			var dmg := int(ev.get("damage", 0))
 			if dmg >= 10:
-				trigger_camera_shake(0.18 if dmg < 20 else 0.30)
+				trigger_camera_shake(0.16 if dmg < 20 else 0.28)
 		"hero_hit":
-			trigger_camera_shake(0.32)
+			trigger_camera_shake(0.30)
+		"death":
+			var dpad := get_pad(str(ev.get("team", "")), int(ev.get("land_index", -1)))
+			if dpad != null:
+				dpad.play_summon_pulse()
+		"lands_swapped":
+			var t_sw := str(ev.get("team", ""))
+			var pa := get_pad(t_sw, int(ev.get("land_a", -1)))
+			var pb := get_pad(t_sw, int(ev.get("land_b", -1)))
+			if pa != null:
+				pa.play_summon_pulse()
+			if pb != null:
+				pb.play_summon_pulse()
+		"turn_changed":
+			var sun := _find_directional_light(self)
+			if sun != null and is_inside_tree():
+				var is_player_turn := str(ev.get("team", "")) == GameState.TEAM_PLAYER
+				var target_col := _sun_base_color if is_player_turn else Color(0.92, 0.90, 1.0)
+				var tw := create_tween()
+				tw.tween_property(sun, "light_color", target_col, 0.35)
 		"match_ended":
 			reset_camera()

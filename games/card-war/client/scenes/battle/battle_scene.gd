@@ -710,6 +710,8 @@ func _on_turn_changed(team: String, turn_num: int) -> void:
 	_pending_tribute_land_index = -1
 	_pending_tribute_lands.clear()
 	_banner_label.text = "LƯỢT CỦA BẠN (Lượt %d) — Tự động rút 1 lá!" % turn_num if team == GameState.TEAM_PLAYER else "LƯỢT ĐỐI THỦ (Lượt %d)" % turn_num
+	if _arena_view != null:
+		_arena_view.on_battle_event({"type": "turn_changed", "team": team, "turn": turn_num})
 	_refresh_hud()
 	_rebuild_hand()
 	_refresh_highlights()
@@ -739,6 +741,8 @@ func _on_creature_sacrificed(team: String, land_idx: int, creature_id: String, s
 
 
 func _on_creature_summoned(team: String, land_idx: int, inst: CreatureInstance) -> void:
+	if _arena_view != null:
+		_arena_view.on_battle_event({"type": "summon", "team": team, "land_index": land_idx})
 	var who := "Bạn" if team == GameState.TEAM_PLAYER else "Đối thủ"
 	var banner_txt := "%s đặt %s lên Ô Đất %d (Nội tại: %s)" % [who, inst.def.display_name, land_idx + 1, inst.def.passive_name]
 	if team == GameState.TEAM_ENEMY:
@@ -938,6 +942,8 @@ func _on_land_status_changed(team: String, land_idx: int, statuses: Array) -> vo
 
 
 func _on_lands_swapped(team: String, land_a: int, land_b: int) -> void:
+	if _arena_view != null:
+		_arena_view.on_battle_event({"type": "lands_swapped", "team": team, "land_a": land_a, "land_b": land_b})
 	_enqueue_anim({
 		"type": "lands_swapped",
 		"team": team,
@@ -1085,11 +1091,19 @@ func _process_anim_queue() -> void:
 							var t_node: CreatureNode = _creature_nodes[target_id]
 							if is_instance_valid(t_node) and t_node.is_inside_tree():
 								target_pos = t_node.get_fx_center()
+						var atk_slot := atk_node.get_parent().get_parent() as LandSlot if (atk_node.get_parent() != null) else null
+						var prev_z := atk_slot.z_index if atk_slot != null else 0
+						if atk_slot != null:
+							atk_slot.z_index = 40
 						await atk_node.play_attack_anim(target_pos)
+						if atk_slot != null and is_instance_valid(atk_slot):
+							atk_slot.z_index = prev_z
 						if is_instance_valid(atk_node):
 							atk_node.apply_display_snapshot({"has_attacked": true})
 			"hit":
 				var cid := str(ev["creature_id"])
+				if _arena_view != null:
+					_arena_view.on_battle_event({"type": "hit", "damage": int(ev.get("hp_dmg", 0))})
 				if _creature_nodes.has(cid):
 					var h_node: CreatureNode = _creature_nodes[cid]
 					if is_instance_valid(h_node) and h_node.is_inside_tree():
@@ -1118,6 +1132,8 @@ func _process_anim_queue() -> void:
 									"shield_abs": int(ev["shield_abs"]),
 								})
 			"hero_hit":
+				if _arena_view != null:
+					_arena_view.on_battle_event({"type": "hero_hit", "team": str(ev["team"]), "damage": int(ev.get("damage", 0))})
 				var target_team := str(ev["team"])
 				var land_idx := clampi(int(ev.get("land_index", 2)), 0, GameState.LAND_COUNT - 1)
 				var slot_list := _enemy_land_slots if target_team == GameState.TEAM_ENEMY else _player_land_slots

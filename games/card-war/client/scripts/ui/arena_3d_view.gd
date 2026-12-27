@@ -14,10 +14,12 @@ var _front_layer: Control = null
 
 var _cam_hud: PanelContainer = null
 var _zoom_lbl: Label = null
+var _quality_btn: Button = null
 var _reset_btn: Button = null
 
 var _is_rmb_dragging: bool = false
 var _last_vp_size: Vector2 = Vector2.ZERO
+var _low_fps_accum: float = 0.0
 var _cached_rects: Dictionary = {}
 var _cached_polys: Dictionary = {}
 var _cached_scales: Dictionary = {}
@@ -57,7 +59,7 @@ func _init() -> void:
 func _build_camera_hud() -> void:
 	_cam_hud = PanelContainer.new()
 	_cam_hud.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_cam_hud.offset_left = -246
+	_cam_hud.offset_left = -318
 	_cam_hud.offset_right = -14
 	_cam_hud.offset_top = -152
 	_cam_hud.offset_bottom = -118
@@ -85,10 +87,18 @@ func _build_camera_hud() -> void:
 	_zoom_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(_zoom_lbl)
 
+	_quality_btn = Button.new()
+	_quality_btn.text = "3D: Cao"
+	_quality_btn.tooltip_text = "Đổi chất lượng đồ họa 3D (Cao / Vừa / Thấp)"
+	_quality_btn.custom_minimum_size = Vector2(64, 22)
+	_quality_btn.add_theme_font_size_override("font_size", 10)
+	_quality_btn.pressed.connect(_cycle_quality_tier)
+	row.add_child(_quality_btn)
+
 	_reset_btn = Button.new()
 	_reset_btn.text = "Reset (R)"
 	_reset_btn.tooltip_text = "Chuột phải kéo để xoay | Cuộn chuột để Zoom | Phím R để đưa về 100%"
-	_reset_btn.custom_minimum_size = Vector2(68, 22)
+	_reset_btn.custom_minimum_size = Vector2(64, 22)
 	_reset_btn.add_theme_font_size_override("font_size", 10)
 	_reset_btn.pressed.connect(reset_camera)
 	row.add_child(_reset_btn)
@@ -150,7 +160,20 @@ func set_quality(tier: int) -> void:
 				_viewport.msaa_3d = Viewport.MSAA_2X
 	if _arena_scene != null:
 		_arena_scene.apply_quality_tier(quality_tier)
+	if _quality_btn != null:
+		match quality_tier:
+			QUALITY_LOW:
+				_quality_btn.text = "3D: Thấp"
+			QUALITY_MEDIUM:
+				_quality_btn.text = "3D: Vừa"
+			_:
+				_quality_btn.text = "3D: Cao"
 	_needs_reproject = true
+
+
+func _cycle_quality_tier() -> void:
+	var next_tier := (quality_tier + 2) % 3 # Cao -> Vừa -> Thấp -> Cao
+	set_quality(next_tier)
 
 
 func refresh_layout() -> void:
@@ -169,10 +192,20 @@ func _on_camera_changed() -> void:
 	_update_zoom_hud()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if _needs_reproject and _arena_scene != null and size.x > 4.0 and size.y > 4.0:
 		_reproject_all_slots()
 		slot_layout_changed.emit()
+	# Tự động hạ 1 mức chất lượng nếu FPS thực tế xuống dưới 22 liên tục trong 4 giây
+	if _arena_scene != null and quality_tier > QUALITY_LOW and not DisplayServer.get_name().to_lower().contains("headless"):
+		var fps := Engine.get_frames_per_second()
+		if fps > 1.0 and fps < 22.0:
+			_low_fps_accum += delta
+			if _low_fps_accum >= 4.0:
+				_low_fps_accum = 0.0
+				set_quality(quality_tier - 1)
+		else:
+			_low_fps_accum = maxf(0.0, _low_fps_accum - delta * 0.5)
 
 
 func _input(event: InputEvent) -> void:
