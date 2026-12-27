@@ -95,6 +95,10 @@ const DECOR_ASSETS := [
 @export var name: String = "Thảo Nguyên Chuẩn"
 @export var is_default: bool = false
 @export var is_builtin: bool = false
+## Chế độ dựng bản đồ: "2D" (mặc định) hoặc "3D" (độc lập với 2D).
+@export var render_mode: String = "2D"
+## Cấu hình bản đồ 3D (khi render_mode == "3D"): {scenePath, packUrl, packSha256, cameraPreset, defaultQuality}
+var arena3d: Dictionary = {}
 
 @export var enemy_bg_color: String = "#528fb8"
 @export var player_bg_color: String = "#599e5c"
@@ -231,9 +235,18 @@ func ensure_valid_slots() -> void:
 		player_slots[i]["y"] = clampf(float(player_slots[i].get("y", 26.0 / float(GRID_ROWS))), 22.0 / float(GRID_ROWS), 32.0 / float(GRID_ROWS))
 
 
+func is_3d() -> bool:
+	return render_mode.to_upper() == "3D" and not str(arena3d.get("scenePath", arena3d.get("scene_path", ""))).is_empty()
+
+
+func get_arena3d_scene_path() -> String:
+	return str(arena3d.get("scenePath", arena3d.get("scene_path", "")))
+
+
 func to_layout_dict() -> Dictionary:
 	ensure_valid_slots()
-	return {
+	var out := {
+		"renderMode": render_mode.to_upper(),
 		"enemyBgColor": enemy_bg_color,
 		"playerBgColor": player_bg_color,
 		"dividerColor": divider_color,
@@ -250,6 +263,9 @@ func to_layout_dict() -> Dictionary:
 		"playerSlots": player_slots.duplicate(true),
 		"decorations": decorations.duplicate(true),
 	}
+	if not arena3d.is_empty():
+		out["arena3d"] = arena3d.duplicate(true)
+	return out
 
 
 func to_dict() -> Dictionary:
@@ -273,6 +289,15 @@ static func from_dict(d: Dictionary) -> BattlefieldMapDef:
 	m.name = str(d.get("name", "Bản Đồ Mới"))
 	m.is_default = bool(d.get("isDefault", d.get("is_default", false)))
 	var layout: Dictionary = d.get("layout", d) if d.get("layout", null) is Dictionary else d
+
+	m.render_mode = str(layout.get("renderMode", layout.get("render_mode", d.get("renderMode", "2D")))).to_upper()
+	if m.render_mode != "3D":
+		m.render_mode = "2D"
+	var raw_a3d = layout.get("arena3d", d.get("arena3d", {}))
+	if raw_a3d is Dictionary:
+		m.arena3d = (raw_a3d as Dictionary).duplicate(true)
+	else:
+		m.arena3d = {}
 
 	m.enemy_bg_color = str(layout.get("enemyBgColor", layout.get("enemy_bg_color", "#528fb8")))
 	m.player_bg_color = str(layout.get("playerBgColor", layout.get("player_bg_color", "#599e5c")))
