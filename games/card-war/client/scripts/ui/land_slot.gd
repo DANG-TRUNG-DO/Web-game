@@ -179,6 +179,8 @@ func bind_creature(inst: CreatureInstance, display_snapshot: Dictionary = {}) ->
 	if is_instance_valid(creature_node) and creature_node.creature != null and creature_node.creature.id == inst.id:
 		creature_node.creature = inst
 		_empty_label.visible = false
+		var has_3d := arena_view != null and arena_view.bind_creature_3d(team, land_index, inst)
+		creature_node.set_3d_model_active(has_3d, arena_view)
 		if display_snapshot.is_empty():
 			creature_node.refresh_from_instance()
 		else:
@@ -194,6 +196,8 @@ func bind_creature(inst: CreatureInstance, display_snapshot: Dictionary = {}) ->
 	creature_node.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_creature_holder.add_child(creature_node)
 	creature_node.setup(inst, display_snapshot)
+	var mounted_3d := arena_view != null and arena_view.bind_creature_3d(team, land_index, inst)
+	creature_node.set_3d_model_active(mounted_3d, arena_view)
 	if team == GameState.TEAM_PLAYER and _action_bar != null:
 		_action_bar.visible = true
 		_center_action_bar()
@@ -213,6 +217,7 @@ func clear_creature() -> void:
 	if _action_bar != null:
 		_action_bar.visible = false
 	if arena_view != null:
+		arena_view.clear_creature_3d(team, land_index)
 		arena_view.set_land_occupied(team, land_index, false)
 
 

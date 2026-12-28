@@ -45,6 +45,8 @@ var _is_dying: bool = false
 var _is_summoning: bool = false
 var _active_tween: Tween = null
 var _anim_gen: int = 0
+var has_3d_model_active: bool = false
+var _arena_view_ref: ArenaView = null
 
 # Trạng thái hiển thị tách biệt với CreatureInstance live để chỉ cập nhật UI sau khi animation chạy xong
 var _has_display_state: bool = false
@@ -63,6 +65,18 @@ func _ready() -> void:
 	if not resized.is_connected(_update_responsive_layout):
 		resized.connect(_update_responsive_layout)
 	_build_ui()
+
+
+func set_3d_model_active(active: bool, p_arena_view: ArenaView = null) -> void:
+	has_3d_model_active = active
+	_arena_view_ref = p_arena_view
+	if _sprite_anchor != null:
+		_sprite_anchor.visible = not active
+
+
+func _trigger_3d_anim(anim_name: String, extra: Dictionary = {}) -> void:
+	if has_3d_model_active and _arena_view_ref != null and creature != null:
+		_arena_view_ref.play_creature_3d_anim(creature.team, creature.land_index, anim_name, extra)
 	_update_responsive_layout()
 	if creature != null:
 		refresh_from_instance()
@@ -601,6 +615,7 @@ func play_skill_cast_anim(skill_name: String, fx_layer: Node) -> void:
 	_reset_anchor_transform()
 	var my_gen := _anim_gen
 	_sprite.set_anim_state("SkillCast")
+	_trigger_3d_anim("Skill")
 	var fx_pos := get_fx_center()
 	CombatVfx.spawn_skill_cast_burst(fx_layer, fx_pos)
 	FloatingText.spawn(fx_layer, fx_pos + Vector2(0, -32), "✦ %s!" % skill_name, Color(1.0, 0.90, 0.26))
@@ -701,6 +716,7 @@ func play_attack_anim(target_global_pos: Vector2) -> void:
 	_reset_anchor_transform()
 	var my_gen := _anim_gen
 	_sprite.set_anim_state("Attack")
+	_trigger_3d_anim("Attack")
 
 	var dir := (target_global_pos - _sprite_anchor.global_position).normalized()
 	if dir.length_squared() < 0.01:
@@ -791,6 +807,7 @@ func play_hit_anim(hp_dmg: int, shield_abs: int, source_type: String, fx_layer: 
 	var my_gen := _anim_gen
 	_sprite.set_anim_state("Hit")
 	_sprite.trigger_hit_flash()
+	_trigger_3d_anim("Hit")
 
 	var blocked: bool = shield_abs > 0 and hp_dmg == 0
 	var fx_pos := get_fx_center()
@@ -910,6 +927,7 @@ func play_summon_anim() -> void:
 	_is_summoning = true
 	var my_gen := _anim_gen
 	_sprite.set_anim_state("Summon")
+	_trigger_3d_anim("Summon")
 	var style := creature.def.anim_summon if (creature != null and creature.def != null) else 1
 	var dir_x := -1.0 if (creature != null and creature.team == GameState.TEAM_PLAYER) else 1.0
 	var tw := create_tween()
@@ -978,6 +996,7 @@ func _play_buff_effect_anim(accent_color: Color) -> void:
 	_reset_anchor_transform()
 	var my_gen := _anim_gen
 	_sprite.set_anim_state("Buff")
+	_trigger_3d_anim("Buff", {"color": accent_color})
 	var style := creature.def.anim_buff if (creature != null and creature.def != null) else 1
 	var tw := create_tween()
 	_active_tween = tw
@@ -1062,6 +1081,7 @@ func play_death_anim(fx_layer: Node) -> void:
 	_reset_anchor_transform()
 	var my_gen := _anim_gen
 	_sprite.set_anim_state("Death")
+	_trigger_3d_anim("Death")
 
 	var fx_pos := get_fx_center()
 	CombatVfx.spawn_ko_explosion(fx_layer, fx_pos)

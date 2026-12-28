@@ -17,6 +17,7 @@ var _highlight_mat: StandardMaterial3D = null
 var _blob_shadow: MeshInstance3D = null
 var _status_ring: MeshInstance3D = null
 var _status_mat: StandardMaterial3D = null
+var _creature_host_3d: Creature3DHost = null
 var _pulse_time: float = 0.0
 var _is_highlighted: bool = false
 var _is_hovered: bool = false
@@ -135,6 +136,30 @@ func set_occupied(occupied: bool) -> void:
 	_ensure_visual_nodes()
 	if _blob_shadow != null:
 		_blob_shadow.visible = occupied
+
+
+func bind_creature_3d(inst: CreatureInstance, model_path: String, with_outline: bool = true) -> bool:
+	_ensure_visual_nodes()
+	if _creature_host_3d == null:
+		_creature_host_3d = Creature3DHost.new()
+		_creature_host_3d.name = "Creature3DHost"
+		_creature_host_3d.position = Vector3(0.0, pad_surface_y, 0.0)
+		add_child(_creature_host_3d)
+	if _creature_host_3d.has_model() and _creature_host_3d.creature_id == inst.id and _creature_host_3d.model_path == model_path:
+		return true
+	var ok := _creature_host_3d.setup(inst, model_path, with_outline)
+	if not ok:
+		_creature_host_3d.clear_model()
+	return ok
+
+
+func clear_creature_3d() -> void:
+	if _creature_host_3d != null:
+		_creature_host_3d.clear_model()
+
+
+func get_creature_3d_host() -> Creature3DHost:
+	return _creature_host_3d
 
 
 func set_land_statuses(statuses: Array) -> void:

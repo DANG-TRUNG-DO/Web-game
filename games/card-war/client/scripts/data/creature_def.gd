@@ -13,6 +13,8 @@ extends Resource
 @export var rarity: String = "THƯỜNG"
 @export var sprite_key: String = ""
 @export var artwork_path: String = ""
+## Đường dẫn model 3D (.glb) tùy chọn dùng trên bản đồ 3D; nếu trống sẽ tự dò theo quy ước res://arena3d/creatures/<faction>/<stem>.glb
+@export var model_3d_path: String = ""
 ## Độ lớn model khi đặt xuống sân: thang 1..40 (1 = 50% kích thước chuẩn, 40 = 400%).
 @export_range(1, 40) var model_scale_level: int = 7
 
@@ -130,6 +132,7 @@ static func from_dict(d: Dictionary) -> CreatureDef:
 	res.rarity = str(d.get("rarity", "THƯỜNG"))
 	res.sprite_key = str(d.get("spriteKey", d.get("sprite_key", res.code)))
 	res.artwork_path = str(d.get("artworkPath", d.get("artwork_path", "")))
+	res.model_3d_path = str(d.get("model3dPath", d.get("model_3d_path", "")))
 	res.model_scale_level = clampi(int(d.get("modelScaleLevel", d.get("model_scale_level", DEFAULT_MODEL_SCALE_LEVEL))), 1, MODEL_SCALE_STEPS)
 	res.anim_idle = clampi(int(d.get("animIdle", d.get("anim_idle", 1))), 1, ANIM_VARIANT_COUNT)
 	res.anim_attack = clampi(int(d.get("animAttack", d.get("anim_attack", 1))), 1, ANIM_VARIANT_COUNT)
@@ -164,6 +167,7 @@ func to_dict() -> Dictionary:
 		"rarity": rarity,
 		"spriteKey": sprite_key if not sprite_key.is_empty() else code,
 		"artworkPath": artwork_path,
+		"model3dPath": model_3d_path,
 		"modelScaleLevel": clampi(model_scale_level, 1, MODEL_SCALE_STEPS),
 		"animIdle": clampi(anim_idle, 1, ANIM_VARIANT_COUNT),
 		"animAttack": clampi(anim_attack, 1, ANIM_VARIANT_COUNT),
@@ -215,6 +219,41 @@ func get_model_scale_factor() -> float:
 
 func get_star_level() -> int:
 	return CardDef.rarity_to_stars(rarity)
+
+
+func resolve_model_3d_path() -> String:
+	if not model_3d_path.is_empty() and ResourceLoader.exists(model_3d_path):
+		return model_3d_path
+	var fac_slug := "candy"
+	var norm_f := faction.strip_edges().to_upper()
+	if norm_f in ["NƯỚC", "WATER"]:
+		fac_slug = "ocean"
+	elif norm_f in ["NGÔ", "CORN"]:
+		fac_slug = "corn"
+	elif norm_f in ["LỬA", "FIRE"]:
+		fac_slug = "fire"
+	elif norm_f in ["ĐẦM LẦY", "SWAMP"]:
+		fac_slug = "swamp"
+	elif norm_f in ["ĐỒNG BẰNG", "PLAINS"]:
+		fac_slug = "plains"
+
+	var candidates: Array[String] = []
+	if not code.is_empty():
+		var stem := code
+		if stem.begins_with("custom_" + fac_slug + "_"):
+			stem = stem.substr(("custom_" + fac_slug + "_").length())
+		if stem.ends_with("_unit"):
+			stem = stem.substr(0, stem.length() - 5)
+		candidates.append("res://arena3d/creatures/%s/%s.glb" % [fac_slug, stem])
+	if not artwork_path.is_empty():
+		var fname := artwork_path.get_file().get_basename()
+		if fname.ends_with("_x"):
+			fname = fname.substr(0, fname.length() - 2)
+		candidates.append("res://arena3d/creatures/%s/%s.glb" % [fac_slug, fname])
+	for p in candidates:
+		if ResourceLoader.exists(p):
+			return p
+	return ""
 
 
 func get_required_tribute_stars() -> int:

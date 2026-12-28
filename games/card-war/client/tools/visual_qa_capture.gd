@@ -66,7 +66,22 @@ func _run() -> void:
 		"shots": [],
 	}
 
-	if _preset == "battle":
+	if _preset == "pilot3d":
+		await _setup_pilot_3d_creatures(inst)
+		await _capture_shot("pilot3d_idle_a", inst)
+		await _wait_frames(18)
+		await _capture_shot("pilot3d_idle_b", inst)
+		var view3d_p := _find_arena3d_view(inst)
+		if view3d_p != null and view3d_p.has_method("set_orbit_angles_immediate"):
+			view3d_p.set_orbit_angles_immediate(-30.0, 26.0, 0.82)
+			await _wait_frames(8)
+			await _capture_shot("pilot3d_orbit_left", inst)
+			view3d_p.set_orbit_angles_immediate(30.0, 26.0, 0.82)
+			await _wait_frames(8)
+			await _capture_shot("pilot3d_orbit_right", inst)
+			view3d_p.set_orbit_angles_immediate(0.0, 23.0, 1.0)
+			await _wait_frames(4)
+	elif _preset == "battle":
 		await _setup_mock_battle_creatures(inst)
 		await _capture_shot("battle_default", inst)
 		var view3d := _find_arena3d_view(inst)
@@ -132,6 +147,34 @@ func _find_arena3d_view(node: Node) -> Node:
 
 func _find_orbit_controller(node: Node) -> Node:
 	return _find_arena3d_view(node)
+
+
+func _setup_pilot_3d_creatures(battle_scene: Node) -> void:
+	if not ("_engine" in battle_scene) or battle_scene._engine == null:
+		return
+	var engine = battle_scene._engine
+	var cat: CatalogData = battle_scene._catalog
+	if cat == null:
+		return
+	var pilot_codes: Array[String] = [
+		"custom_candy_wall_unit",
+		"custom_candy_gau_banh_unit",
+		"custom_candy_rua_kem_unit",
+		"custom_candy_cuu_unit",
+		"custom_candy_phuong_hoang_unit",
+	]
+	for i in range(5):
+		var p_def := cat.get_creature(pilot_codes[i])
+		var e_def := cat.get_creature(pilot_codes[4 - i])
+		if p_def != null:
+			engine.state.set_creature_at(GameState.TEAM_PLAYER, i, CreatureInstance.new("PILOT_P_%d" % i, GameState.TEAM_PLAYER, i, p_def))
+		if e_def != null:
+			engine.state.set_creature_at(GameState.TEAM_ENEMY, i, CreatureInstance.new("PILOT_E_%d" % i, GameState.TEAM_ENEMY, i, e_def))
+	if battle_scene.has_method("_sync_board_slots"):
+		battle_scene._sync_board_slots()
+	if battle_scene.has_method("_layout_battlefield_map"):
+		battle_scene._layout_battlefield_map()
+	await _wait_frames(12)
 
 
 func _setup_mock_battle_creatures(battle_scene: Node) -> void:

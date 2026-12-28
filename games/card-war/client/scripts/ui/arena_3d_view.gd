@@ -424,6 +424,55 @@ func set_land_occupied(team: String, land_idx: int, occupied: bool) -> void:
 		pad.set_occupied(occupied)
 
 
+func bind_creature_3d(team: String, land_idx: int, inst: CreatureInstance) -> bool:
+	if _arena_scene == null or inst == null or inst.def == null:
+		return false
+	var model_path := inst.def.resolve_model_3d_path()
+	if model_path.is_empty():
+		clear_creature_3d(team, land_idx)
+		return false
+	var pad := _arena_scene.get_pad(team, land_idx)
+	if pad == null:
+		return false
+	return pad.bind_creature_3d(inst, model_path, quality_tier >= QUALITY_MEDIUM)
+
+
+func clear_creature_3d(team: String, land_idx: int) -> void:
+	if _arena_scene == null:
+		return
+	var pad := _arena_scene.get_pad(team, land_idx)
+	if pad != null:
+		pad.clear_creature_3d()
+
+
+func play_creature_3d_anim(team: String, land_idx: int, anim_name: String, extra: Dictionary = {}) -> void:
+	if _arena_scene == null:
+		return
+	var pad := _arena_scene.get_pad(team, land_idx)
+	if pad == null:
+		return
+	var host := pad.get_creature_3d_host()
+	if host == null or not host.has_model():
+		return
+	match anim_name:
+		"Summon":
+			host.play_summon_anim()
+		"Attack":
+			var opp_team := GameState.TEAM_ENEMY if team == GameState.TEAM_PLAYER else GameState.TEAM_PLAYER
+			var opp_pad := _arena_scene.get_pad(opp_team, land_idx)
+			var offset := (opp_pad.global_position - pad.global_position) if opp_pad != null else Vector3(0.0, 0.0, -4.0 if team == GameState.TEAM_PLAYER else 4.0)
+			host.play_attack_anim(offset)
+		"Skill":
+			host.play_skill_anim()
+		"Hit":
+			host.play_hit_anim()
+		"Death":
+			host.play_death_anim()
+		"Buff":
+			var col: Color = extra.get("color", Color(0.45, 1.0, 0.60))
+			host.play_buff_anim(col)
+
+
 func on_battle_event(ev: Dictionary) -> void:
 	if _arena_scene != null:
 		_arena_scene.handle_battle_event(ev)

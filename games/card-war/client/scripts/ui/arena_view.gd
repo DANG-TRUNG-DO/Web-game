@@ -71,6 +71,18 @@ func set_land_occupied(_team: String, _land_idx: int, _occupied: bool) -> void:
 	pass
 
 
+func bind_creature_3d(_team: String, _land_idx: int, _inst: CreatureInstance) -> bool:
+	return false
+
+
+func clear_creature_3d(_team: String, _land_idx: int) -> void:
+	pass
+
+
+func play_creature_3d_anim(_team: String, _land_idx: int, _anim_name: String, _extra: Dictionary = {}) -> void:
+	pass
+
+
 func on_battle_event(_ev: Dictionary) -> void:
 	pass
 
