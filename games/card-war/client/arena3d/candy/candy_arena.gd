@@ -94,25 +94,25 @@ func _build_crisp_candy_environment() -> void:
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()
-	# Bầu trời xanh nhạt đồng bộ hoàn toàn từ chân trời lên đỉnh (không có dải xanh đậm ở trên)
-	sky_mat.sky_top_color = Color(0.62, 0.85, 0.98)
-	sky_mat.sky_horizon_color = Color(0.72, 0.90, 0.99)
+	# Bầu trời xanh nhạt dịu mắt đồng bộ từ chân trời lên đỉnh (không chói, không dải xanh đậm)
+	sky_mat.sky_top_color = Color(0.56, 0.80, 0.94)
+	sky_mat.sky_horizon_color = Color(0.66, 0.85, 0.96)
 	sky_mat.sky_curve = 0.08
-	sky_mat.ground_bottom_color = Color(0.56, 0.82, 0.96)
-	sky_mat.ground_horizon_color = Color(0.68, 0.88, 0.98)
+	sky_mat.ground_bottom_color = Color(0.50, 0.76, 0.92)
+	sky_mat.ground_horizon_color = Color(0.62, 0.83, 0.95)
 	sky_mat.sun_angle_max = 0.0
 	sky.sky_material = sky_mat
 	env.sky = sky
-	# Cân bằng ánh sáng chuẩn Nintendo: nắng ấm dịu, bóng mát có sắc tím-xanh nhẹ, tuyệt đối không chói
+	# Ánh sáng ban ngày dịu ấm, không chói gắt, giữ trọn chiều sâu màu hồng kẹo
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_sky_contribution = 0.70
-	env.ambient_light_color = Color(0.62, 0.62, 0.82)
-	env.ambient_light_energy = 0.28
+	env.ambient_light_sky_contribution = 0.34
+	env.ambient_light_color = Color(0.58, 0.60, 0.76)
+	env.ambient_light_energy = 0.20
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 0.88
+	env.tonemap_exposure = 0.74
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.08
-	env.adjustment_contrast = 1.08
+	env.adjustment_saturation = 1.10
+	env.adjustment_contrast = 1.05
 	env.fog_enabled = false
 	we.environment = env
 	env_root.add_child(we)
@@ -120,8 +120,8 @@ func _build_crisp_candy_environment() -> void:
 	_sun_light = DirectionalLight3D.new()
 	_sun_light.name = "SunLight"
 	_sun_light.rotation_degrees = Vector3(-48.0, -34.0, 0.0)
-	_sun_light.light_energy = 0.90
-	_sun_light.light_color = Color(1.0, 0.95, 0.88)
+	_sun_light.light_energy = 0.68
+	_sun_light.light_color = Color(1.0, 0.94, 0.86)
 	_sun_light.shadow_enabled = true
 	_sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	_sun_light.directional_shadow_max_distance = 44.0
@@ -189,7 +189,7 @@ func _build_wide_circular_candy_island() -> void:
 	disc.radial_segments = 64
 	top_disc.mesh = disc
 	top_disc.position = Vector3(0.0, -0.18, 0.0)
-	top_disc.material_override = _make_crisp_tex_mat(TEX_MEADOW_PINK, Color(0.94, 0.88, 0.91), 0.88, 5.5)
+	top_disc.material_override = _make_crisp_tex_mat(TEX_MEADOW_PINK, Color(0.84, 0.76, 0.80), 0.90, 5.5)
 	terrain.add_child(top_disc)
 
 	# 4. Vùng sân đấu tròn kem vani-hồng dịu ở trung tâm (phẳng lì sát mặt sàn, không cục lồi!)
@@ -202,7 +202,7 @@ func _build_wide_circular_candy_island() -> void:
 	court_cyl.radial_segments = 64
 	inner_court.mesh = court_cyl
 	inner_court.position = Vector3(0.0, 0.004, 0.0)
-	inner_court.material_override = _make_crisp_tex_mat(TEX_COURT_CREAM, Color(1.0, 0.78, 0.84), 0.88, 4.5)
+	inner_court.material_override = _make_crisp_tex_mat(TEX_COURT_CREAM, Color(0.90, 0.68, 0.75), 0.90, 4.5)
 	terrain.add_child(inner_court)
 
 	# Đường chia ranh giới 2 phe rất mảnh & tinh tế trên mặt sàn
@@ -219,42 +219,43 @@ func _build_wide_circular_candy_island() -> void:
 	mid_line.material_override = ml_mat
 	terrain.add_child(mid_line)
 
-	# 5. Lan can gỗ kem cong + chóp kẹo dâu kiểu Super Mario 3D World bao quanh mép đảo tròn
+	# 5. Lan can gỗ kem cong + chóp kẹo dâu kiểu Super Mario 3D World khép kín 360° quanh mép đảo tròn
 	var railing := Node3D.new()
 	railing.name = "MarioBalconyRailing"
 	terrain.add_child(railing)
-	var wood_mat := _make_crisp_tex_mat(TEX_WOOD_A, Color(0.94, 0.88, 0.86), 0.66, 1.5, TEX_WOOD_N)
-	var cap_mat := _make_clean_pbr(Color(0.86, 0.34, 0.50), 0.24)
+	var wood_mat := _make_crisp_tex_mat(TEX_WOOD_A, Color(0.88, 0.82, 0.80), 0.68, 1.5, TEX_WOOD_N)
+	var cap_mat := _make_clean_pbr(Color(0.82, 0.30, 0.46), 0.28)
 
 	var rail_r := ISLAND_RADIUS - 0.36
-	var post_count := 16
+	var post_count := 24
 	var prev_pos := Vector3.ZERO
 	var has_prev := false
 	for k in range(post_count + 1):
-		var ang_deg := lerpf(-210.0, 30.0, float(k) / float(post_count))
+		var ang_deg := lerpf(0.0, 360.0, float(k) / float(post_count))
 		var ang := deg_to_rad(ang_deg)
 		var p := Vector3(cos(ang) * rail_r, 0.0, sin(ang) * rail_r)
 
-		var post := MeshInstance3D.new()
-		var pb := BoxMesh.new()
-		pb.size = Vector3(0.36, 0.96, 0.36)
-		post.mesh = pb
-		post.position = p + Vector3(0.0, 0.48, 0.0)
-		post.rotation.y = -ang
-		post.material_override = wood_mat
-		railing.add_child(post)
+		if k < post_count:
+			var post := MeshInstance3D.new()
+			var pb := BoxMesh.new()
+			pb.size = Vector3(0.36, 0.96, 0.36)
+			post.mesh = pb
+			post.position = p + Vector3(0.0, 0.48, 0.0)
+			post.rotation.y = -ang
+			post.material_override = wood_mat
+			railing.add_child(post)
 
-		if k % 2 == 0:
-			var cap := MeshInstance3D.new()
-			var cs := SphereMesh.new()
-			cs.radius = 0.20
-			cs.height = 0.36
-			cs.radial_segments = 12
-			cs.rings = 8
-			cap.mesh = cs
-			cap.position = p + Vector3(0.0, 1.02, 0.0)
-			cap.material_override = cap_mat
-			railing.add_child(cap)
+			if k % 2 == 0:
+				var cap := MeshInstance3D.new()
+				var cs := SphereMesh.new()
+				cs.radius = 0.20
+				cs.height = 0.36
+				cs.radial_segments = 10
+				cs.rings = 6
+				cap.mesh = cs
+				cap.position = p + Vector3(0.0, 1.02, 0.0)
+				cap.material_override = cap_mat
+				railing.add_child(cap)
 
 		if has_prev:
 			var mid := (prev_pos + p) * 0.5
@@ -396,12 +397,12 @@ func _build_candy_world_landmarks() -> void:
 			_tint_cotton_tree_pink(node)
 			_sway_nodes.append({"node": node, "phase": float(idx) * 1.1, "amp": 0.020})
 
-	# Cây KayKit sắc nét phủ bảng màu Candy (Hồng dâu, Bạc hà, Đào kem)
+	# Cây KayKit sắc nét phủ bảng màu Candy (Hồng dâu, Bạc hà, Đào kem) — giữ khoảng cách thoáng với kẹo mút
 	var kk_trees := [
-		{"m": "kaykit_tree_1.glb", "t": TEX_KK_PINK, "p": Vector3(-10.2, 0.0, -11.4), "r": 25.0, "s": 0.95},
-		{"m": "kaykit_tree_2.glb", "t": TEX_KK_MINT, "p": Vector3(-13.8, 0.0, 4.2), "r": 50.0, "s": 0.95},
-		{"m": "kaykit_tree_1.glb", "t": TEX_KK_PINK, "p": Vector3(10.2, 0.0, -11.4), "r": -25.0, "s": 0.95},
-		{"m": "kaykit_tree_2.glb", "t": TEX_KK_MINT, "p": Vector3(13.8, 0.0, 4.2), "r": -50.0, "s": 0.95},
+		{"m": "kaykit_tree_1.glb", "t": TEX_KK_PINK, "p": Vector3(-10.4, 0.0, -11.4), "r": 25.0, "s": 0.95},
+		{"m": "kaykit_tree_2.glb", "t": TEX_KK_MINT, "p": Vector3(-14.6, 0.0, 3.6), "r": 50.0, "s": 0.95},
+		{"m": "kaykit_tree_1.glb", "t": TEX_KK_PINK, "p": Vector3(10.4, 0.0, -11.4), "r": -25.0, "s": 0.95},
+		{"m": "kaykit_tree_2.glb", "t": TEX_KK_MINT, "p": Vector3(14.6, 0.0, 3.6), "r": -50.0, "s": 0.95},
 	]
 	for idx in range(kk_trees.size()):
 		var kt = kk_trees[idx]
@@ -436,12 +437,12 @@ func _build_candy_world_landmarks() -> void:
 	# --- B3. LỚP TUYẾT HỒNG NHẠT PHỦ NHẸ QUANH VIỀN ĐẢO & GỐC CÂY ---
 	_build_pink_snow_layers(mg)
 
-	# --- C. KẸO MÚT XOẮN THẮT NƠ, DONUT PHỦ CỐM 3D, THÁP MACARON & GẬY KẸO SẮC NÉT ---
+	# --- C. KẸO MÚT XOẮN THẮT NƠ (ĐẶT TÁCH BIỆT HOÀN TOÀN KHỎI CÂY, KHÔNG OVERLAP!), DONUT, MACARON & GẬY KẸO ---
 	var lollies := [
-		{"m": "candy_lollipop_pink.glb", "p": Vector3(-12.8, 0.0, -6.4), "r": 22.0, "s": 0.92},
-		{"m": "candy_lollipop_mint.glb", "p": Vector3(12.8, 0.0, -6.4), "r": -22.0, "s": 0.92},
-		{"m": "candy_lollipop_mint.glb", "p": Vector3(-13.6, 0.0, 5.4), "r": 38.0, "s": 0.84},
-		{"m": "candy_lollipop_pink.glb", "p": Vector3(13.6, 0.0, 5.4), "r": -38.0, "s": 0.84},
+		{"m": "candy_lollipop_pink.glb", "p": Vector3(-3.0, 0.0, -13.6), "r": 12.0, "s": 0.92},
+		{"m": "candy_lollipop_mint.glb", "p": Vector3(3.0, 0.0, -13.6), "r": -12.0, "s": 0.92},
+		{"m": "candy_lollipop_mint.glb", "p": Vector3(-12.6, 0.0, 6.2), "r": 32.0, "s": 0.84},
+		{"m": "candy_lollipop_pink.glb", "p": Vector3(12.6, 0.0, 6.2), "r": -32.0, "s": 0.84},
 	]
 	for l in lollies:
 		var ln := _spawn_crisp_glb(mg, "res://arena3d/candy/models/%s" % l["m"], l["p"], Vector3(0, float(l["r"]), 0), float(l["s"]))
@@ -634,8 +635,8 @@ func _find_mesh_recursive(node: Node) -> Mesh:
 
 
 func _build_pink_snow_layers(parent: Node3D) -> void:
-	# Phủ vài lớp tuyết hồng nhạt (từ model snow_bgr trong refergraphic) dọc mép đảo & gốc cây
-	var snow_mat := _make_clean_pbr(Color(0.95, 0.72, 0.82), 0.80)
+	# Phủ vài lớp tuyết hồng nhạt (từ model snow_bgr trong refergraphic) dọc mép đảo & gốc cây — tông dịu không chói
+	var snow_mat := _make_clean_pbr(Color(0.88, 0.65, 0.76), 0.84)
 	var layers := [
 		{"m": "pink_snow_layer.glb", "p": Vector3(-12.2, -0.06, -10.8), "r": 24.0, "s": Vector3(1.10, 0.45, 0.98)},
 		{"m": "pink_snow_layer.glb", "p": Vector3(12.2, -0.06, -10.8), "r": -24.0, "s": Vector3(1.10, 0.45, 0.98)},
@@ -707,24 +708,22 @@ func _build_crisp_candy_cane(parent: Node3D, pos: Vector3, rot_y: float, sc_val:
 
 
 func _build_clean_clouds(parent: Node3D) -> void:
-	# Rải 12 đám mây cumulus 3D KHỔNG LỒ sắc nét (25m–50m) bồng bềnh quanh mặt biển & chân trời quanh đảo
+	# Rải 11 đám mây cumulus 3D KHỔNG LỒ ngoài vùng biển trống (khoảng trống > 18m so với mọi đảo, tuyệt đối không overlap!)
 	var cloud_specs := [
-		# Hàng mây khổng lồ lững lờ giữa đảo chính & 3 đảo xa (hiện rõ rệt ngay góc camera mặc định!)
-		{"m": "candy_cloud_giant_2.glb", "p": Vector3(-16.0, -3.2, -34.0), "r": 12.0, "s": 1.45, "sp": 0.08},
-		{"m": "candy_cloud_giant_2.glb", "p": Vector3(16.0, -3.2, -34.0), "r": -12.0, "s": 1.45, "sp": 0.09},
-		{"m": "candy_cloud_giant_1.glb", "p": Vector3(-34.0, -2.6, -24.0), "r": 26.0, "s": 1.65, "sp": 0.07},
-		{"m": "candy_cloud_giant_1.glb", "p": Vector3(34.0, -2.6, -24.0), "r": -26.0, "s": 1.65, "sp": 0.08},
-		# Tầng mây chân trời cực đại sau 3 đảo kẹo
-		{"m": "candy_cloud_giant_2.glb", "p": Vector3(-20.0, -2.2, -52.0), "r": 8.0, "s": 2.25, "sp": 0.06},
-		{"m": "candy_cloud_giant_2.glb", "p": Vector3(20.0, -2.2, -52.0), "r": -8.0, "s": 2.25, "sp": 0.06},
-		{"m": "candy_cloud_giant_2.glb", "p": Vector3(0.0, -1.8, -60.0), "r": 0.0, "s": 2.65, "sp": 0.05},
-		{"m": "candy_cloud_giant_1.glb", "p": Vector3(-42.0, -1.6, -42.0), "r": 18.0, "s": 2.20, "sp": 0.07},
-		{"m": "candy_cloud_giant_1.glb", "p": Vector3(42.0, -1.6, -42.0), "r": -18.0, "s": 2.20, "sp": 0.07},
-		# Mây lớn ôm hai bên sườn đảo (hiện nổi bật ngay góc mặc định lẫn khi xoay trái/phải)
-		{"m": "candy_cloud_giant_1.glb", "p": Vector3(-24.5, -2.8, -6.5), "r": 62.0, "s": 1.35, "sp": 0.10},
-		{"m": "candy_cloud_giant_1.glb", "p": Vector3(24.5, -2.8, -6.5), "r": -62.0, "s": 1.35, "sp": 0.10},
-		{"m": "candy_cloud_giant_2.glb", "p": Vector3(-28.0, -3.0, 9.5), "r": 82.0, "s": 1.40, "sp": 0.11},
-		{"m": "candy_cloud_giant_2.glb", "p": Vector3(28.0, -3.0, 9.5), "r": -82.0, "s": 1.40, "sp": 0.11},
+		# Dải mây chân trời cực đại phía sau 3 đảo kẹo (z = -58..-72, tách hẳn đảo trung tâm z=-39.5 & 2 đảo bên z=-29)
+		{"m": "candy_cloud_giant_2.glb", "p": Vector3(-26.0, -1.8, -62.0), "r": 12.0, "s": 1.95, "sp": 0.06},
+		{"m": "candy_cloud_giant_2.glb", "p": Vector3(26.0, -1.8, -62.0), "r": -12.0, "s": 1.95, "sp": 0.06},
+		{"m": "candy_cloud_giant_2.glb", "p": Vector3(0.0, -1.0, -72.0), "r": 0.0, "s": 2.40, "sp": 0.05},
+		{"m": "candy_cloud_giant_1.glb", "p": Vector3(-52.0, -1.6, -46.0), "r": 26.0, "s": 2.00, "sp": 0.07},
+		{"m": "candy_cloud_giant_1.glb", "p": Vector3(52.0, -1.6, -46.0), "r": -26.0, "s": 2.00, "sp": 0.07},
+		# Mây lớn trên mặt biển trống 2 bên sườn đảo (x = ±46m, cách mép đảo 16.8m gần 30m — không bao giờ đè lên đảo/cây!)
+		{"m": "candy_cloud_giant_1.glb", "p": Vector3(-46.0, -2.0, -6.0), "r": 72.0, "s": 1.75, "sp": 0.09},
+		{"m": "candy_cloud_giant_1.glb", "p": Vector3(46.0, -2.0, -6.0), "r": -72.0, "s": 1.75, "sp": 0.09},
+		{"m": "candy_cloud_giant_2.glb", "p": Vector3(-42.0, -2.2, 22.0), "r": 115.0, "s": 1.85, "sp": 0.08},
+		{"m": "candy_cloud_giant_2.glb", "p": Vector3(42.0, -2.2, 22.0), "r": -115.0, "s": 1.85, "sp": 0.08},
+		# Mây phía sau lưng camera cho chế độ quay 360 độ hoàn chỉnh
+		{"m": "candy_cloud_giant_2.glb", "p": Vector3(-18.0, -1.8, 46.0), "r": 165.0, "s": 1.95, "sp": 0.07},
+		{"m": "candy_cloud_giant_2.glb", "p": Vector3(18.0, -1.8, 46.0), "r": -165.0, "s": 1.95, "sp": 0.07},
 	]
 	for idx in range(cloud_specs.size()):
 		var cs = cloud_specs[idx]

@@ -46,6 +46,9 @@ func _init() -> void:
 	_viewport.handle_input_locally = false
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_viewport.msaa_3d = Viewport.MSAA_4X
+	_viewport.anisotropic_filtering_level = Viewport.ANISOTROPY_16X
+	_viewport.texture_mipmap_bias = -0.65
+	_viewport.scaling_3d_scale = 1.75
 	_vp_container.add_child(_viewport)
 
 	_back_layer = Control.new()
@@ -196,12 +199,18 @@ func set_quality(tier: int) -> void:
 			QUALITY_LOW:
 				_vp_container.stretch_shrink = 2
 				_viewport.msaa_3d = Viewport.MSAA_DISABLED
+				_viewport.scaling_3d_scale = 1.0
+				_viewport.texture_mipmap_bias = 0.0
 			QUALITY_MEDIUM:
 				_vp_container.stretch_shrink = 1
-				_viewport.msaa_3d = Viewport.MSAA_DISABLED
+				_viewport.msaa_3d = Viewport.MSAA_2X
+				_viewport.scaling_3d_scale = 1.25
+				_viewport.texture_mipmap_bias = -0.35
 			_:
 				_vp_container.stretch_shrink = 1
 				_viewport.msaa_3d = Viewport.MSAA_4X
+				_viewport.scaling_3d_scale = 1.75
+				_viewport.texture_mipmap_bias = -0.65
 	if _arena_scene != null:
 		_arena_scene.apply_quality_tier(quality_tier)
 	if _quality_btn != null:

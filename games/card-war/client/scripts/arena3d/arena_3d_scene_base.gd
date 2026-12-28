@@ -11,12 +11,10 @@ const DEFAULT_YAW_DEG := 0.0
 const DEFAULT_PITCH_DEG := 23.0
 const DEFAULT_ZOOM := 1.0
 
-const MIN_YAW_DEG := -38.0
-const MAX_YAW_DEG := 38.0
-const MIN_PITCH_DEG := 16.0
-const MAX_PITCH_DEG := 48.0
-const MIN_ZOOM := 0.72
-const MAX_ZOOM := 1.35
+const MIN_PITCH_DEG := 14.0
+const MAX_PITCH_DEG := 52.0
+const MIN_ZOOM := 0.68
+const MAX_ZOOM := 1.40
 
 const SPRING_SPEED := 8.5
 const ZOOM_SMOOTH_SPEED := 12.0
@@ -102,9 +100,9 @@ func _process(delta: float) -> void:
 		var t := clampf(delta * SPRING_SPEED, 0.0, 1.0)
 		var prev_y := _yaw_deg
 		var prev_p := _pitch_deg
-		_yaw_deg = lerpf(_yaw_deg, DEFAULT_YAW_DEG, t)
+		_yaw_deg = rad_to_deg(lerp_angle(deg_to_rad(_yaw_deg), deg_to_rad(DEFAULT_YAW_DEG), t))
 		_pitch_deg = lerpf(_pitch_deg, DEFAULT_PITCH_DEG, t)
-		if absf(_yaw_deg - DEFAULT_YAW_DEG) < 0.05 and absf(_pitch_deg - DEFAULT_PITCH_DEG) < 0.05:
+		if absf(wrapf(_yaw_deg - DEFAULT_YAW_DEG, -180.0, 180.0)) < 0.08 and absf(_pitch_deg - DEFAULT_PITCH_DEG) < 0.05:
 			_yaw_deg = DEFAULT_YAW_DEG
 			_pitch_deg = DEFAULT_PITCH_DEG
 			_spring_returning = false
@@ -167,8 +165,9 @@ func begin_orbit_drag() -> void:
 func orbit_drag(delta_px: Vector2) -> void:
 	_is_orbiting = true
 	_spring_returning = false
-	_yaw_deg = clampf(_yaw_deg - delta_px.x * 0.16, MIN_YAW_DEG, MAX_YAW_DEG)
-	_pitch_deg = clampf(_pitch_deg + delta_px.y * 0.12, MIN_PITCH_DEG, MAX_PITCH_DEG)
+	# Cho phép xoay tự do 360 độ quanh bản đồ
+	_yaw_deg = wrapf(_yaw_deg - delta_px.x * 0.24, -180.0, 180.0)
+	_pitch_deg = clampf(_pitch_deg + delta_px.y * 0.14, MIN_PITCH_DEG, MAX_PITCH_DEG)
 	_apply_camera_transform()
 	camera_changed.emit()
 
@@ -191,7 +190,7 @@ func reset_camera() -> void:
 func set_orbit_angles_immediate(yaw_deg: float, pitch_deg: float, zoom_val: float) -> void:
 	_is_orbiting = false
 	_spring_returning = false
-	_yaw_deg = clampf(yaw_deg, MIN_YAW_DEG, MAX_YAW_DEG)
+	_yaw_deg = wrapf(yaw_deg, -180.0, 180.0)
 	_pitch_deg = clampf(pitch_deg, MIN_PITCH_DEG, MAX_PITCH_DEG)
 	_zoom = clampf(zoom_val, MIN_ZOOM, MAX_ZOOM)
 	_target_zoom = _zoom
