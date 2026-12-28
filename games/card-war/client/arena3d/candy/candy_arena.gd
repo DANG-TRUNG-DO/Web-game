@@ -94,12 +94,13 @@ func _build_crisp_candy_environment() -> void:
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()
-	# Bầu trời xanh pastel pha chút ánh hồng chân trời rất dịu mắt
-	sky_mat.sky_top_color = Color(0.18, 0.50, 0.86)
-	sky_mat.sky_horizon_color = Color(0.76, 0.84, 0.96)
-	sky_mat.ground_bottom_color = Color(0.12, 0.44, 0.76)
-	sky_mat.ground_horizon_color = Color(0.68, 0.78, 0.92)
-	sky_mat.sun_angle_max = 12.0
+	# Bầu trời xanh nhạt đồng bộ hoàn toàn từ chân trời lên đỉnh (không có dải xanh đậm ở trên)
+	sky_mat.sky_top_color = Color(0.62, 0.85, 0.98)
+	sky_mat.sky_horizon_color = Color(0.72, 0.90, 0.99)
+	sky_mat.sky_curve = 0.08
+	sky_mat.ground_bottom_color = Color(0.56, 0.82, 0.96)
+	sky_mat.ground_horizon_color = Color(0.68, 0.88, 0.98)
+	sky_mat.sun_angle_max = 0.0
 	sky.sky_material = sky_mat
 	env.sky = sky
 	# Cân bằng ánh sáng chuẩn Nintendo: nắng ấm dịu, bóng mát có sắc tím-xanh nhẹ, tuyệt đối không chói
@@ -273,9 +274,9 @@ func _build_wide_circular_candy_island() -> void:
 
 	# 6. Các đảo kẹo tầng xa (vách bánh gừng + mặt cỏ kẹo hồng dâu)
 	var distant_islands := [
-		{"pos": Vector3(0.0, -2.5, -28.0), "r": 9.2, "h": 3.4}, # Đảo Nhà Bánh Gừng trung tâm
-		{"pos": Vector3(-22.0, -2.0, -24.5), "r": 7.5, "h": 3.4},
-		{"pos": Vector3(22.0, -2.0, -24.5), "r": 7.5, "h": 3.4},
+		{"pos": Vector3(0.0, -4.2, -39.5), "r": 11.2, "h": 3.8}, # Đảo Nhà Socola trung tâm
+		{"pos": Vector3(-25.5, -2.5, -29.0), "r": 8.4, "h": 3.4}, # Đảo Bánh Kem trái
+		{"pos": Vector3(25.5, -2.5, -29.0), "r": 8.4, "h": 3.4},  # Đảo Bánh Kem phải
 	]
 	for di in distant_islands:
 		var isl := Node3D.new()
@@ -353,22 +354,38 @@ func _build_candy_world_landmarks() -> void:
 	props.add_child(fg)
 
 	# --- A. CÔNG TRÌNH CHÍNH AAA TỪ refergraphic ---
-	# 1. Nhà Bánh Gừng Kẹo trên đảo hậu cảnh trung tâm + Cầu vồng pastel dịu phía sau
-	_spawn_crisp_glb(bg, "res://arena3d/candy/models/gingerbread_house.glb", Vector3(0.0, -0.55, -27.2), Vector3(0, 0, 0), 1.18)
-	_build_pastel_rainbow(bg, Vector3(0.0, -0.4, -31.5), 11.2)
+	# 1. Nhà Bánh Gừng / Socola KHỔNG LỒ to bằng cả đảo hậu cảnh trung tâm + Cầu vồng pastel dịu phía sau
+	_spawn_crisp_glb(bg, "res://arena3d/candy/models/gingerbread_house.glb", Vector3(0.0, -2.05, -39.5), Vector3(0, 0, 0), 1.98)
+	_build_pastel_rainbow(bg, Vector3(0.0, -1.6, -45.5), 18.5)
 
-	# 2. Bánh Kem 3D AAA hai bên mép sau
-	_spawn_crisp_glb(mg, "res://arena3d/candy/models/hero_cake.glb", Vector3(-11.8, 0.0, -8.2), Vector3(0, 28, 0), 1.05)
-	_spawn_crisp_glb(mg, "res://arena3d/candy/models/hero_cake.glb", Vector3(11.8, 0.0, -8.2), Vector3(0, -28, 0), 1.05)
+	# 2. 2 Ngôi Nhà Bánh Kem 3D KHỔNG LỒ đặt lên 2 hòn đảo 2 bên ở ngoài (góc nhìn thoáng, không bị cây che)
+	_spawn_crisp_glb(bg, "res://arena3d/candy/models/hero_cake.glb", Vector3(-25.5, -0.25, -29.0), Vector3(0, 26, 0), 2.75)
+	_spawn_crisp_glb(bg, "res://arena3d/candy/models/hero_cake.glb", Vector3(25.5, -0.25, -29.0), Vector3(0, -26, 0), 2.75)
 
-	# --- B. CÂY KẸO BÔNG CHI TIẾT CAO + CÂY KAYKIT PHỦ MÀU CANDY SẮC NÉT ---
+	# --- B. CÂY SAKURA 3D, CÂY KẸO BÔNG & CÂY KAYKIT PHỦ MÀU CANDY SẮC NÉT ---
+	# Cây hoa anh đào Sakura 3D từ Nature_Library_1087 bao quanh viền đảo (giữ thoáng tầm nhìn ra 2 đảo bánh kem)
+	var sakura_trees := [
+		{"m": "sakura_tree_2.glb", "p": Vector3(-13.2, 0.0, -6.2), "r": 18.0, "s": 1.12},
+		{"m": "sakura_tree_2.glb", "p": Vector3(13.2, 0.0, -6.2), "r": -22.0, "s": 1.12},
+		{"m": "sakura_tree_1.glb", "p": Vector3(-14.4, 0.0, 1.4), "r": 42.0, "s": 1.08},
+		{"m": "sakura_tree_1.glb", "p": Vector3(14.4, 0.0, 1.4), "r": -38.0, "s": 1.08},
+		{"m": "sakura_tree_1.glb", "p": Vector3(-7.6, 0.0, -13.0), "r": -15.0, "s": 1.04},
+		{"m": "sakura_tree_1.glb", "p": Vector3(7.6, 0.0, -13.0), "r": 25.0, "s": 1.04},
+		{"m": "sakura_tree_1.glb", "p": Vector3(-31.5, 0.08, -29.5), "r": 35.0, "s": 1.48},
+		{"m": "sakura_tree_1.glb", "p": Vector3(31.5, 0.08, -29.5), "r": -35.0, "s": 1.48},
+	]
+	for idx in range(sakura_trees.size()):
+		var st = sakura_trees[idx]
+		var pn := bg if float(st["p"].z) < -16.0 else mg
+		var sn := _spawn_crisp_glb(pn, "res://arena3d/candy/models/%s" % st["m"], st["p"], Vector3(0, float(st["r"]), 0), float(st["s"]))
+		if sn != null:
+			_sway_nodes.append({"node": sn, "phase": float(idx) * 0.9 + 0.3, "amp": 0.018})
+
 	var cotton_trees := [
-		{"p": Vector3(-13.6, 0.0, -2.2), "r": 20.0, "s": 1.12},
-		{"p": Vector3(13.6, 0.0, -2.2), "r": -25.0, "s": 1.12},
-		{"p": Vector3(-7.6, 0.0, -13.2), "r": 40.0, "s": 1.05},
-		{"p": Vector3(7.6, 0.0, -13.2), "r": -35.0, "s": 1.05},
-		{"p": Vector3(-20.2, 0.1, -23.0), "r": 12.0, "s": 1.55},
-		{"p": Vector3(20.2, 0.1, -23.0), "r": -18.0, "s": 1.55},
+		{"p": Vector3(-13.8, 0.0, -3.2), "r": 20.0, "s": 1.08},
+		{"p": Vector3(13.8, 0.0, -3.2), "r": -25.0, "s": 1.08},
+		{"p": Vector3(-8.8, 0.0, -12.6), "r": 40.0, "s": 1.02},
+		{"p": Vector3(8.8, 0.0, -12.6), "r": -35.0, "s": 1.02},
 	]
 	# Tint tán cây kẹo bông ấm hồng-dâu dịu (tránh ngả trắng xám)
 	for idx in range(cotton_trees.size()):
@@ -381,12 +398,10 @@ func _build_candy_world_landmarks() -> void:
 
 	# Cây KayKit sắc nét phủ bảng màu Candy (Hồng dâu, Bạc hà, Đào kem)
 	var kk_trees := [
-		{"m": "kaykit_tree_1.glb", "t": TEX_KK_PINK, "p": Vector3(-11.2, 0.0, -11.0), "r": 25.0, "s": 1.05},
-		{"m": "kaykit_tree_2.glb", "t": TEX_KK_MINT, "p": Vector3(-14.0, 0.0, 2.8), "r": 50.0, "s": 1.00},
-		{"m": "kaykit_tree_1.glb", "t": TEX_KK_PINK, "p": Vector3(11.2, 0.0, -11.0), "r": -25.0, "s": 1.05},
-		{"m": "kaykit_tree_2.glb", "t": TEX_KK_MINT, "p": Vector3(14.0, 0.0, 2.8), "r": -50.0, "s": 1.00},
-		{"m": "kaykit_tree_3.glb", "t": TEX_KK_PEACH, "p": Vector3(-24.8, 0.1, -26.2), "r": 65.0, "s": 1.45},
-		{"m": "kaykit_tree_3.glb", "t": TEX_KK_MINT, "p": Vector3(24.8, 0.1, -26.2), "r": -65.0, "s": 1.45},
+		{"m": "kaykit_tree_1.glb", "t": TEX_KK_PINK, "p": Vector3(-10.2, 0.0, -11.4), "r": 25.0, "s": 0.95},
+		{"m": "kaykit_tree_2.glb", "t": TEX_KK_MINT, "p": Vector3(-13.8, 0.0, 4.2), "r": 50.0, "s": 0.95},
+		{"m": "kaykit_tree_1.glb", "t": TEX_KK_PINK, "p": Vector3(10.2, 0.0, -11.4), "r": -25.0, "s": 0.95},
+		{"m": "kaykit_tree_2.glb", "t": TEX_KK_MINT, "p": Vector3(13.8, 0.0, 4.2), "r": -50.0, "s": 0.95},
 	]
 	for idx in range(kk_trees.size()):
 		var kt = kk_trees[idx]
@@ -395,17 +410,31 @@ func _build_candy_world_landmarks() -> void:
 		if tn != null:
 			_sway_nodes.append({"node": tn, "phase": float(idx) * 0.8 + 0.5, "amp": 0.018})
 
-	# Bụi cây KayKit hồng-bạc hà dọc viền lan can
+	# Bụi cây hoa Azalea & bụi KayKit dọc viền lan can
 	var bush_pts := [
-		{"p": Vector3(-13.2, 0.0, -5.4), "t": TEX_KK_PINK},
-		{"p": Vector3(13.2, 0.0, -5.4), "t": TEX_KK_PINK},
+		{"p": Vector3(-13.2, 0.0, -5.6), "t": TEX_KK_PINK},
+		{"p": Vector3(13.2, 0.0, -5.6), "t": TEX_KK_PINK},
 		{"p": Vector3(-9.6, 0.0, -12.4), "t": TEX_KK_MINT},
 		{"p": Vector3(9.6, 0.0, -12.4), "t": TEX_KK_MINT},
-		{"p": Vector3(-13.6, 0.0, 0.6), "t": TEX_KK_PEACH},
-		{"p": Vector3(13.6, 0.0, 0.6), "t": TEX_KK_PEACH},
+		{"p": Vector3(-13.6, 0.0, 0.4), "t": TEX_KK_PEACH},
+		{"p": Vector3(13.6, 0.0, 0.4), "t": TEX_KK_PEACH},
 	]
 	for b in bush_pts:
-		_spawn_crisp_glb(mg, "res://arena3d/candy/models/kaykit_bush_1.glb", b["p"], Vector3(0, float(b["p"].x) * 10.0, 0), 1.05, b["t"])
+		_spawn_crisp_glb(mg, "res://arena3d/candy/models/kaykit_bush_1.glb", b["p"], Vector3(0, float(b["p"].x) * 10.0, 0), 1.02, b["t"])
+
+	for az in [
+		{"p": Vector3(-12.2, 0.0, -10.0), "r": 15.0, "s": 1.12},
+		{"p": Vector3(12.2, 0.0, -10.0), "r": -20.0, "s": 1.12},
+		{"p": Vector3(-14.4, 0.0, -0.8), "r": 45.0, "s": 1.05},
+		{"p": Vector3(14.4, 0.0, -0.8), "r": -40.0, "s": 1.05},
+	]:
+		_spawn_crisp_glb(mg, "res://arena3d/candy/models/azalea_bush_pink.glb", az["p"], Vector3(0, float(az["r"]), 0), float(az["s"]))
+
+	# --- B2. THẢM CỎ 3D MÀU HỒNG NHẠT DÀY ĐẶC (MultiMeshInstance3D — tối ưu chỉ 2 draw call) ---
+	_build_pink_grass_meadow(mg)
+
+	# --- B3. LỚP TUYẾT HỒNG NHẠT PHỦ NHẸ QUANH VIỀN ĐẢO & GỐC CÂY ---
+	_build_pink_snow_layers(mg)
 
 	# --- C. KẸO MÚT XOẮN THẮT NƠ, DONUT PHỦ CỐM 3D, THÁP MACARON & GẬY KẸO SẮC NÉT ---
 	var lollies := [
@@ -518,6 +547,123 @@ func _build_pastel_rainbow(parent: Node3D, center: Vector3, radius: float) -> vo
 		arch.add_child(band)
 
 
+func _build_pink_grass_meadow(parent: Node3D) -> void:
+	# Rải dày đặc 136 bụi cỏ 3D màu hồng nhạt xung quanh viền sân đấu bằng MultiMeshInstance3D (chỉ 2 draw call!)
+	var grass_paths := [
+		"res://arena3d/candy/models/pink_grass_1.glb",
+		"res://arena3d/candy/models/pink_grass_2.glb",
+	]
+	var meshes: Array[Mesh] = []
+	for gp in grass_paths:
+		meshes.append(_extract_first_mesh_from_glb(gp))
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261228
+	var transforms_a: Array[Transform3D] = []
+	var transforms_b: Array[Transform3D] = []
+
+	# Vòng ngoài đầy đặn quanh toàn bộ mặt cỏ hồng (radius 11.45m .. 15.85m, giữ đúng ngân sách tam giác <= 150k)
+	var rings := [
+		{"r_min": 11.5, "r_max": 12.8, "count": 28, "s_min": 1.05, "s_max": 1.48},
+		{"r_min": 12.9, "r_max": 14.5, "count": 34, "s_min": 1.15, "s_max": 1.62},
+		{"r_min": 14.6, "r_max": 15.9, "count": 24, "s_min": 1.00, "s_max": 1.45},
+	]
+	for ring in rings:
+		var cnt: int = int(ring["count"])
+		for i in range(cnt):
+			var base_ang := (float(i) / float(cnt)) * TAU + rng.randf_range(-0.08, 0.08)
+			var rad := rng.randf_range(float(ring["r_min"]), float(ring["r_max"]))
+			var px := cos(base_ang) * rad
+			var pz := sin(base_ang) * rad
+			# Bỏ qua dải sát đáy camera nhất để không che tầm nhìn bài trên tay
+			if pz > 13.8 and absf(px) < 6.5:
+				continue
+			var sc := rng.randf_range(float(ring["s_min"]), float(ring["s_max"]))
+			var yaw := rng.randf_range(0.0, TAU)
+			var b := Basis(Vector3.UP, yaw).scaled(Vector3(sc, sc * rng.randf_range(0.92, 1.15), sc))
+			var xform := Transform3D(b, Vector3(px, 0.0, pz))
+			if (i % 3) != 0:
+				transforms_a.append(xform)
+			else:
+				transforms_b.append(xform)
+
+	var batches := [
+		{"mesh": meshes[0], "xforms": transforms_a, "name": "PinkGrassMultiMeshA"},
+		{"mesh": meshes[1], "xforms": transforms_b, "name": "PinkGrassMultiMeshB"},
+	]
+	for batch in batches:
+		var m: Mesh = batch["mesh"]
+		var xfs: Array = batch["xforms"]
+		if m == null or xfs.is_empty():
+			continue
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = m
+		mm.instance_count = xfs.size()
+		for k in range(xfs.size()):
+			mm.set_instance_transform(k, xfs[k])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = batch["name"]
+		mmi.multimesh = mm
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		parent.add_child(mmi)
+
+
+func _extract_first_mesh_from_glb(path: String) -> Mesh:
+	if not ResourceLoader.exists(path):
+		return null
+	var packed := load(path) as PackedScene
+	if packed == null:
+		return null
+	var root := packed.instantiate()
+	var found := _find_mesh_recursive(root)
+	root.free()
+	return found
+
+
+func _find_mesh_recursive(node: Node) -> Mesh:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			return mi.mesh
+	for ch in node.get_children():
+		var res := _find_mesh_recursive(ch)
+		if res != null:
+			return res
+	return null
+
+
+func _build_pink_snow_layers(parent: Node3D) -> void:
+	# Phủ vài lớp tuyết hồng nhạt (từ model snow_bgr trong refergraphic) dọc mép đảo & gốc cây
+	var snow_mat := _make_clean_pbr(Color(0.95, 0.72, 0.82), 0.80)
+	var layers := [
+		{"m": "pink_snow_layer.glb", "p": Vector3(-12.2, -0.06, -10.8), "r": 24.0, "s": Vector3(1.10, 0.45, 0.98)},
+		{"m": "pink_snow_layer.glb", "p": Vector3(12.2, -0.06, -10.8), "r": -24.0, "s": Vector3(1.10, 0.45, 0.98)},
+		{"m": "pink_snow_layer.glb", "p": Vector3(-14.5, -0.06, -2.0), "r": 72.0, "s": Vector3(1.00, 0.42, 0.90)},
+		{"m": "pink_snow_layer.glb", "p": Vector3(14.5, -0.06, -2.0), "r": -72.0, "s": Vector3(1.00, 0.42, 0.90)},
+		{"m": "pink_snow_layer.glb", "p": Vector3(0.0, -0.06, -14.8), "r": 5.0, "s": Vector3(1.22, 0.40, 0.88)},
+		{"m": "pink_snow_mound.glb", "p": Vector3(-13.6, -0.05, 5.8), "r": 35.0, "s": Vector3(1.00, 0.36, 1.00)},
+		{"m": "pink_snow_mound.glb", "p": Vector3(13.6, -0.05, 5.8), "r": -35.0, "s": Vector3(1.00, 0.36, 1.00)},
+		{"m": "pink_snow_mound.glb", "p": Vector3(-8.4, -0.05, -13.6), "r": 12.0, "s": Vector3(1.05, 0.38, 0.90)},
+		{"m": "pink_snow_mound.glb", "p": Vector3(8.4, -0.05, -13.6), "r": -12.0, "s": Vector3(1.05, 0.38, 0.90)},
+	]
+	for sl in layers:
+		var node := _spawn_crisp_glb(parent, "res://arena3d/candy/models/%s" % sl["m"], sl["p"], Vector3(0, float(sl["r"]), 0), 1.0)
+		if node != null:
+			node.scale = sl["s"]
+			_override_material_recursive(node, snow_mat)
+
+
+func _override_material_recursive(node: Node, mat: Material) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			for s in range(mi.mesh.get_surface_count()):
+				mi.set_surface_override_material(s, mat)
+	for ch in node.get_children():
+		_override_material_recursive(ch, mat)
+
+
 func _build_crisp_candy_cane(parent: Node3D, pos: Vector3, rot_y: float, sc_val: float) -> void:
 	var cane := Node3D.new()
 	cane.position = pos
@@ -525,16 +671,18 @@ func _build_crisp_candy_cane(parent: Node3D, pos: Vector3, rot_y: float, sc_val:
 	cane.scale = Vector3.ONE * sc_val
 	parent.add_child(cane)
 
-	var mat := _make_crisp_tex_mat(TEX_STRIPE_A, Color(0.92, 0.90, 0.90), 0.22, 2.0)
+	# Sọc đỏ-trắng bản TO, ít sọc hơn nhiều để nhìn rõ ràng, không rối mắt
+	var mat_shaft := _make_crisp_tex_mat(TEX_STRIPE_A, Color(0.96, 0.94, 0.94), 0.24, 0.52)
+	var mat_hook := _make_crisp_tex_mat(TEX_STRIPE_A, Color(0.96, 0.94, 0.94), 0.24, 0.22)
 	var shaft := MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.16
-	cyl.bottom_radius = 0.16
+	cyl.top_radius = 0.17
+	cyl.bottom_radius = 0.17
 	cyl.height = 1.9
-	cyl.radial_segments = 14
+	cyl.radial_segments = 16
 	shaft.mesh = cyl
 	shaft.position = Vector3(0.0, 0.95, 0.0)
-	shaft.material_override = mat
+	shaft.material_override = mat_shaft
 	cane.add_child(shaft)
 
 	var hook_r := 0.45
@@ -546,15 +694,15 @@ func _build_crisp_candy_cane(parent: Node3D, pos: Vector3, rot_y: float, sc_val:
 		var p1 := Vector3(hook_r - cos(a1) * hook_r, 1.9 + sin(a1) * hook_r, 0.0)
 		var seg := MeshInstance3D.new()
 		var sc := CylinderMesh.new()
-		sc.top_radius = 0.16
-		sc.bottom_radius = 0.16
+		sc.top_radius = 0.17
+		sc.bottom_radius = 0.17
 		sc.height = p0.distance_to(p1) + 0.06
-		sc.radial_segments = 12
+		sc.radial_segments = 14
 		seg.mesh = sc
 		seg.position = (p0 + p1) * 0.5
 		var dir := (p1 - p0).normalized()
 		seg.rotation.z = atan2(-dir.x, dir.y)
-		seg.material_override = mat
+		seg.material_override = mat_hook
 		cane.add_child(seg)
 
 
