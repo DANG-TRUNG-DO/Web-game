@@ -10,10 +10,15 @@ extends Node3D
 @export var pad_half_width: float = 1.05
 @export var pad_half_depth: float = 1.05
 @export var pad_surface_y: float = 0.08
+## Khi virtual_mode = true: ô Land hoàn toàn vô hình lúc bình thường (không có cục lồi lên),
+## chỉ phát sáng viền + nền mờ phẳng sát sàn khi người chơi chọn/kéo bài, hover hoặc có trạng thái ô đất.
+@export var virtual_mode: bool = false
 
 var _base_mesh: MeshInstance3D = null
 var _highlight_ring: MeshInstance3D = null
 var _highlight_mat: StandardMaterial3D = null
+var _highlight_fill: MeshInstance3D = null
+var _highlight_fill_mat: StandardMaterial3D = null
 var _blob_shadow: MeshInstance3D = null
 var _status_ring: MeshInstance3D = null
 var _status_mat: StandardMaterial3D = null
@@ -32,25 +37,26 @@ func _ready() -> void:
 
 
 func _ensure_visual_nodes() -> void:
-	if _base_mesh == null:
-		_base_mesh = get_node_or_null("BaseMesh") as MeshInstance3D
-	if _base_mesh == null:
-		_base_mesh = MeshInstance3D.new()
-		_base_mesh.name = "BaseMesh"
-		var box := BoxMesh.new()
-		box.size = Vector3(pad_half_width * 2.0, pad_surface_y, pad_half_depth * 2.0)
-		_base_mesh.mesh = box
-		_base_mesh.position = Vector3(0.0, pad_surface_y * 0.5, 0.0)
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = Color(0.55, 0.84, 0.62) if team == "PLAYER" else Color(0.88, 0.58, 0.66)
-		mat.roughness = 0.72
-		_base_mesh.material_override = mat
-		add_child(_base_mesh)
+	if not virtual_mode:
+		if _base_mesh == null:
+			_base_mesh = get_node_or_null("BaseMesh") as MeshInstance3D
+		if _base_mesh == null:
+			_base_mesh = MeshInstance3D.new()
+			_base_mesh.name = "BaseMesh"
+			var box := BoxMesh.new()
+			box.size = Vector3(pad_half_width * 2.0, pad_surface_y, pad_half_depth * 2.0)
+			_base_mesh.mesh = box
+			_base_mesh.position = Vector3(0.0, pad_surface_y * 0.5, 0.0)
+			var mat := StandardMaterial3D.new()
+			mat.albedo_color = Color(0.55, 0.84, 0.62) if team == "PLAYER" else Color(0.88, 0.58, 0.66)
+			mat.roughness = 0.72
+			_base_mesh.material_override = mat
+			add_child(_base_mesh)
 
 	if _highlight_ring == null:
 		_highlight_ring = MeshInstance3D.new()
 		_highlight_ring.name = "HighlightRing"
-		var ring_mesh := _build_rect_ring_mesh(pad_half_width * 1.08, pad_half_depth * 1.08, 0.14)
+		var ring_mesh := _build_rect_ring_mesh(pad_half_width * 0.99, pad_half_depth * 0.99, 0.14)
 		_highlight_ring.mesh = ring_mesh
 		_highlight_ring.position = Vector3(0.0, pad_surface_y + 0.025, 0.0)
 		_highlight_mat = StandardMaterial3D.new()
@@ -61,6 +67,21 @@ func _ensure_visual_nodes() -> void:
 		_highlight_ring.material_override = _highlight_mat
 		_highlight_ring.visible = false
 		add_child(_highlight_ring)
+
+	if _highlight_fill == null:
+		_highlight_fill = MeshInstance3D.new()
+		_highlight_fill.name = "HighlightFill"
+		var fquad := PlaneMesh.new()
+		fquad.size = Vector2(pad_half_width * 1.94, pad_half_depth * 1.94)
+		_highlight_fill.mesh = fquad
+		_highlight_fill.position = Vector3(0.0, pad_surface_y + 0.018, 0.0)
+		_highlight_fill_mat = StandardMaterial3D.new()
+		_highlight_fill_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_highlight_fill_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_highlight_fill_mat.albedo_color = Color(0.35, 0.96, 0.55, 0.0)
+		_highlight_fill.material_override = _highlight_fill_mat
+		_highlight_fill.visible = false
+		add_child(_highlight_fill)
 
 	if _status_ring == null:
 		_status_ring = MeshInstance3D.new()
@@ -101,9 +122,13 @@ func _process(delta: float) -> void:
 	var pulse := 0.5 + 0.5 * sin(_pulse_time)
 	if _highlight_ring != null and _highlight_ring.visible and _highlight_mat != null:
 		var base_col := Color(1.0, 0.94, 0.42) if _is_hovered else _highlight_color
-		base_col.a = (0.72 + pulse * 0.25) if _is_hovered else (0.45 + pulse * 0.35)
+		base_col.a = (0.82 + pulse * 0.16) if _is_hovered else (0.55 + pulse * 0.30)
 		_highlight_mat.albedo_color = base_col
-		var s := 1.04 if _is_hovered else (1.0 + pulse * 0.02)
+		if _highlight_fill != null and _highlight_fill_mat != null:
+			var fcol := base_col
+			fcol.a = (0.28 + pulse * 0.08) if _is_hovered else (0.14 + pulse * 0.08)
+			_highlight_fill_mat.albedo_color = fcol
+		var s := 1.02 if _is_hovered else (1.0 + pulse * 0.012)
 		_highlight_ring.scale = Vector3(s, 1.0, s)
 	if _status_ring != null and _status_ring.visible and _status_mat != null:
 		var scol := _status_color_for(_active_status_code)
@@ -125,11 +150,13 @@ func set_hover(active: bool) -> void:
 
 
 func _update_highlight_visibility() -> void:
-	if _highlight_ring == null:
-		return
-	_highlight_ring.visible = _is_highlighted or _is_hovered
-	if not _highlight_ring.visible:
-		_highlight_ring.scale = Vector3.ONE
+	var vis := _is_highlighted or _is_hovered
+	if _highlight_ring != null:
+		_highlight_ring.visible = vis
+		if not vis:
+			_highlight_ring.scale = Vector3.ONE
+	if _highlight_fill != null:
+		_highlight_fill.visible = vis
 
 
 func set_occupied(occupied: bool) -> void:

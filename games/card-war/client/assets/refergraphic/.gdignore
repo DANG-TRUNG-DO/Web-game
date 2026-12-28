@@ -1,0 +1,2 @@
+# Raw 3D/2D reference sources only — excluded from Godot import & Web Export.
+# Optimized game-ready assets are extracted into res://arena3d/candy/.

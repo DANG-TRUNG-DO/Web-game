@@ -45,7 +45,7 @@ func _init() -> void:
 	_viewport = SubViewport.new()
 	_viewport.handle_input_locally = false
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	_viewport.msaa_3d = Viewport.MSAA_2X
+	_viewport.msaa_3d = Viewport.MSAA_4X
 	_vp_container.add_child(_viewport)
 
 	_back_layer = Control.new()
@@ -201,7 +201,7 @@ func set_quality(tier: int) -> void:
 				_viewport.msaa_3d = Viewport.MSAA_DISABLED
 			_:
 				_vp_container.stretch_shrink = 1
-				_viewport.msaa_3d = Viewport.MSAA_2X
+				_viewport.msaa_3d = Viewport.MSAA_4X
 	if _arena_scene != null:
 		_arena_scene.apply_quality_tier(quality_tier)
 	if _quality_btn != null:
