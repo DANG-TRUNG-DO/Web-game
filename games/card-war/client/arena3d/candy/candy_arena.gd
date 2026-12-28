@@ -455,14 +455,14 @@ func _build_candy_world_landmarks() -> void:
 	_spawn_crisp_glb(fg, "res://arena3d/candy/models/candy_macaron_hq.glb", Vector3(-13.4, 0.0, 6.8), Vector3(0, 18, 0), 0.92)
 	_spawn_crisp_glb(fg, "res://arena3d/candy/models/candy_macaron_hq.glb", Vector3(13.4, 0.0, 6.8), Vector3(0, -18, 0), 0.92)
 
-	# Gậy kẹo sọc đỏ-trắng sắc nét
+	# Gậy kẹo móc sọc đỏ-xanh-trắng sắc nét trích xuất trực tiếp từ model Nhà Bánh Gừng
 	for cane in [
-		{"pos": Vector3(-5.2, 0.0, -13.8), "rot": 14.0, "sc": 1.15},
-		{"pos": Vector3(5.2, 0.0, -13.8), "rot": -14.0, "sc": 1.15},
-		{"pos": Vector3(-12.6, 0.0, 8.8), "rot": 32.0, "sc": 1.05},
-		{"pos": Vector3(12.6, 0.0, 8.8), "rot": -32.0, "sc": 1.05},
+		{"pos": Vector3(-5.2, 0.0, -13.8), "rot": 22.0, "sc": 1.15},
+		{"pos": Vector3(5.2, 0.0, -13.8), "rot": -22.0, "sc": 1.15},
+		{"pos": Vector3(-12.6, 0.0, 8.8), "rot": 38.0, "sc": 1.05},
+		{"pos": Vector3(12.6, 0.0, 8.8), "rot": -38.0, "sc": 1.05},
 	]:
-		_build_crisp_candy_cane(mg, cane["pos"], float(cane["rot"]), float(cane["sc"]))
+		_spawn_crisp_glb(mg, "res://arena3d/candy/models/candy_cane_single_hq.glb", cane["pos"], Vector3(0.0, float(cane["rot"]), 0.0), float(cane["sc"]))
 
 	_build_clean_clouds(bg)
 
