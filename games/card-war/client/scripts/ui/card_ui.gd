@@ -340,7 +340,57 @@ func _rebuild_visuals() -> void:
 	_apply_hover_transform()
 
 
+static func create_art_thumbnail(card: CardDef, cdef: CreatureDef, thumb_size: Vector2 = Vector2(64, 64)) -> Control:
+	var frame := PanelContainer.new()
+	frame.custom_minimum_size = thumb_size
+	frame.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	var faction_key := _resolve_attribute_key(card, cdef) if card != null else "ĐỒNG BẰNG"
+	var palette := _palette_for_attribute(faction_key)
+
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = palette.get("sky", Color(0.95, 0.93, 0.85))
+	sb.border_color = palette.get("frame", Color(0.32, 0.25, 0.20))
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(6)
+	sb.set_content_margin_all(2)
+	frame.add_theme_stylebox_override("panel", sb)
+
+	var inner_size := Vector2(maxf(16.0, thumb_size.x - 4.0), maxf(16.0, thumb_size.y - 4.0))
+	var art_clip := Control.new()
+	art_clip.custom_minimum_size = inner_size
+	art_clip.size = inner_size
+	art_clip.clip_contents = true
+	art_clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(art_clip)
+
+	if card == null:
+		return frame
+
+	var bg_layer := Control.new()
+	bg_layer.size = Vector2(128.0, ART_H)
+	bg_layer.scale = Vector2(inner_size.x / 128.0, inner_size.y / ART_H)
+	bg_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	art_clip.add_child(bg_layer)
+
+	var art_backdrop := _CardArtBackdrop.new()
+	art_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	art_backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	art_backdrop.attribute_key = faction_key
+	art_backdrop.palette = palette
+	bg_layer.add_child(art_backdrop)
+
+	_populate_artwork_into(art_clip, card, cdef, faction_key, inner_size)
+	return frame
+
+
 func _populate_artwork(art_clip: Control, card: CardDef, cdef: CreatureDef, faction_key: String) -> void:
+	_populate_artwork_into(art_clip, card, cdef, faction_key, Vector2(128.0, ART_H))
+
+
+static func _populate_artwork_into(art_clip: Control, card: CardDef, cdef: CreatureDef, faction_key: String, target_size: Vector2) -> void:
 	var art_path := card.artwork_path
 	if art_path.is_empty() and cdef != null and not cdef.artwork_path.is_empty():
 		art_path = cdef.artwork_path
@@ -372,6 +422,17 @@ func _populate_artwork(art_clip: Control, card: CardDef, cdef: CreatureDef, fact
 		return
 
 	# Fallback minh họa lớn sắc nét cho tất cả thẻ khởi tạo (Quái Vật & Phép)
+	var host_parent: Control = art_clip
+	if not target_size.is_equal_approx(Vector2(128.0, ART_H)):
+		var uni_scale := minf(target_size.x / 128.0, target_size.y / ART_H)
+		var scaled_layer := Control.new()
+		scaled_layer.size = Vector2(128.0, ART_H)
+		scaled_layer.scale = Vector2(uni_scale, uni_scale)
+		scaled_layer.position = (target_size - Vector2(128.0, ART_H) * uni_scale) * 0.5
+		scaled_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		art_clip.add_child(scaled_layer)
+		host_parent = scaled_layer
+
 	if card.is_creature_card():
 		var sk := cdef.sprite_key if cdef != null and not cdef.sprite_key.is_empty() else card.creature_code
 		var scene_path := "res://scenes/creatures/%s.tscn" % sk
@@ -379,7 +440,7 @@ func _populate_artwork(art_clip: Control, card: CardDef, cdef: CreatureDef, fact
 			var host := CreatureModelHost.new()
 			host.position = Vector2(64, 62)
 			host.scale = Vector2(0.82, 0.82)
-			art_clip.add_child(host)
+			host_parent.add_child(host)
 			host.setup(sk, faction_key, 1.0, "")
 			return
 
@@ -388,13 +449,13 @@ func _populate_artwork(art_clip: Control, card: CardDef, cdef: CreatureDef, fact
 		sprite.setup(sk if not sk.is_empty() else "corn_knight", faction_key, 1.0)
 		sprite.set_process(false)
 		sprite.scale = Vector2(0.88, 0.88)
-		art_clip.add_child(sprite)
+		host_parent.add_child(sprite)
 	else:
 		var spell_art := _SpellArtCanvas.new()
 		spell_art.set_anchors_preset(Control.PRESET_FULL_RECT)
 		spell_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		spell_art.card_def = card
-		art_clip.add_child(spell_art)
+		host_parent.add_child(spell_art)
 
 
 static func _build_card_body_bbcode(card: CardDef, cdef: CreatureDef) -> Dictionary:
