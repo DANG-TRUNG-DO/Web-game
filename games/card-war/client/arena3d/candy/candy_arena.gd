@@ -707,34 +707,37 @@ func _build_crisp_candy_cane(parent: Node3D, pos: Vector3, rot_y: float, sc_val:
 
 
 func _build_clean_clouds(parent: Node3D) -> void:
-	var cloud_mat := _make_clean_pbr(Color(0.97, 0.95, 0.98), 0.85)
-	var positions := [
-		Vector3(-26.0, 12.0, -40.0),
-		Vector3(-10.0, 14.0, -44.0),
-		Vector3(12.0, 13.0, -42.0),
-		Vector3(26.0, 11.5, -38.0),
+	# Rải 12 đám mây cumulus 3D KHỔNG LỒ sắc nét (25m–50m) bồng bềnh quanh mặt biển & chân trời quanh đảo
+	var cloud_specs := [
+		# Hàng mây khổng lồ lững lờ giữa đảo chính & 3 đảo xa (hiện rõ rệt ngay góc camera mặc định!)
+		{"m": "candy_cloud_giant_2.glb", "p": Vector3(-16.0, -3.2, -34.0), "r": 12.0, "s": 1.45, "sp": 0.08},
+		{"m": "candy_cloud_giant_2.glb", "p": Vector3(16.0, -3.2, -34.0), "r": -12.0, "s": 1.45, "sp": 0.09},
+		{"m": "candy_cloud_giant_1.glb", "p": Vector3(-34.0, -2.6, -24.0), "r": 26.0, "s": 1.65, "sp": 0.07},
+		{"m": "candy_cloud_giant_1.glb", "p": Vector3(34.0, -2.6, -24.0), "r": -26.0, "s": 1.65, "sp": 0.08},
+		# Tầng mây chân trời cực đại sau 3 đảo kẹo
+		{"m": "candy_cloud_giant_2.glb", "p": Vector3(-20.0, -2.2, -52.0), "r": 8.0, "s": 2.25, "sp": 0.06},
+		{"m": "candy_cloud_giant_2.glb", "p": Vector3(20.0, -2.2, -52.0), "r": -8.0, "s": 2.25, "sp": 0.06},
+		{"m": "candy_cloud_giant_2.glb", "p": Vector3(0.0, -1.8, -60.0), "r": 0.0, "s": 2.65, "sp": 0.05},
+		{"m": "candy_cloud_giant_1.glb", "p": Vector3(-42.0, -1.6, -42.0), "r": 18.0, "s": 2.20, "sp": 0.07},
+		{"m": "candy_cloud_giant_1.glb", "p": Vector3(42.0, -1.6, -42.0), "r": -18.0, "s": 2.20, "sp": 0.07},
+		# Mây lớn ôm hai bên sườn đảo (hiện nổi bật ngay góc mặc định lẫn khi xoay trái/phải)
+		{"m": "candy_cloud_giant_1.glb", "p": Vector3(-24.5, -2.8, -6.5), "r": 62.0, "s": 1.35, "sp": 0.10},
+		{"m": "candy_cloud_giant_1.glb", "p": Vector3(24.5, -2.8, -6.5), "r": -62.0, "s": 1.35, "sp": 0.10},
+		{"m": "candy_cloud_giant_2.glb", "p": Vector3(-28.0, -3.0, 9.5), "r": 82.0, "s": 1.40, "sp": 0.11},
+		{"m": "candy_cloud_giant_2.glb", "p": Vector3(28.0, -3.0, 9.5), "r": -82.0, "s": 1.40, "sp": 0.11},
 	]
-	for idx in range(positions.size()):
-		var cl := Node3D.new()
-		cl.name = "Cloud_%d" % idx
-		cl.position = positions[idx]
-		parent.add_child(cl)
-		for puff in [
-			{"p": Vector3(0.0, 0.0, 0.0), "r": 2.2},
-			{"p": Vector3(-1.9, -0.35, 0.15), "r": 1.6},
-			{"p": Vector3(1.95, -0.30, -0.1), "r": 1.65},
-		]:
-			var m := MeshInstance3D.new()
-			var sph := SphereMesh.new()
-			sph.radius = float(puff["r"])
-			sph.height = float(puff["r"]) * 1.6
-			sph.radial_segments = 14
-			sph.rings = 8
-			m.mesh = sph
-			m.position = puff["p"]
-			m.material_override = cloud_mat
-			cl.add_child(m)
-		_cloud_nodes.append({"node": cl, "base_x": positions[idx].x, "speed": 0.10 + idx * 0.03})
+	for idx in range(cloud_specs.size()):
+		var cs = cloud_specs[idx]
+		var cl := _spawn_crisp_glb(
+			parent,
+			"res://arena3d/candy/models/%s" % cs["m"],
+			cs["p"],
+			Vector3(0.0, float(cs["r"]), 0.0),
+			float(cs["s"])
+		)
+		if cl != null:
+			cl.name = "GiantCloud_%d" % idx
+			_cloud_nodes.append({"node": cl, "base_x": cs["p"].x, "speed": float(cs["sp"])})
 
 
 func _optimize_shadow_casters(node: Node) -> void:
