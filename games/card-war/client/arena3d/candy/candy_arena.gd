@@ -355,8 +355,8 @@ func _build_candy_world_landmarks() -> void:
 	props.add_child(fg)
 
 	# --- A. CÔNG TRÌNH CHÍNH AAA TỪ refergraphic ---
-	# 1. Nhà Bánh Gừng / Socola KHỔNG LỒ to bằng cả đảo hậu cảnh trung tâm + Cầu vồng pastel dịu phía sau
-	_spawn_crisp_glb(bg, "res://arena3d/candy/models/gingerbread_house.glb", Vector3(0.0, -2.05, -39.5), Vector3(0, 0, 0), 1.98)
+	# 1. Nhà Bánh Gừng / Socola KHỔNG LỒ to bằng cả đảo hậu cảnh trung tâm (quay 90° theo chiều kim đồng hồ hướng mặt trước về người chơi) + Cầu vồng pastel dịu phía sau
+	_spawn_crisp_glb(bg, "res://arena3d/candy/models/gingerbread_house.glb", Vector3(0.0, -2.05, -39.5), Vector3(0, -90, 0), 1.98)
 	_build_pastel_rainbow(bg, Vector3(0.0, -1.6, -45.5), 18.5)
 
 	# 2. 2 Ngôi Nhà Bánh Kem 3D KHỔNG LỒ đặt lên 2 hòn đảo 2 bên ở ngoài (góc nhìn thoáng, không bị cây che)
