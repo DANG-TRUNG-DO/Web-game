@@ -75,9 +75,9 @@ func _build_camera_hud() -> void:
 	_cam_hud = PanelContainer.new()
 	_cam_hud.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	_cam_hud.offset_left = -352
-	_cam_hud.offset_right = -14
-	_cam_hud.offset_top = -152
-	_cam_hud.offset_bottom = -118
+	_cam_hud.offset_right = -12
+	_cam_hud.offset_top = -42
+	_cam_hud.offset_bottom = -10
 	_cam_hud.z_index = 40
 	var st := StyleBoxFlat.new()
 	st.bg_color = Color(0.12, 0.08, 0.16, 0.74)

@@ -7,11 +7,11 @@ extends Arena3DSceneBase
 ##   cùng các model Candy World chi tiết cao (Cây Kẹo Bông rễ socola, Kẹo Mút xoắn thắt nơ, Donut phủ men rắc cốm 3D, Tháp Macaron Pháp).
 ## • 10 Ô Land là Ô ẢO PHẲNG VÔ HÌNH trên mặt sàn (dài gấp đôi: 2.86m x 5.75m), chỉ sáng viền + phủ nhẹ khi đặt/chọn bài hoặc có hiệu ứng ô đất.
 
-const SLOT_SPACING_X := 3.12
-const ROW_OFFSET_Z := 3.05
+const SLOT_SPACING_X := 3.22
+const ROW_OFFSET_Z := 4.15
 const LAND_WIDTH := 2.86
-const LAND_LENGTH := 5.75
-const ISLAND_RADIUS := 16.8
+const LAND_LENGTH := 6.80
+const ISLAND_RADIUS := 17.2
 
 const SHADER_OCEAN := preload("res://arena3d/candy/shaders/mario_ocean.gdshader")
 
@@ -196,8 +196,8 @@ func _build_wide_circular_candy_island() -> void:
 	var inner_court := MeshInstance3D.new()
 	inner_court.name = "NaturalBattleCourt"
 	var court_cyl := CylinderMesh.new()
-	court_cyl.top_radius = 11.4
-	court_cyl.bottom_radius = 11.6
+	court_cyl.top_radius = 12.4
+	court_cyl.bottom_radius = 12.6
 	court_cyl.height = 0.03
 	court_cyl.radial_segments = 64
 	inner_court.mesh = court_cyl
@@ -563,11 +563,11 @@ func _build_pink_grass_meadow(parent: Node3D) -> void:
 	var transforms_a: Array[Transform3D] = []
 	var transforms_b: Array[Transform3D] = []
 
-	# Vòng ngoài đầy đặn quanh toàn bộ mặt cỏ hồng (radius 11.45m .. 15.85m, giữ đúng ngân sách tam giác <= 150k)
+	# Vòng ngoài đầy đặn quanh toàn bộ mặt cỏ hồng (radius 12.5m .. 16.2m, giữ đúng ngân sách tam giác <= 150k)
 	var rings := [
-		{"r_min": 11.5, "r_max": 12.8, "count": 28, "s_min": 1.05, "s_max": 1.48},
-		{"r_min": 12.9, "r_max": 14.5, "count": 34, "s_min": 1.15, "s_max": 1.62},
-		{"r_min": 14.6, "r_max": 15.9, "count": 24, "s_min": 1.00, "s_max": 1.45},
+		{"r_min": 12.5, "r_max": 13.6, "count": 28, "s_min": 1.05, "s_max": 1.48},
+		{"r_min": 13.7, "r_max": 15.0, "count": 34, "s_min": 1.15, "s_max": 1.62},
+		{"r_min": 15.1, "r_max": 16.3, "count": 24, "s_min": 1.00, "s_max": 1.45},
 	]
 	for ring in rings:
 		var cnt: int = int(ring["count"])

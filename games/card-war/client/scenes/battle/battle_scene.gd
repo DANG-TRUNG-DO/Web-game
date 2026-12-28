@@ -66,6 +66,14 @@ var _recent_player_sacrifice_ids: PackedStringArray = PackedStringArray()
 
 var _hand_container: HBoxContainer
 var _hand_card_uis: Array[CardUI] = []
+var _hand_dock: Control
+var _hand_tray_holder: VBoxContainer
+var _hand_peek_btn: Button
+var _hand_pin_btn: Button
+var _hand_revealed: bool = false
+var _hand_pinned: bool = false
+var _hand_hide_timer: float = 0.0
+var _hand_slide_y: float = 92.0
 var _arena_wrapper: Control
 var _arena_view: ArenaView
 var _active_map: BattlefieldMapDef
@@ -164,36 +172,36 @@ func _build_layout() -> void:
 		_map_front_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(_map_front_layer)
 
-	# Khung dọc responsive toàn màn hình: HUD trên -> Khoảng trống chiến trường -> Khay bài ở đáy
-	var main_vbox := VBoxContainer.new()
-	main_vbox.set_anchors_preset(Control.PRESET_FULL_RECT)
-	main_vbox.add_theme_constant_override("separation", 0)
-	main_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(main_vbox)
+	# Khung HUD tối giản dạng 2 cụm nổi 2 góc trên (không còn thanh chắn ngang toàn màn hình!)
+	var top_bar_container := MarginContainer.new()
+	top_bar_container.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	top_bar_container.offset_bottom = 44
+	top_bar_container.add_theme_constant_override("margin_left", 10)
+	top_bar_container.add_theme_constant_override("margin_right", 10)
+	top_bar_container.add_theme_constant_override("margin_top", 6)
+	top_bar_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_bar_container.z_index = 42
+	add_child(top_bar_container)
 
-	# 1. Thanh HUD trên cùng
-	var hud_margin := MarginContainer.new()
-	hud_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hud_margin.add_theme_constant_override("margin_left", 12)
-	hud_margin.add_theme_constant_override("margin_right", 12)
-	hud_margin.add_theme_constant_override("margin_top", 6)
-	hud_margin.add_theme_constant_override("margin_bottom", 4)
-	main_vbox.add_child(hud_margin)
+	var top_split := HBoxContainer.new()
+	top_split.add_theme_constant_override("separation", 8)
+	top_split.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_bar_container.add_child(top_split)
 
-	var hud_bar := PanelContainer.new()
-	hud_bar.custom_minimum_size = Vector2(0, 50)
-	hud_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hud_bar.add_theme_stylebox_override("panel", CartoonUITheme.make_wood_panel_style(14, 6))
-	hud_margin.add_child(hud_bar)
+	# Cụm góc trên-trái (bán trong suốt siêu gọn)
+	var left_pill := PanelContainer.new()
+	left_pill.add_theme_stylebox_override("panel", _make_minimal_glass_style())
+	top_split.add_child(left_pill)
 
-	var hud_row := HBoxContainer.new()
-	hud_row.add_theme_constant_override("separation", 8)
-	hud_bar.add_child(hud_row)
+	var left_row := HBoxContainer.new()
+	left_row.add_theme_constant_override("separation", 6)
+	left_pill.add_child(left_row)
 
 	var menu_btn := Button.new()
-	menu_btn.text = "Menu"
-	menu_btn.custom_minimum_size = Vector2(82, 36)
-	CartoonUITheme.style_small_button(menu_btn, "paper", "home", 15)
+	menu_btn.text = ""
+	menu_btn.tooltip_text = "Về Menu chính"
+	menu_btn.custom_minimum_size = Vector2(30, 26)
+	CartoonUITheme.style_small_button(menu_btn, "paper", "home", 12)
 	menu_btn.pressed.connect(func():
 		if _is_pvp() and _pvp_presenter != null:
 			if _engine != null and not _engine.turn_manager.is_game_over() and _pvp_presenter.client != null:
@@ -201,123 +209,178 @@ func _build_layout() -> void:
 			_pvp_presenter.cleanup()
 		get_tree().change_scene_to_file("res://scenes/main_menu/main_menu.tscn")
 	)
-	hud_row.add_child(menu_btn)
+	left_row.add_child(menu_btn)
 
 	_stage_selector = OptionButton.new()
-	_stage_selector.custom_minimum_size = Vector2(165, 34)
+	_stage_selector.custom_minimum_size = Vector2(126, 26)
 	_stage_selector.clip_text = true
+	_stage_selector.add_theme_font_size_override("font_size", 11)
 	for s in _catalog.stages:
 		_stage_selector.add_item("%s [%s]" % [s.display_name, s.difficulty])
 	_stage_selector.item_selected.connect(func(idx: int): _start_stage(idx))
-	hud_row.add_child(_stage_selector)
+	left_row.add_child(_stage_selector)
 
-	_player_hero_label = _make_hud_label("Ta: 100/100", Color(0.76, 1.0, 0.72), 13)
-	hud_row.add_child(_player_hero_label)
+	_player_hero_label = _make_hud_label("Ta: 100", Color(0.68, 1.0, 0.72), 11)
+	left_row.add_child(_player_hero_label)
 
-	_enemy_hero_label = _make_hud_label("Địch: 100/100", Color(1.0, 0.80, 0.76), 13)
-	hud_row.add_child(_enemy_hero_label)
+	_enemy_hero_label = _make_hud_label("Địch: 100", Color(1.0, 0.74, 0.72), 11)
+	left_row.add_child(_enemy_hero_label)
 
-	_turn_label = _make_hud_label("LƯỢT 1", Color(1.0, 0.94, 0.56), 14)
-	hud_row.add_child(_turn_label)
+	_turn_label = _make_hud_label("LƯỢT 1", Color(1.0, 0.92, 0.50), 11)
+	left_row.add_child(_turn_label)
 
-	_step_label = _make_hud_label("Bước: 1. Đặt Quái Vật", Color(1.0, 0.98, 0.92), 13)
-	_step_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_step_label.clip_text = true
-	hud_row.add_child(_step_label)
+	_step_label = _make_hud_label("1. Đặt Quái", Color(0.95, 0.96, 1.0), 11)
+	left_row.add_child(_step_label)
 
-	_deck_label = _make_hud_label("Kho: 10 | Bỏ: 0", Color(1.0, 0.95, 0.86), 12)
-	hud_row.add_child(_deck_label)
+	# Khoảng trống trung tâm hoàn toàn trong suốt để lộ trọn Nhà Bánh Gừng & cầu vồng
+	var top_spacer := Control.new()
+	top_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_split.add_child(top_spacer)
+
+	# Cụm góc trên-phải (bán trong suốt siêu gọn)
+	var right_pill := PanelContainer.new()
+	right_pill.add_theme_stylebox_override("panel", _make_minimal_glass_style())
+	top_split.add_child(right_pill)
+
+	var right_row := HBoxContainer.new()
+	right_row.add_theme_constant_override("separation", 6)
+	right_pill.add_child(right_row)
+
+	_deck_label = _make_hud_label("Kho: 10 | Bỏ: 0", Color(0.96, 0.94, 0.88), 11)
+	right_row.add_child(_deck_label)
 
 	_grave_btn = Button.new()
-	_grave_btn.text = "Mộ: 0/0"
+	_grave_btn.text = "Mộ 0/0"
 	_grave_btn.tooltip_text = "Xem nghĩa địa quái vật đã bị phá hủy của cả 2 bên"
-	_grave_btn.custom_minimum_size = Vector2(78, 34)
-	CartoonUITheme.style_small_button(_grave_btn, "paper", "", 12)
+	_grave_btn.custom_minimum_size = Vector2(58, 26)
+	CartoonUITheme.style_small_button(_grave_btn, "paper", "", 11)
 	_grave_btn.pressed.connect(func(): _open_graveyard_modal(false, "ANY"))
-	hud_row.add_child(_grave_btn)
+	right_row.add_child(_grave_btn)
 
 	_attack_all_btn = Button.new()
-	_attack_all_btn.text = "Đánh Hết"
-	_attack_all_btn.custom_minimum_size = Vector2(106, 36)
-	CartoonUITheme.style_small_button(_attack_all_btn, "sun", "play", 14)
+	_attack_all_btn.text = "⚔ Đánh Hết"
+	_attack_all_btn.custom_minimum_size = Vector2(88, 26)
+	CartoonUITheme.style_small_button(_attack_all_btn, "sun", "", 11)
 	_attack_all_btn.pressed.connect(_on_attack_all_pressed)
-	hud_row.add_child(_attack_all_btn)
+	right_row.add_child(_attack_all_btn)
 
 	_end_turn_btn = Button.new()
-	_end_turn_btn.text = "Hết Lượt"
-	_end_turn_btn.custom_minimum_size = Vector2(106, 36)
-	CartoonUITheme.style_small_button(_end_turn_btn, "red", "forward", 14)
+	_end_turn_btn.text = "➡ Hết Lượt"
+	_end_turn_btn.custom_minimum_size = Vector2(88, 26)
+	CartoonUITheme.style_small_button(_end_turn_btn, "red", "", 11)
 	_end_turn_btn.pressed.connect(_on_end_turn_pressed)
-	hud_row.add_child(_end_turn_btn)
+	right_row.add_child(_end_turn_btn)
 
-	# 2. Vùng đệm giữa HUD và Khay bài (chứa nhãn thông báo & hướng dẫn, xuyên chuột xuống sân đấu phía dưới)
+	# Vùng phủ toàn màn hình cho thông báo & hướng dẫn (xuyên chuột 100%)
 	_arena_wrapper = Control.new()
-	_arena_wrapper.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_arena_wrapper.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_arena_wrapper.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_arena_wrapper.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	main_vbox.add_child(_arena_wrapper)
+	add_child(_arena_wrapper)
 
 	if not resized.is_connected(_layout_battlefield_map):
 		resized.connect(_layout_battlefield_map)
 	call_deferred("_layout_battlefield_map")
 
-	# 3. Thông báo hành động neo trên đỉnh chiến trường
+	# Thông báo hành động gọn nhẹ dưới mép trên
 	_banner_label = Label.new()
 	_banner_label.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	_banner_label.offset_left = 24
 	_banner_label.offset_right = -24
-	_banner_label.offset_top = 2
-	_banner_label.offset_bottom = 24
+	_banner_label.offset_top = 42
+	_banner_label.offset_bottom = 64
 	_banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_banner_label.add_theme_font_size_override("font_size", 15)
-	_banner_label.add_theme_color_override("font_color", Color(1.0, 0.96, 0.82))
+	_banner_label.add_theme_font_size_override("font_size", 13)
+	_banner_label.add_theme_color_override("font_color", Color(1.0, 0.97, 0.86))
 	_banner_label.add_theme_color_override("font_outline_color", Color(0.08, 0.06, 0.12))
-	_banner_label.add_theme_constant_override("outline_size", 4)
+	_banner_label.add_theme_constant_override("outline_size", 3)
 	_banner_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_arena_wrapper.add_child(_banner_label)
 
-	# 4. Dòng hướng dẫn neo sát mép dưới chiến trường (ngay trên khay bài)
+	# Dòng hướng dẫn nhỏ gọn neo góc dưới-trái để không chắn sân hay khay bài
 	_hint_label = Label.new()
-	_hint_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	_hint_label.offset_left = 24
-	_hint_label.offset_right = -24
-	_hint_label.offset_top = -22
-	_hint_label.offset_bottom = -2
-	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_hint_label.add_theme_font_size_override("font_size", 13)
-	_hint_label.add_theme_color_override("font_color", Color(0.96, 0.98, 1.0))
+	_hint_label.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	_hint_label.offset_left = 14
+	_hint_label.offset_right = 420
+	_hint_label.offset_top = -34
+	_hint_label.offset_bottom = -12
+	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_hint_label.clip_text = true
+	_hint_label.add_theme_font_size_override("font_size", 11)
+	_hint_label.add_theme_color_override("font_color", Color(0.96, 0.98, 1.0, 0.92))
 	_hint_label.add_theme_color_override("font_outline_color", Color(0.08, 0.06, 0.12))
-	_hint_label.add_theme_constant_override("outline_size", 4)
+	_hint_label.add_theme_constant_override("outline_size", 3)
 	_hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_arena_wrapper.add_child(_hint_label)
 
-	# 5. Khay bài trên tay — LUÔN neo sát đáy màn hình
-	var hand_margin := MarginContainer.new()
-	hand_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hand_margin.add_theme_constant_override("margin_left", 24)
-	hand_margin.add_theme_constant_override("margin_right", 24)
-	hand_margin.add_theme_constant_override("margin_top", 0)
-	hand_margin.add_theme_constant_override("margin_bottom", 6)
-	hand_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	main_vbox.add_child(hand_margin)
+	# Khay bài trên tay kiểu Auto-Hide Taskbar (giống Windows): tự ẩn xuống mép dưới khi rời chuột, trượt lên mượt khi đưa chuột xuống đáy
+	_hand_dock = Control.new()
+	_hand_dock.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_hand_dock.offset_top = -142
+	_hand_dock.offset_bottom = 0
+	_hand_dock.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hand_dock.z_index = 45
+	add_child(_hand_dock)
 
-	var hand_bg := PanelContainer.new()
-	hand_bg.custom_minimum_size = Vector2(0, 110)
-	hand_bg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hand_bg.add_theme_stylebox_override("panel", CartoonUITheme.make_wood_panel_style(14, 8))
-	hand_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hand_margin.add_child(hand_bg)
+	_hand_tray_holder = VBoxContainer.new()
+	_hand_tray_holder.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hand_tray_holder.alignment = BoxContainer.ALIGNMENT_END
+	_hand_tray_holder.add_theme_constant_override("separation", 3)
+	_hand_tray_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hand_dock.add_child(_hand_tray_holder)
 
+	# Thanh nắm nhỏ ở giữa để người chơi luôn thấy số lá bài & có thể ghim (Pin) nếu muốn
+	var handle_row := HBoxContainer.new()
+	handle_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	handle_row.add_theme_constant_override("separation", 4)
+	handle_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hand_tray_holder.add_child(handle_row)
+
+	_hand_peek_btn = Button.new()
+	_hand_peek_btn.text = "▲ Bài trên tay"
+	_hand_peek_btn.tooltip_text = "Di chuột xuống mép dưới hoặc bấm để mở/ẩn khay bài"
+	_hand_peek_btn.custom_minimum_size = Vector2(112, 22)
+	_hand_peek_btn.add_theme_font_size_override("font_size", 11)
+	_hand_peek_btn.add_theme_stylebox_override("normal", _make_minimal_glass_style(10, 8, 2))
+	_hand_peek_btn.add_theme_stylebox_override("hover", _make_minimal_glass_style(10, 8, 2, 0.78))
+	_hand_peek_btn.add_theme_color_override("font_color", Color(1.0, 0.96, 0.86))
+	_hand_peek_btn.pressed.connect(func():
+		_hand_revealed = not _hand_revealed
+		_hand_hide_timer = 0.0
+	)
+	handle_row.add_child(_hand_peek_btn)
+
+	_hand_pin_btn = Button.new()
+	_hand_pin_btn.text = "📌"
+	_hand_pin_btn.toggle_mode = true
+	_hand_pin_btn.tooltip_text = "Ghim khay bài luôn mở (tắt auto-hide)"
+	_hand_pin_btn.custom_minimum_size = Vector2(26, 22)
+	_hand_pin_btn.add_theme_font_size_override("font_size", 11)
+	_hand_pin_btn.add_theme_stylebox_override("normal", _make_minimal_glass_style(10, 4, 2))
+	_hand_pin_btn.add_theme_stylebox_override("pressed", _make_minimal_glass_style(10, 4, 2, 0.88))
+	_hand_pin_btn.toggled.connect(func(on: bool):
+		_hand_pinned = on
+		if on:
+			_hand_revealed = true
+	)
+	handle_row.add_child(_hand_pin_btn)
+
+	# Khung bài nổi gọn vừa khít số lá bài (KHÔNG còn thanh gỗ dài chắn hết màn hình!)
 	var hand_center := CenterContainer.new()
 	hand_center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hand_center.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	hand_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hand_bg.add_child(hand_center)
+	_hand_tray_holder.add_child(hand_center)
+
+	var hand_bg := PanelContainer.new()
+	hand_bg.custom_minimum_size = Vector2(120, 108)
+	hand_bg.add_theme_stylebox_override("panel", _make_minimal_glass_style(14, 12, 6, 0.56))
+	hand_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hand_center.add_child(hand_bg)
 
 	_hand_container = HBoxContainer.new()
-	_hand_container.add_theme_constant_override("separation", 10)
+	_hand_container.add_theme_constant_override("separation", 8)
 	_hand_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hand_center.add_child(_hand_container)
+	hand_bg.add_child(_hand_container)
 
 	_fx_layer = Node2D.new()
 	_fx_layer.z_index = 150
@@ -336,6 +399,46 @@ func _build_layout() -> void:
 	_build_graveyard_modal()
 
 
+func _make_minimal_glass_style(radius: int = 12, pad_x: int = 8, pad_y: int = 4, alpha: float = 0.62) -> StyleBoxFlat:
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.11, 0.08, 0.15, alpha)
+	st.border_color = Color(1.0, 0.88, 0.68, 0.50)
+	st.set_border_width_all(1)
+	st.set_corner_radius_all(radius)
+	st.content_margin_left = pad_x
+	st.content_margin_right = pad_x
+	st.content_margin_top = pad_y
+	st.content_margin_bottom = pad_y
+	return st
+
+
+func _update_hand_auto_hide(delta: float) -> void:
+	if _hand_tray_holder == null or size.y <= 10.0:
+		return
+	var mp := get_local_mouse_position()
+	var in_bottom_zone := mp.y >= size.y - (142.0 if _hand_revealed else 56.0)
+	var must_show := _hand_pinned or _drag_active or _selected_hand_index >= 0 or in_bottom_zone
+	if must_show:
+		_hand_revealed = true
+		_hand_hide_timer = 0.0
+	else:
+		_hand_hide_timer += delta
+		if _hand_hide_timer >= 0.22:
+			_hand_revealed = false
+
+	var target_slide := 0.0 if _hand_revealed else 108.0
+	if absf(_hand_slide_y - target_slide) > 0.25:
+		_hand_slide_y = lerpf(_hand_slide_y, target_slide, clampf(delta * 14.0, 0.0, 1.0))
+		_hand_tray_holder.position.y = _hand_slide_y
+	elif not is_equal_approx(_hand_tray_holder.position.y, target_slide):
+		_hand_slide_y = target_slide
+		_hand_tray_holder.position.y = target_slide
+
+	if _hand_peek_btn != null:
+		var cnt := _hand_card_uis.size()
+		_hand_peek_btn.text = ("▼ Ẩn bài (%d)" if _hand_revealed else "▲ Bài (%d)") % cnt
+
+
 func _create_arena_view(map_def: BattlefieldMapDef) -> ArenaView:
 	if map_def != null and map_def.is_3d():
 		return Arena3DView.new()
@@ -349,7 +452,7 @@ func _layout_battlefield_map() -> void:
 	if a_size.x <= 4.0 or a_size.y <= 4.0:
 		return
 	_active_map.ensure_valid_slots()
-	_arena_view.set_safe_area(64.0, 136.0)
+	_arena_view.set_safe_area(46.0, 64.0)
 	_arena_view.refresh_layout()
 	_apply_arena_slot_rects()
 
@@ -1802,6 +1905,7 @@ func _on_card_press_started(hand_index: int, card_global_rect: Rect2) -> void:
 
 
 func _process(delta: float) -> void:
+	_update_hand_auto_hide(delta)
 	if _is_pvp() and _pvp_presenter != null:
 		_pvp_presenter.tick()
 
