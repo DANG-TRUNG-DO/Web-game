@@ -256,9 +256,10 @@ func auto_frame_for_viewport(vp_size: Vector2, safe_top: float, safe_bottom: flo
 
 
 func _all_anchors_fit_safe_area(vp_size: Vector2, safe_top: float, safe_bottom: float) -> bool:
+	var ui_scale := maxf(1.0, vp_size.y / 720.0)
 	var margin_x := vp_size.x * 0.05
-	var min_y := safe_top + 10.0
-	var max_y := vp_size.y - safe_bottom - 14.0
+	var min_y := safe_top + 10.0 * ui_scale
+	var max_y := vp_size.y - safe_bottom - 14.0 * ui_scale
 	for i in range(5):
 		for team in [GameState.TEAM_ENEMY, GameState.TEAM_PLAYER]:
 			var a := get_anchor(team, i)
@@ -270,8 +271,8 @@ func _all_anchors_fit_safe_area(vp_size: Vector2, safe_top: float, safe_bottom: 
 			var half_w := pad.pad_half_width if pad != null else 1.0
 			var left_p := battle_camera.unproject_position(a.global_position + Vector3(-half_w, 0.0, 0.0))
 			var right_p := battle_camera.unproject_position(a.global_position + Vector3(half_w, 0.0, 0.0))
-			# Chừa thêm 78px bên dưới chân cho thanh HP/tên/nút hành động
-			var slot_bottom := foot.y + (76.0 if team == GameState.TEAM_PLAYER else 56.0)
+			# Chừa thêm 76px (quy đổi theo tỉ lệ HiDPI) bên dưới chân cho thanh HP/tên/nút hành động
+			var slot_bottom := foot.y + (76.0 if team == GameState.TEAM_PLAYER else 56.0) * ui_scale
 			if head.y < min_y or slot_bottom > max_y or left_p.x < margin_x or right_p.x > vp_size.x - margin_x:
 				return false
 	return true
