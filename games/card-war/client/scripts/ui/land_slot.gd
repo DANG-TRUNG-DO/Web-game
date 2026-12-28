@@ -95,25 +95,23 @@ func _build_ui() -> void:
 
 	if team == GameState.TEAM_PLAYER:
 		_action_bar = HBoxContainer.new()
-		_action_bar.add_theme_constant_override("separation", 3)
+		_action_bar.add_theme_constant_override("separation", 4)
 		_action_bar.alignment = BoxContainer.ALIGNMENT_CENTER
 		_action_bar.mouse_filter = Control.MOUSE_FILTER_PASS
 		add_child(_action_bar)
 
 		_recall_btn = Button.new()
-		_recall_btn.text = "Thu hồi"
+		_recall_btn.text = "↩"
 		_recall_btn.tooltip_text = "Thu hồi quái vật vừa đặt về tay (chỉ dùng trong bước Đặt Quái)"
-		_recall_btn.custom_minimum_size = Vector2(52, 26)
-		_recall_btn.add_theme_font_size_override("font_size", 10)
-		CartoonUITheme.style_small_button(_recall_btn, "paper")
+		_recall_btn.custom_minimum_size = Vector2(28, 26)
+		CartoonUITheme.style_small_button(_recall_btn, "paper", "", 13)
 		_recall_btn.pressed.connect(func(): recall_pressed.emit(land_index))
 		_action_bar.add_child(_recall_btn)
 
 		_skill_btn = Button.new()
-		_skill_btn.text = "Kĩ năng"
-		_skill_btn.custom_minimum_size = Vector2(62, 26)
-		_skill_btn.add_theme_font_size_override("font_size", 10)
-		CartoonUITheme.style_small_button(_skill_btn, "paper")
+		_skill_btn.text = "✦"
+		_skill_btn.custom_minimum_size = Vector2(30, 26)
+		CartoonUITheme.style_small_button(_skill_btn, "paper", "", 13)
 		_skill_btn.pressed.connect(func():
 			if creature_node != null and creature_node.creature != null:
 				skill_pressed.emit(creature_node.creature.id)
@@ -127,11 +125,10 @@ func _build_ui() -> void:
 		_skill_btn.add_child(_skill_btn_fx)
 
 		_attack_btn = Button.new()
-		_attack_btn.text = "Đánh"
+		_attack_btn.text = "⚔"
 		_attack_btn.tooltip_text = "Tấn công quái địch ở ô đối diện (hoặc đánh thẳng vào tướng địch nếu trống)"
-		_attack_btn.custom_minimum_size = Vector2(48, 26)
-		_attack_btn.add_theme_font_size_override("font_size", 10)
-		CartoonUITheme.style_small_button(_attack_btn, "red")
+		_attack_btn.custom_minimum_size = Vector2(30, 26)
+		CartoonUITheme.style_small_button(_attack_btn, "red", "", 13)
 		_attack_btn.pressed.connect(func():
 			if creature_node != null and creature_node.creature != null:
 				attack_pressed.emit(creature_node.creature.id)
@@ -378,22 +375,22 @@ func _apply_skill_button_visual(ready: bool, inst: CreatureInstance) -> void:
 		_skill_btn_fx.set_active(ready)
 
 	if ready:
-		_skill_btn.text = "✦ Kĩ năng"
+		_skill_btn.text = "✦"
 		if _last_skill_ready_visual != 1:
 			_last_skill_ready_visual = 1
-			CartoonUITheme.style_small_button(_skill_btn, "sun")
+			CartoonUITheme.style_small_button(_skill_btn, "sun", "", 14)
 			_skill_btn.add_theme_color_override("font_outline_color", Color(1.0, 0.96, 0.80, 0.7))
 			_skill_btn.add_theme_constant_override("outline_size", 1)
 	else:
 		if inst != null and inst.skill_cooldown_left > 0:
-			_skill_btn.text = "Hồi (%dL)" % inst.skill_cooldown_left
+			_skill_btn.text = "%d" % inst.skill_cooldown_left
 		elif inst != null and inst.skill_used_this_turn:
-			_skill_btn.text = "Đã dùng"
+			_skill_btn.text = "✓"
 		else:
-			_skill_btn.text = "Kĩ năng"
+			_skill_btn.text = "✦"
 		if _last_skill_ready_visual != 0:
 			_last_skill_ready_visual = 0
-			CartoonUITheme.style_small_button(_skill_btn, "paper")
+			CartoonUITheme.style_small_button(_skill_btn, "paper", "", 12)
 			_skill_btn.remove_theme_color_override("font_outline_color")
 			_skill_btn.remove_theme_constant_override("outline_size")
 

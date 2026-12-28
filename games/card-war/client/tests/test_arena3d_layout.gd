@@ -73,14 +73,14 @@ func _run() -> void:
 				all_ok = false
 		_assert_true(all_ok, "10 ô 3D hợp lệ (Enemy trên Player, Z-index Player > Enemy, scale xa < gần, hitbox 4 góc) tại %dx%d" % [int(vp.x), int(vp.y)])
 
-	# 3. Kiểm tra Bounded Orbit Camera: giới hạn góc xoay, tự trượt về mặc định khi thả tay, giữ nguyên Zoom
+	# 3. Kiểm tra Orbit Camera 360°: xoay tự do 360°, kẹp Pitch an toàn, tự trượt về mặc định khi thả tay, giữ nguyên Zoom
 	var scene: Arena3DSceneBase = view._arena_scene
 	_assert_true(scene != null, "Arena3DSceneBase đã nạp")
 	if scene != null:
 		scene.begin_orbit_drag()
-		scene.orbit_drag(Vector2(-9999.0, 9999.0))
-		_assert_true(scene._yaw_deg <= Arena3DSceneBase.MAX_YAW_DEG + 0.01 and scene._yaw_deg >= Arena3DSceneBase.MIN_YAW_DEG - 0.01, "Yaw bị kẹp trong giới hạn an toàn ±38°")
-		_assert_true(scene._pitch_deg <= Arena3DSceneBase.MAX_PITCH_DEG + 0.01 and scene._pitch_deg >= Arena3DSceneBase.MIN_PITCH_DEG - 0.01, "Pitch bị kẹp trong giới hạn an toàn 28°..62°")
+		scene.orbit_drag(Vector2(-750.0, 9999.0))
+		_assert_true(absf(scene._yaw_deg) > 45.0 and scene._yaw_deg <= 180.0 and scene._yaw_deg >= -180.0, "Yaw hỗ trợ xoay tự do 360° trong [-180°, 180°]")
+		_assert_true(scene._pitch_deg <= Arena3DSceneBase.MAX_PITCH_DEG + 0.01 and scene._pitch_deg >= Arena3DSceneBase.MIN_PITCH_DEG - 0.01, "Pitch bị kẹp trong giới hạn an toàn")
 		scene.adjust_zoom(-0.20)
 		var target_z := scene._target_zoom
 		scene.end_orbit_drag()

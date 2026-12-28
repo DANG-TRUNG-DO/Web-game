@@ -10,6 +10,7 @@ extends ArenaView
 const ENABLE_3D_CREATURES := false
 
 var _vp_container: SubViewportContainer = null
+var _vp_display: TextureRect = null
 var _viewport: SubViewport = null
 var _arena_scene: Arena3DSceneBase = null
 var _pack_loader: Arena3DPackLoader = null
@@ -24,6 +25,7 @@ var _reset_btn: Button = null
 
 var _is_rmb_dragging: bool = false
 var _last_vp_size: Vector2 = Vector2.ZERO
+var _last_render_size: Vector2i = Vector2i.ZERO
 var _low_fps_accum: float = 0.0
 var _cached_rects: Dictionary = {}
 var _cached_polys: Dictionary = {}
@@ -36,17 +38,25 @@ func _init() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-	_vp_container = SubViewportContainer.new()
-	_vp_container.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_vp_container.stretch = true
-	_vp_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_vp_container)
-
+	# Tách SubViewport khỏi giới hạn logical size (1280x720) của canvas_items để render đúng độ phân giải vật lý (tới 4K 3840x2160)
 	_viewport = SubViewport.new()
+	_viewport.size = Vector2i(1280, 720)
 	_viewport.handle_input_locally = false
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_viewport.msaa_3d = Viewport.MSAA_4X
-	_vp_container.add_child(_viewport)
+	_viewport.anisotropic_filtering_level = Viewport.ANISOTROPY_16X
+	_viewport.texture_mipmap_bias = -0.65
+	_viewport.scaling_3d_scale = 1.0
+	add_child(_viewport)
+
+	_vp_display = TextureRect.new()
+	_vp_display.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_vp_display.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_vp_display.stretch_mode = TextureRect.STRETCH_SCALE
+	_vp_display.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	_vp_display.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_vp_display.texture = _viewport.get_texture()
+	add_child(_vp_display)
 
 	_back_layer = Control.new()
 	_back_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -64,10 +74,10 @@ func _init() -> void:
 func _build_camera_hud() -> void:
 	_cam_hud = PanelContainer.new()
 	_cam_hud.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_cam_hud.offset_left = -318
-	_cam_hud.offset_right = -14
-	_cam_hud.offset_top = -152
-	_cam_hud.offset_bottom = -118
+	_cam_hud.offset_left = -352
+	_cam_hud.offset_right = -12
+	_cam_hud.offset_top = -42
+	_cam_hud.offset_bottom = -10
 	_cam_hud.z_index = 40
 	var st := StyleBoxFlat.new()
 	st.bg_color = Color(0.12, 0.08, 0.16, 0.74)
@@ -93,9 +103,9 @@ func _build_camera_hud() -> void:
 	row.add_child(_zoom_lbl)
 
 	_quality_btn = Button.new()
-	_quality_btn.text = "3D: Cao"
-	_quality_btn.tooltip_text = "Đổi chất lượng đồ họa 3D (Cao / Vừa / Thấp)"
-	_quality_btn.custom_minimum_size = Vector2(64, 22)
+	_quality_btn.text = "3D: Cao (4K)"
+	_quality_btn.tooltip_text = "Đổi chất lượng đồ họa 3D (Cao 4K / Vừa 2K / Thấp 720p)"
+	_quality_btn.custom_minimum_size = Vector2(88, 22)
 	_quality_btn.add_theme_font_size_override("font_size", 10)
 	_quality_btn.pressed.connect(_cycle_quality_tier)
 	row.add_child(_quality_btn)
@@ -191,17 +201,18 @@ func get_front_layer() -> Control:
 
 func set_quality(tier: int) -> void:
 	super.set_quality(tier)
-	if _vp_container != null:
+	if _viewport != null:
 		match quality_tier:
 			QUALITY_LOW:
-				_vp_container.stretch_shrink = 2
 				_viewport.msaa_3d = Viewport.MSAA_DISABLED
+				_viewport.texture_mipmap_bias = 0.0
 			QUALITY_MEDIUM:
-				_vp_container.stretch_shrink = 1
-				_viewport.msaa_3d = Viewport.MSAA_DISABLED
+				_viewport.msaa_3d = Viewport.MSAA_2X
+				_viewport.texture_mipmap_bias = -0.35
 			_:
-				_vp_container.stretch_shrink = 1
 				_viewport.msaa_3d = Viewport.MSAA_4X
+				_viewport.texture_mipmap_bias = -0.65
+	_sync_viewport_resolution()
 	if _arena_scene != null:
 		_arena_scene.apply_quality_tier(quality_tier)
 	if _quality_btn != null:
@@ -211,8 +222,50 @@ func set_quality(tier: int) -> void:
 			QUALITY_MEDIUM:
 				_quality_btn.text = "3D: Vừa"
 			_:
-				_quality_btn.text = "3D: Cao"
+				_quality_btn.text = "3D: Cao (4K)"
 	_needs_reproject = true
+
+
+func _compute_target_render_size() -> Vector2i:
+	if size.x <= 4.0 or size.y <= 4.0:
+		return Vector2i(1280, 720)
+	var physical := Vector2(size.x, size.y)
+	if not DisplayServer.get_name().to_lower().contains("headless"):
+		var win_px := DisplayServer.window_get_size()
+		if win_px.x > 16 and win_px.y > 16:
+			physical = Vector2(float(win_px.x), float(win_px.y))
+	var max_w := 3840.0
+	var scale_mult := 1.0
+	match quality_tier:
+		QUALITY_LOW:
+			max_w = 1280.0
+			scale_mult = 0.65
+		QUALITY_MEDIUM:
+			max_w = 2560.0
+			scale_mult = 1.0
+		_:
+			# 3D: Cao -> giữ trọn độ phân giải vật lý lên tới 4K (3840x2160); nếu cửa sổ nhỏ hơn 2K thì supersample 1.5x cho cực nét
+			max_w = 3840.0
+			scale_mult = 1.5 if physical.x < 2200.0 else 1.0
+	var tw := physical.x * scale_mult
+	var th := physical.y * scale_mult
+	if tw > max_w:
+		var ratio := max_w / tw
+		tw = max_w
+		th *= ratio
+	return Vector2i(maxi(64, int(round(tw))), maxi(64, int(round(th))))
+
+
+func _sync_viewport_resolution() -> bool:
+	if _viewport == null or size.x <= 4.0 or size.y <= 4.0:
+		return false
+	var target := _compute_target_render_size()
+	if target != _last_render_size:
+		_last_render_size = target
+		_viewport.size = target
+		_viewport.scaling_3d_scale = 1.0
+		return true
+	return false
 
 
 func _cycle_quality_tier() -> void:
@@ -223,11 +276,12 @@ func _cycle_quality_tier() -> void:
 func refresh_layout() -> void:
 	if _arena_scene == null or size.x <= 4.0 or size.y <= 4.0:
 		return
-	if not _last_vp_size.is_equal_approx(size):
+	var res_changed := _sync_viewport_resolution()
+	if res_changed or not _last_vp_size.is_equal_approx(size):
 		_last_vp_size = size
-		var scale_div := maxi(1, _vp_container.stretch_shrink)
-		var vp_sz := Vector2(maxf(16.0, size.x / float(scale_div)), maxf(16.0, size.y / float(scale_div)))
-		_arena_scene.auto_frame_for_viewport(vp_sz, safe_top_px / float(scale_div), (safe_bottom_px + 28.0) / float(scale_div))
+		var vp_sz := Vector2(float(_viewport.size.x), float(_viewport.size.y))
+		var scale_y := vp_sz.y / maxf(1.0, size.y)
+		_arena_scene.auto_frame_for_viewport(vp_sz, safe_top_px * scale_y, (safe_bottom_px + 28.0) * scale_y)
 	_reproject_all_slots()
 
 
@@ -237,9 +291,12 @@ func _on_camera_changed() -> void:
 
 
 func _process(delta: float) -> void:
-	if _needs_reproject and _arena_scene != null and size.x > 4.0 and size.y > 4.0:
-		_reproject_all_slots()
-		slot_layout_changed.emit()
+	if _arena_scene != null and size.x > 4.0 and size.y > 4.0:
+		if _sync_viewport_resolution():
+			_needs_reproject = true
+		if _needs_reproject:
+			_reproject_all_slots()
+			slot_layout_changed.emit()
 	# Tự động hạ 1 mức chất lượng nếu FPS thực tế xuống dưới 22 liên tục trong 4 giây
 	if _arena_scene != null and quality_tier > QUALITY_LOW and not DisplayServer.get_name().to_lower().contains("headless"):
 		var fps := Engine.get_frames_per_second()
@@ -319,7 +376,10 @@ func _reproject_all_slots() -> void:
 	var cam := _arena_scene.get_camera()
 	if cam == null:
 		return
-	var vp_scale := float(maxi(1, _vp_container.stretch_shrink))
+	var vp_to_ui := Vector2(
+		size.x / maxf(1.0, float(_viewport.size.x)),
+		size.y / maxf(1.0, float(_viewport.size.y))
+	)
 
 	# Tính khoảng cách tới camera để sort Z-index động (hàng gần luôn vẽ đè hàng xa)
 	var depth_entries: Array[Dictionary] = []
@@ -331,8 +391,8 @@ func _reproject_all_slots() -> void:
 			var anchor := _arena_scene.get_anchor(team, i)
 			if anchor == null:
 				continue
-			var foot_vp := cam.unproject_position(anchor.global_position) * vp_scale
-			var head_vp := cam.unproject_position(anchor.global_position + Vector3.UP * _arena_scene.creature_ref_height) * vp_scale
+			var foot_vp := cam.unproject_position(anchor.global_position) * vp_to_ui
+			var head_vp := cam.unproject_position(anchor.global_position + Vector3.UP * _arena_scene.creature_ref_height) * vp_to_ui
 			var creature_h := clampf(foot_vp.y - head_vp.y, 44.0, size.y * 0.42)
 			if team == GameState.TEAM_PLAYER and i == 2:
 				player_ref_h = maxf(1.0, creature_h)
@@ -352,7 +412,7 @@ func _reproject_all_slots() -> void:
 			var poly := PackedVector2Array()
 			if pad != null:
 				for corner in pad.get_world_corners():
-					var cp := cam.unproject_position(corner) * vp_scale - rect.position
+					var cp := cam.unproject_position(corner) * vp_to_ui - rect.position
 					poly.append(cp)
 			_cached_polys[key] = poly
 
