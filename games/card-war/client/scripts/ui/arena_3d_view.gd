@@ -6,6 +6,9 @@ extends ArenaView
 ## (căn chân Foot-Pivot khớp tâm bệ 3D), tính đa giác hitbox hình thang cho LandSlot,
 ## quản lý Camera Bounded Orbit (chuột phải kéo xoay & tự trượt về mặc định, cuộn chuột giữ Zoom + nút Reset).
 
+## Tạm tắt model 3D cho từng lá bài (để tất cả quái dùng 2D Billboard đứng trên các ô Land 3D hình chữ nhật).
+const ENABLE_3D_CREATURES := false
+
 var _vp_container: SubViewportContainer = null
 var _viewport: SubViewport = null
 var _arena_scene: Arena3DSceneBase = null
@@ -425,6 +428,9 @@ func set_land_occupied(team: String, land_idx: int, occupied: bool) -> void:
 
 
 func bind_creature_3d(team: String, land_idx: int, inst: CreatureInstance) -> bool:
+	if not ENABLE_3D_CREATURES:
+		clear_creature_3d(team, land_idx)
+		return false
 	if _arena_scene == null or inst == null or inst.def == null:
 		return false
 	var model_path := inst.def.resolve_model_3d_path()
