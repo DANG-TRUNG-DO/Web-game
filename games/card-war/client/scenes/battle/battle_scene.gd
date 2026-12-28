@@ -112,9 +112,10 @@ func _build_layout() -> void:
 
 	_arena_view = _create_arena_view(_active_map)
 	_arena_view.set_anchors_preset(Control.PRESET_FULL_RECT)
+	# HTTPRequest cần ở trong cây scene trước khi setup tải gói bản đồ 3D.
+	add_child(_arena_view)
 	_arena_view.setup(_active_map)
 	_arena_view.slot_layout_changed.connect(_apply_arena_slot_rects)
-	add_child(_arena_view)
 
 	# Giữ tham chiếu _map_back_layer & _map_front_layer để tương thích ngược với 2D và test hiện có
 	_map_back_layer = _arena_view.get_back_layer()

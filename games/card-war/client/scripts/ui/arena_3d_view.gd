@@ -143,6 +143,7 @@ func _on_pack_ready(scene_path: String, ok: bool) -> void:
 		_load_arena_scene(scene_path)
 		_last_vp_size = Vector2.ZERO
 		refresh_layout()
+		slot_layout_changed.emit()
 
 
 func _show_loading_banner(show_it: bool) -> void:

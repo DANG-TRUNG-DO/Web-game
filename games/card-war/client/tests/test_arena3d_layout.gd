@@ -98,17 +98,53 @@ func _run() -> void:
 	view.queue_free()
 	await process_frame
 
-	# 4. Kiểm tra BattleScene khởi chạy trọn vẹn với map_candy_3d
+	# 4. Chọn từng bản đồ qua catalog và kiểm tra BattleScene không rơi về greybox.
 	var sess := GameSession.get_or_create()
-	sess.catalog.active_map_code = "map_candy_3d"
 	var bs_packed := load("res://scenes/battle/battle_scene.tscn") as PackedScene
-	var bs := bs_packed.instantiate()
-	root.add_child(bs)
-	await process_frame
-	await process_frame
-	_assert_true(bs._arena_view is Arena3DView and bs._arena_view.is_3d_mode(), "BattleScene tự nạp Arena3DView khi chọn map_candy_3d")
-	bs.queue_free()
-	await process_frame
+	for code in ["map_candy_3d", "map_gpt_candy_world_3d"]:
+		var entry := sess.catalog.get_map(code)
+		_assert_true(entry != null and entry.is_3d(), "%s có trong danh sách bản đồ 3D" % code)
+		if entry == null:
+			continue
+		sess.catalog.active_map_code = code
+		var bs := bs_packed.instantiate()
+		root.add_child(bs)
+		await process_frame
+		await process_frame
+		var arena := bs._arena_view as Arena3DView
+		_assert_true(arena != null and arena.is_3d_mode(), "BattleScene nạp Arena3DView cho %s" % code)
+		if arena != null and arena.is_3d_mode():
+			var map_scene := arena._arena_scene
+			_assert_true(map_scene.scene_file_path == entry.get_arena3d_scene_path(), "Tải đúng scene của %s" % code)
+			for team in [GameState.TEAM_ENEMY, GameState.TEAM_PLAYER]:
+				for i in range(GameState.LAND_COUNT):
+					var pad := map_scene.get_pad(team, i)
+					var anchor := map_scene.get_anchor(team, i)
+					if pad == null or anchor == null:
+						_assert_true(false, "Thiếu ô %s %s %d" % [code, team, i])
+						continue
+					var center := pad.to_global(Vector3.UP * pad.pad_surface_y)
+					_assert_true(anchor.global_position.is_equal_approx(center), "Tâm ô %s %s %d" % [code, team, i])
+			if code == "map_gpt_candy_world_3d":
+				_check_candy_world_framing(arena)
+		bs.queue_free()
+		await process_frame
 
 	print("=== Kết quả Arena 3D Test: %d đạt, %d lỗi ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
+
+
+func _check_candy_world_framing(arena: Arena3DView) -> void:
+	var scene := arena._arena_scene
+	var camera := scene.get_camera()
+	var height := camera.get_viewport().get_visible_rect().size.y
+	for pose in [Vector3(0, 23, 1), Vector3(-28, 40, 1), Vector3(28, 40, 1), Vector3(0, 42, 0.78)]:
+		arena.set_orbit_angles_immediate(pose.x, pose.y, pose.z)
+		var fits := true
+		for team in [GameState.TEAM_ENEMY, GameState.TEAM_PLAYER]:
+			for i in range(GameState.LAND_COUNT):
+				var feet := scene.get_anchor(team, i).global_position
+				var head := feet + Vector3.UP * scene.creature_ref_height
+				if camera.unproject_position(feet).y > height * 0.70 or camera.unproject_position(head).y < height * 0.08:
+					fits = false
+		_assert_true(fits, "GPT candy world 3D chừa chỗ cho HUD và nút hành động ở góc %s" % pose)

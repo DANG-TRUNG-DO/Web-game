@@ -5,7 +5,7 @@ extends Node3D
 ## Mỗi lá bài có file .glb riêng với 6 clip animation độc lập theo hình dáng (Idle, Attack, Skill, Hit, Summon, Death).
 
 const SHADER_CREATURE_TOON := preload("res://arena3d/creatures/shaders/creature_toon_3d.gdshader")
-const SHADER_OUTLINE := preload("res://arena3d/candy/shaders/toon_outline.gdshader")
+const SHADER_OUTLINE := preload("res://arena3d/creatures/shaders/toon_outline.gdshader")
 
 ## Góc quay mặc định:
 ## - Phe Địch (hàng xa): quay thẳng mặt về phía Người chơi (0°)

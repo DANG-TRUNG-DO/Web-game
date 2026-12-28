@@ -426,4 +426,17 @@ static func create_default_maps() -> Array[BattlefieldMapDef]:
 	}
 	m4.apply_slot_preset("classic")
 
-	return [m1, m2, m3, m4]
+	var candy_world := BattlefieldMapDef.new()
+	candy_world.code = "map_gpt_candy_world_3d"
+	candy_world.name = "GPT candy world 3D"
+	candy_world.is_builtin = true
+	candy_world.render_mode = "3D"
+	candy_world.slot_style = "none"
+	candy_world.arena3d = {
+		"scenePath": "res://arena3d/gpt_candy_world/gpt_candy_world_arena.tscn",
+		"packUrl": "/packs/arena3d_gpt_candy_world_v1.pck",
+		"cameraPreset": m4.arena3d.cameraPreset,
+		"defaultQuality": "HIGH",
+	}
+
+	return [m1, m2, m3, m4, candy_world]

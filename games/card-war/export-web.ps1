@@ -59,18 +59,28 @@ Write-Host "Importing Godot resources & class_name cache ..."
 if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }
-Write-Host "Exporting Card War HTML5 (Single-Threaded) -> $outHtml ..."
-& $godot --headless --path $projectDir --export-release "Web" $outHtml
-if ($LASTEXITCODE -ne 0) {
-    exit $LASTEXITCODE
-}
-
 $packsDir = Join-Path $outDir "packs"
 New-Item -ItemType Directory -Force -Path $packsDir | Out-Null
-$candyPack = Join-Path $packsDir "arena3d_candy_v1.pck"
-Write-Host "Exporting Lazy 3D Arena Pack (Candy 3D) -> $candyPack ..."
-& $godot --headless --path $projectDir --export-pack "Arena3DCandyPack" $candyPack
-if ($LASTEXITCODE -ne 0) {
-    exit $LASTEXITCODE
+$originalPresets = [System.IO.File]::ReadAllBytes($presetFile)
+try {
+    & $godot --headless --path $projectDir --script res://tools/prepare_arena_exports.gd
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    Write-Host "Exporting Card War HTML5 (Single-Threaded) -> $outHtml ..."
+    & $godot --headless --path $projectDir --export-release "Web" $outHtml
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    $arenaPacks = [ordered]@{
+        Arena3DCandyPack = "arena3d_candy_v1.pck"
+        Arena3DGptCandyWorldPack = "arena3d_gpt_candy_world_v1.pck"
+    }
+    foreach ($preset in $arenaPacks.Keys) {
+        $pack = Join-Path $packsDir $arenaPacks[$preset]
+        Write-Host "Exporting $preset -> $pack ..."
+        & $godot --headless --path $projectDir --export-pack $preset $pack
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
+} finally {
+    [System.IO.File]::WriteAllBytes($presetFile, $originalPresets)
 }
 Write-Host "Export thành công! Mở http://localhost:3098 (Mock Platform) hoặc http://localhost:3001."
