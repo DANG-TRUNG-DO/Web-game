@@ -6,8 +6,8 @@ extends ArenaView
 ## (căn chân Foot-Pivot khớp tâm bệ 3D), tính đa giác hitbox hình thang cho LandSlot,
 ## quản lý Camera Bounded Orbit (chuột phải kéo xoay & tự trượt về mặc định, cuộn chuột giữ Zoom + nút Reset).
 
-## Tạm tắt model 3D cho từng lá bài (để tất cả quái dùng 2D Billboard đứng trên các ô Land 3D hình chữ nhật).
-const ENABLE_3D_CREATURES := false
+## Chỉ bật các mẫu 3D chưa phát hành trên sân thử nghiệm.
+var enable_pilot_creatures := false
 
 var _vp_container: SubViewportContainer = null
 var _vp_display: TextureRect = null
@@ -140,7 +140,14 @@ func setup(p_map_def: BattlefieldMapDef) -> void:
 func _on_pack_ready(scene_path: String, ok: bool) -> void:
 	_show_loading_banner(false)
 	if ok and ResourceLoader.exists(scene_path):
+		var previous := _arena_scene
 		_load_arena_scene(scene_path)
+		if previous != null and _arena_scene != null:
+			for team in [GameState.TEAM_PLAYER, GameState.TEAM_ENEMY]:
+				for i in range(GameState.LAND_COUNT):
+					var pad := _arena_scene.get_pad(team, i)
+					if pad != null:
+						pad.inherit_creature_3d(previous.get_pad(team, i))
 		_last_vp_size = Vector2.ZERO
 		refresh_layout()
 		slot_layout_changed.emit()
@@ -489,10 +496,11 @@ func set_land_occupied(team: String, land_idx: int, occupied: bool) -> void:
 
 
 func bind_creature_3d(team: String, land_idx: int, inst: CreatureInstance) -> bool:
-	if not ENABLE_3D_CREATURES:
+	if _arena_scene == null or inst == null or inst.def == null:
 		clear_creature_3d(team, land_idx)
 		return false
-	if _arena_scene == null or inst == null or inst.def == null:
+	if not enable_pilot_creatures and inst.def.code != Creature3DHost.PEGASUS_CODE:
+		clear_creature_3d(team, land_idx)
 		return false
 	var model_path := inst.def.resolve_model_3d_path()
 	if model_path.is_empty():

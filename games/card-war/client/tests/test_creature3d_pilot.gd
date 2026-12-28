@@ -69,6 +69,9 @@ func _run() -> void:
 	await process_frame
 	await process_frame
 
+	# Bật riêng các model thử nghiệm trên sân này trước khi đặt 5 lá.
+	var view := bs._arena_view as Arena3DView
+	view.enable_pilot_creatures = true
 	for i in range(5):
 		var cdef := cat.get_creature(PILOT_CODES[i])
 		bs._engine.state.set_creature_at(GameState.TEAM_PLAYER, i, CreatureInstance.new("P_%d" % i, GameState.TEAM_PLAYER, i, cdef))

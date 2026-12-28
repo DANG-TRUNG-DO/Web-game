@@ -5,6 +5,8 @@ extends Node3D
 ## Mỗi lá bài có file .glb riêng với 6 clip animation độc lập theo hình dáng (Idle, Attack, Skill, Hit, Summon, Death).
 
 const SHADER_CREATURE_TOON := preload("res://arena3d/creatures/shaders/creature_toon_3d.gdshader")
+const PEGASUS_CODE := "custom_candy_pegasus_unit"
+const SHADER_PEGASUS := preload("res://arena3d/creatures/shaders/pegasus.gdshader")
 const SHADER_OUTLINE := preload("res://arena3d/creatures/shaders/toon_outline.gdshader")
 
 ## Góc quay mặc định:
@@ -25,6 +27,7 @@ var _base_rot_y_deg: float = 0.0
 var _active_tween: Tween = null
 var _flash_tween: Tween = null
 var _is_dead: bool = false
+var _is_pegasus := false
 
 static var _shared_outline_mat: ShaderMaterial = null
 
@@ -53,6 +56,10 @@ func setup(p_creature: CreatureInstance, p_model_path: String, with_outline: boo
 	_base_scale = Vector3.ONE * s
 	_base_rot_y_deg = PLAYER_FACING_Y_DEG if team == GameState.TEAM_PLAYER else ENEMY_FACING_Y_DEG
 
+	_is_pegasus = p_creature.def != null and p_creature.def.code == PEGASUS_CODE
+	if _is_pegasus:
+		# Mẫu này đã được tạo theo góc ba phần tư của tranh lá bài.
+		_base_rot_y_deg = 0.0
 	_model_root.scale = _base_scale
 	_model_root.rotation_degrees = Vector3(0.0, _base_rot_y_deg, 0.0)
 	add_child(_model_root)
@@ -163,6 +170,10 @@ func play_buff_anim(accent: Color = Color(0.45, 1.0, 0.60)) -> void:
 	if not has_model():
 		return
 	_flash(accent, 0.48, 0.36)
+	var clip := _resolve_clip_name("Buff")
+	if not clip.is_empty():
+		_anim_player.play(clip, 0.05)
+		return
 	if _active_tween != null and _active_tween.is_valid():
 		_active_tween.kill()
 	_active_tween = create_tween()
@@ -214,6 +225,17 @@ func _apply_creature_toon_materials(node: Node, with_outline: bool) -> void:
 		var mi := node as MeshInstance3D
 		if mi.mesh != null:
 			for s in range(mi.mesh.get_surface_count()):
+				if _is_pegasus:
+					var glaze := ShaderMaterial.new()
+					glaze.shader = SHADER_PEGASUS
+					if with_outline:
+						var ink := _shared_outline_mat.duplicate() as ShaderMaterial
+						ink.set_shader_parameter("outline_width", 0.0036)
+						ink.set_shader_parameter("outline_color", Color(0.39, 0.19, 0.18))
+						glaze.next_pass = ink
+					mi.set_surface_override_material(s, glaze)
+					_toon_materials.append(glaze)
+					continue
 				var orig := mi.mesh.surface_get_material(s)
 				var col := Color(1.0, 0.82, 0.88)
 				var em_boost := 0.0

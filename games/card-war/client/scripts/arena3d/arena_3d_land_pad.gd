@@ -180,6 +180,20 @@ func bind_creature_3d(inst: CreatureInstance, model_path: String, with_outline: 
 	return ok
 
 
+## Giữ cả pose và animation khi gói bản đồ tải xong giữa trận.
+func inherit_creature_3d(previous: Arena3DLandPad) -> void:
+	if previous == null or _creature_host_3d != null:
+		return
+	var host := previous.get_creature_3d_host()
+	if host == null or not host.has_model():
+		return
+	previous._creature_host_3d = null
+	_creature_host_3d = host
+	host.reparent(self, false)
+	host.position = Vector3(0.0, pad_surface_y, 0.0)
+	set_occupied(true)
+
+
 func clear_creature_3d() -> void:
 	if _creature_host_3d != null:
 		_creature_host_3d.clear_model()
