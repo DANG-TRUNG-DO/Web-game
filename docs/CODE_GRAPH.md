@@ -282,10 +282,10 @@ Card War chạy **2 bản Combat Engine song song**: GDScript (PvE client) và J
 | Platform Backend Java files | 67 |
 | Platform Frontend TS/TSX files | 16 |
 | Card War Backend Java files | 69 |
-| Card War Godot Scripts / Scenes | 55 scripts / 9 scenes |
+| Card War Godot Scripts / Scenes | 68 scripts / 11 scenes |
 | Platform Flyway Latest | `V3__add_processed_events_and_leaderboard.sql (total: 3)` |
 | Card War Flyway Latest | `V18__sync_missing_custom_mon_cards.sql (total: 18)` |
-| Contracts / ADRs / Project Skills | 8 contracts / 6 ADRs / 3 skills |
+| Contracts / ADRs / Project Skills | 8 contracts / 6 ADRs / 5 skills |
 
 **Verified Platform Cross-Module Edges:**
 - `activity -> identity`

@@ -95,6 +95,10 @@ const DECOR_ASSETS := [
 @export var name: String = "Thảo Nguyên Chuẩn"
 @export var is_default: bool = false
 @export var is_builtin: bool = false
+## Chế độ dựng bản đồ: "2D" (mặc định) hoặc "3D" (độc lập với 2D).
+@export var render_mode: String = "2D"
+## Cấu hình bản đồ 3D (khi render_mode == "3D"): {scenePath, packUrl, packSha256, cameraPreset, defaultQuality}
+var arena3d: Dictionary = {}
 
 @export var enemy_bg_color: String = "#528fb8"
 @export var player_bg_color: String = "#599e5c"
@@ -231,9 +235,18 @@ func ensure_valid_slots() -> void:
 		player_slots[i]["y"] = clampf(float(player_slots[i].get("y", 26.0 / float(GRID_ROWS))), 22.0 / float(GRID_ROWS), 32.0 / float(GRID_ROWS))
 
 
+func is_3d() -> bool:
+	return render_mode.to_upper() == "3D" and not str(arena3d.get("scenePath", arena3d.get("scene_path", ""))).is_empty()
+
+
+func get_arena3d_scene_path() -> String:
+	return str(arena3d.get("scenePath", arena3d.get("scene_path", "")))
+
+
 func to_layout_dict() -> Dictionary:
 	ensure_valid_slots()
-	return {
+	var out := {
+		"renderMode": render_mode.to_upper(),
 		"enemyBgColor": enemy_bg_color,
 		"playerBgColor": player_bg_color,
 		"dividerColor": divider_color,
@@ -250,6 +263,9 @@ func to_layout_dict() -> Dictionary:
 		"playerSlots": player_slots.duplicate(true),
 		"decorations": decorations.duplicate(true),
 	}
+	if not arena3d.is_empty():
+		out["arena3d"] = arena3d.duplicate(true)
+	return out
 
 
 func to_dict() -> Dictionary:
@@ -273,6 +289,15 @@ static func from_dict(d: Dictionary) -> BattlefieldMapDef:
 	m.name = str(d.get("name", "Bản Đồ Mới"))
 	m.is_default = bool(d.get("isDefault", d.get("is_default", false)))
 	var layout: Dictionary = d.get("layout", d) if d.get("layout", null) is Dictionary else d
+
+	m.render_mode = str(layout.get("renderMode", layout.get("render_mode", d.get("renderMode", "2D")))).to_upper()
+	if m.render_mode != "3D":
+		m.render_mode = "2D"
+	var raw_a3d = layout.get("arena3d", d.get("arena3d", {}))
+	if raw_a3d is Dictionary:
+		m.arena3d = (raw_a3d as Dictionary).duplicate(true)
+	else:
+		m.arena3d = {}
 
 	m.enemy_bg_color = str(layout.get("enemyBgColor", layout.get("enemy_bg_color", "#528fb8")))
 	m.player_bg_color = str(layout.get("playerBgColor", layout.get("player_bg_color", "#599e5c")))
@@ -366,4 +391,39 @@ static func create_default_maps() -> Array[BattlefieldMapDef]:
 		{"id": "c_peek", "asset_key": "mp_peek", "asset_path": MP_ROOT + "/ui/decor/peek.png", "x": 0.95, "y": 0.88, "w": 0.07, "h": 0.11, "rotation_deg": -8.0, "alpha": 0.95, "tint": "#ffffff", "layer": "BACK"},
 	]
 
-	return [m1, m2]
+	# Bản đồ 3: Vương Quốc Kẹo (2D) — Bản đồ 2D độc lập sử dụng ảnh Candy 2D
+	var m3 := BattlefieldMapDef.new()
+	m3.code = "map_candy_2d"
+	m3.name = "Vương Quốc Kẹo (2D)"
+	m3.is_default = false
+	m3.is_builtin = true
+	m3.render_mode = "2D"
+	m3.enemy_bg_color = "#f2a7c3"
+	m3.player_bg_color = "#f7c4d6"
+	m3.divider_color = "#ffe680"
+	m3.bg_overlay_asset = "none"
+	m3.background_image_path = "res://assets/lane/candy/candy1.png"
+	m3.slot_style = "none"
+	m3.slot_size_level = 7
+	m3.perspective_tilt = 0.28
+	m3.perspective_height = 0.68
+	m3.perspective_bottom = 0.90
+	m3.apply_slot_preset("classic")
+
+	# Bản đồ 4: Vương Quốc Kẹo (3D) — Bản đồ 3D độc lập hoàn toàn với bản 2D
+	var m4 := BattlefieldMapDef.new()
+	m4.code = "map_candy_3d"
+	m4.name = "Vương Quốc Kẹo (3D)"
+	m4.is_default = false
+	m4.is_builtin = true
+	m4.render_mode = "3D"
+	m4.slot_style = "none"
+	m4.arena3d = {
+		"scenePath": "res://arena3d/candy/candy_arena.tscn",
+		"packUrl": "/packs/arena3d_candy_v1.pck",
+		"cameraPreset": "bounded_orbit_42",
+		"defaultQuality": "HIGH",
+	}
+	m4.apply_slot_preset("classic")
+
+	return [m1, m2, m3, m4]

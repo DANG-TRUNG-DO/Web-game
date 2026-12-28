@@ -10,6 +10,7 @@
   - PvP runs server-authoritatively in Java (`games/card-war/backend/src/main/java/com/arcadia/cardwar/pvp/combat/*.java`).
   - Any combat rule change **MUST** be applied to BOTH engines, covered in `contracts/card-war/combat-test-vectors.json`, and pass both parity test suites.
 - **Godot Web Export:** Must remain **Single-Threaded** (`variant/thread_support=false`) with GL Compatibility renderer so cross-origin iframes work without `SharedArrayBuffer` / COOP-COEP.
+- **Arena 3D Presentation Boundary:** 3D battle maps (`client/arena3d/`, `Arena3DView`) are strictly presentation-only. Never modify `scripts/core/`, backend combat/catalog schemas, or `contracts/` for 3D rendering. 2D maps remain independent, first-class, and must pass all existing tests unchanged.
 - **Shield Retired (V15):** Virtual Shield (`Khiên ảo`) has been removed; use `max_hp_buff` / `heal` instead. Do not reintroduce `shield` fields in new cards or skills.
 
 ## 2. Database & Flyway (`cardwar_db`, port `5433`)

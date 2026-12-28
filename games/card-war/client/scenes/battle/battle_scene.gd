@@ -67,7 +67,7 @@ var _recent_player_sacrifice_ids: PackedStringArray = PackedStringArray()
 var _hand_container: HBoxContainer
 var _hand_card_uis: Array[CardUI] = []
 var _arena_wrapper: Control
-var _backdrop: _BattlefieldBackdrop
+var _arena_view: ArenaView
 var _active_map: BattlefieldMapDef
 var _map_back_layer: Control
 var _slots_layer: Control
@@ -102,17 +102,19 @@ func _build_layout() -> void:
 
 	_active_map = _catalog.get_active_map() if _catalog != null else BattlefieldMapDef.new()
 
-	_backdrop = _BattlefieldBackdrop.new()
-	_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_backdrop.map_def = _active_map
-	add_child(_backdrop)
+	_arena_view = _create_arena_view(_active_map)
+	_arena_view.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_arena_view.setup(_active_map)
+	_arena_view.slot_layout_changed.connect(_apply_arena_slot_rects)
+	add_child(_arena_view)
 
-	# Lớp nền phủ hoa văn & vật trang trí phía sau (BACK — phủ toàn màn hình 16:9 khớp 100% với Map Creator)
-	_map_back_layer = Control.new()
-	_map_back_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_map_back_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_map_back_layer)
+	# Giữ tham chiếu _map_back_layer & _map_front_layer để tương thích ngược với 2D và test hiện có
+	_map_back_layer = _arena_view.get_back_layer()
+	if _map_back_layer == null:
+		_map_back_layer = Control.new()
+		_map_back_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_map_back_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_map_back_layer)
 
 	# Vùng thả Phép toàn sân (responsive full rect)
 	var arena_drop := _ArenaDropZone.new()
@@ -120,7 +122,7 @@ func _build_layout() -> void:
 	arena_drop.card_dropped_on_arena.connect(_on_card_dropped_on_arena)
 	add_child(arena_drop)
 
-	# Lớp chứa 10 Ô Land (5 Địch, 5 Ta) định vị responsive theo Bản Đồ hiện hành trên toàn màn hình 16:9
+	# Lớp chứa 10 Ô Land (5 Địch, 5 Ta) định vị responsive theo ArenaView (2D hoặc 3D)
 	_slots_layer = Control.new()
 	_slots_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_slots_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -131,14 +133,18 @@ func _build_layout() -> void:
 	for i in range(GameState.LAND_COUNT):
 		var e_slot := LandSlot.new()
 		e_slot.setup(GameState.TEAM_ENEMY, i)
-		e_slot.set_map_slot_style(_active_map.slot_style)
+		e_slot.arena_view = _arena_view
+		e_slot.is_3d_overlay_mode = _arena_view.is_3d_mode()
+		e_slot.set_map_slot_style("none" if _arena_view.is_3d_mode() else _active_map.slot_style)
 		e_slot.land_clicked.connect(_on_land_clicked)
 		_slots_layer.add_child(e_slot)
 		_enemy_land_slots.append(e_slot)
 
 		var p_slot := LandSlot.new()
 		p_slot.setup(GameState.TEAM_PLAYER, i)
-		p_slot.set_map_slot_style(_active_map.slot_style)
+		p_slot.arena_view = _arena_view
+		p_slot.is_3d_overlay_mode = _arena_view.is_3d_mode()
+		p_slot.set_map_slot_style("none" if _arena_view.is_3d_mode() else _active_map.slot_style)
 		p_slot.creature_card_dropped.connect(_on_creature_card_dropped_on_land)
 		p_slot.land_clicked.connect(_on_land_clicked)
 		p_slot.recall_pressed.connect(_on_recall_pressed)
@@ -148,10 +154,15 @@ func _build_layout() -> void:
 		_player_land_slots.append(p_slot)
 
 	# Lớp vật trang trí phía trước (FRONT — không cản thao tác chuột)
-	_map_front_layer = Control.new()
-	_map_front_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_map_front_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_map_front_layer)
+	_map_front_layer = _arena_view.get_front_layer()
+	if _map_front_layer != null:
+		if _map_front_layer.get_parent() != self:
+			_map_front_layer.reparent(self)
+	else:
+		_map_front_layer = Control.new()
+		_map_front_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_map_front_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_map_front_layer)
 
 	# Khung dọc responsive toàn màn hình: HUD trên -> Khoảng trống chiến trường -> Khay bài ở đáy
 	var main_vbox := VBoxContainer.new()
@@ -325,27 +336,44 @@ func _build_layout() -> void:
 	_build_graveyard_modal()
 
 
+func _create_arena_view(map_def: BattlefieldMapDef) -> ArenaView:
+	if map_def != null and map_def.is_3d():
+		return Arena3DView.new()
+	return Arena2DView.new()
+
+
 func _layout_battlefield_map() -> void:
-	if _active_map == null:
+	if _active_map == null or _arena_view == null:
 		return
 	var a_size := size
 	if a_size.x <= 4.0 or a_size.y <= 4.0:
 		return
 	_active_map.ensure_valid_slots()
-	if _backdrop != null:
-		_backdrop.map_def = _active_map
-		_backdrop.queue_redraw()
-	BattlefieldMapRenderer.rebuild_overlay_and_decorations(_map_back_layer, _map_front_layer, _active_map, a_size)
+	_arena_view.set_safe_area(64.0, 136.0)
+	_arena_view.refresh_layout()
+	_apply_arena_slot_rects()
+
+
+func _apply_arena_slot_rects() -> void:
+	if _active_map == null or _arena_view == null:
+		return
+	var is_3d := _arena_view.is_3d_mode()
 	for i in range(mini(GameState.LAND_COUNT, _enemy_land_slots.size())):
-		var e_rect := BattlefieldMapRenderer.compute_slot_rect(_active_map.enemy_slots[i], _active_map, a_size)
+		var e_rect := _arena_view.get_slot_screen_rect(GameState.TEAM_ENEMY, i)
 		_enemy_land_slots[i].position = e_rect.position
 		_enemy_land_slots[i].size = e_rect.size
-		_enemy_land_slots[i].set_map_slot_style(_active_map.slot_style)
+		_enemy_land_slots[i].z_index = _arena_view.get_slot_z_index(GameState.TEAM_ENEMY, i)
+		_enemy_land_slots[i].is_3d_overlay_mode = is_3d
+		_enemy_land_slots[i].hit_polygon_local = _arena_view.get_slot_hit_polygon(GameState.TEAM_ENEMY, i)
+		_enemy_land_slots[i].set_map_slot_style("none" if is_3d else _active_map.slot_style)
 	for i in range(mini(GameState.LAND_COUNT, _player_land_slots.size())):
-		var p_rect := BattlefieldMapRenderer.compute_slot_rect(_active_map.player_slots[i], _active_map, a_size)
+		var p_rect := _arena_view.get_slot_screen_rect(GameState.TEAM_PLAYER, i)
 		_player_land_slots[i].position = p_rect.position
 		_player_land_slots[i].size = p_rect.size
-		_player_land_slots[i].set_map_slot_style(_active_map.slot_style)
+		_player_land_slots[i].z_index = _arena_view.get_slot_z_index(GameState.TEAM_PLAYER, i)
+		_player_land_slots[i].is_3d_overlay_mode = is_3d
+		_player_land_slots[i].hit_polygon_local = _arena_view.get_slot_hit_polygon(GameState.TEAM_PLAYER, i)
+		_player_land_slots[i].set_map_slot_style("none" if is_3d else _active_map.slot_style)
 
 
 func _build_graveyard_modal() -> void:
@@ -682,6 +710,8 @@ func _on_turn_changed(team: String, turn_num: int) -> void:
 	_pending_tribute_land_index = -1
 	_pending_tribute_lands.clear()
 	_banner_label.text = "LƯỢT CỦA BẠN (Lượt %d) — Tự động rút 1 lá!" % turn_num if team == GameState.TEAM_PLAYER else "LƯỢT ĐỐI THỦ (Lượt %d)" % turn_num
+	if _arena_view != null:
+		_arena_view.on_battle_event({"type": "turn_changed", "team": team, "turn": turn_num})
 	_refresh_hud()
 	_rebuild_hand()
 	_refresh_highlights()
@@ -711,6 +741,8 @@ func _on_creature_sacrificed(team: String, land_idx: int, creature_id: String, s
 
 
 func _on_creature_summoned(team: String, land_idx: int, inst: CreatureInstance) -> void:
+	if _arena_view != null:
+		_arena_view.on_battle_event({"type": "summon", "team": team, "land_index": land_idx})
 	var who := "Bạn" if team == GameState.TEAM_PLAYER else "Đối thủ"
 	var banner_txt := "%s đặt %s lên Ô Đất %d (Nội tại: %s)" % [who, inst.def.display_name, land_idx + 1, inst.def.passive_name]
 	if team == GameState.TEAM_ENEMY:
@@ -910,6 +942,8 @@ func _on_land_status_changed(team: String, land_idx: int, statuses: Array) -> vo
 
 
 func _on_lands_swapped(team: String, land_a: int, land_b: int) -> void:
+	if _arena_view != null:
+		_arena_view.on_battle_event({"type": "lands_swapped", "team": team, "land_a": land_a, "land_b": land_b})
 	_enqueue_anim({
 		"type": "lands_swapped",
 		"team": team,
@@ -1057,11 +1091,19 @@ func _process_anim_queue() -> void:
 							var t_node: CreatureNode = _creature_nodes[target_id]
 							if is_instance_valid(t_node) and t_node.is_inside_tree():
 								target_pos = t_node.get_fx_center()
+						var atk_slot := atk_node.get_parent().get_parent() as LandSlot if (atk_node.get_parent() != null) else null
+						var prev_z := atk_slot.z_index if atk_slot != null else 0
+						if atk_slot != null:
+							atk_slot.z_index = 40
 						await atk_node.play_attack_anim(target_pos)
+						if atk_slot != null and is_instance_valid(atk_slot):
+							atk_slot.z_index = prev_z
 						if is_instance_valid(atk_node):
 							atk_node.apply_display_snapshot({"has_attacked": true})
 			"hit":
 				var cid := str(ev["creature_id"])
+				if _arena_view != null:
+					_arena_view.on_battle_event({"type": "hit", "damage": int(ev.get("hp_dmg", 0))})
 				if _creature_nodes.has(cid):
 					var h_node: CreatureNode = _creature_nodes[cid]
 					if is_instance_valid(h_node) and h_node.is_inside_tree():
@@ -1090,6 +1132,8 @@ func _process_anim_queue() -> void:
 									"shield_abs": int(ev["shield_abs"]),
 								})
 			"hero_hit":
+				if _arena_view != null:
+					_arena_view.on_battle_event({"type": "hero_hit", "team": str(ev["team"]), "damage": int(ev.get("damage", 0))})
 				var target_team := str(ev["team"])
 				var land_idx := clampi(int(ev.get("land_index", 2)), 0, GameState.LAND_COUNT - 1)
 				var slot_list := _enemy_land_slots if target_team == GameState.TEAM_ENEMY else _player_land_slots
@@ -2782,13 +2826,6 @@ static func _make_hud_label(text: String, color: Color, font_size: int) -> Label
 	lbl.add_theme_color_override("font_outline_color", Color(0.24, 0.13, 0.06, 0.95))
 	lbl.add_theme_constant_override("outline_size", 3)
 	return lbl
-
-
-class _BattlefieldBackdrop extends Control:
-	var map_def: BattlefieldMapDef = null
-
-	func _draw() -> void:
-		BattlefieldMapRenderer.draw_map_backdrop(self, map_def, size.y * 0.5, Rect2(Vector2.ZERO, size), false)
 
 
 class _ArenaDropZone extends Control:
