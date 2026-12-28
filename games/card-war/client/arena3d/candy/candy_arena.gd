@@ -189,10 +189,10 @@ func _build_wide_circular_candy_island() -> void:
 	disc.radial_segments = 64
 	top_disc.mesh = disc
 	top_disc.position = Vector3(0.0, -0.18, 0.0)
-	top_disc.material_override = _make_crisp_tex_mat(TEX_MEADOW_PINK, Color(0.84, 0.76, 0.80), 0.90, 5.5)
+	top_disc.material_override = _make_crisp_tex_mat(TEX_MEADOW_PINK, Color(0.97, 0.95, 0.96), 0.90, 5.5)
 	terrain.add_child(top_disc)
 
-	# 4. Vùng sân đấu tròn kem vani-hồng dịu ở trung tâm (phẳng lì sát mặt sàn, không cục lồi!)
+	# 4. Vùng sân đấu tròn hồng phấn nhạt #F2C6D2 ở trung tâm (phẳng lì sát mặt sàn, không cục lồi!)
 	var inner_court := MeshInstance3D.new()
 	inner_court.name = "NaturalBattleCourt"
 	var court_cyl := CylinderMesh.new()
@@ -202,7 +202,7 @@ func _build_wide_circular_candy_island() -> void:
 	court_cyl.radial_segments = 64
 	inner_court.mesh = court_cyl
 	inner_court.position = Vector3(0.0, 0.004, 0.0)
-	inner_court.material_override = _make_crisp_tex_mat(TEX_COURT_CREAM, Color(0.90, 0.68, 0.75), 0.90, 4.5)
+	inner_court.material_override = _make_crisp_tex_mat(TEX_COURT_CREAM, Color(0.97, 0.95, 0.96), 0.90, 4.5)
 	terrain.add_child(inner_court)
 
 	# Đường chia ranh giới 2 phe rất mảnh & tinh tế trên mặt sàn
@@ -223,8 +223,8 @@ func _build_wide_circular_candy_island() -> void:
 	var railing := Node3D.new()
 	railing.name = "MarioBalconyRailing"
 	terrain.add_child(railing)
-	var wood_mat := _make_crisp_tex_mat(TEX_WOOD_A, Color(0.88, 0.82, 0.80), 0.68, 1.5, TEX_WOOD_N)
-	var cap_mat := _make_clean_pbr(Color(0.82, 0.30, 0.46), 0.28)
+	var wood_mat := _make_crisp_tex_mat(TEX_WOOD_A, Color(0.90, 0.85, 0.84), 0.68, 1.5, TEX_WOOD_N)
+	var cap_mat := _make_clean_pbr(Color(0.94, 0.72, 0.79), 0.30)
 
 	var rail_r := ISLAND_RADIUS - 0.36
 	var post_count := 24
@@ -301,7 +301,7 @@ func _build_wide_circular_candy_island() -> void:
 		tc.radial_segments = 28
 		top_c.mesh = tc
 		top_c.position = Vector3(0.0, float(di["h"]) * 0.5 + 0.18, 0.0)
-		top_c.material_override = _make_crisp_tex_mat(TEX_MEADOW_PINK, Color(0.94, 0.88, 0.91), 0.88, 3.5)
+		top_c.material_override = _make_crisp_tex_mat(TEX_MEADOW_PINK, Color(0.97, 0.95, 0.96), 0.90, 3.5)
 		isl.add_child(top_c)
 
 
@@ -492,11 +492,11 @@ func _tint_cotton_tree_pink(node: Node) -> void:
 			if m is BaseMaterial3D:
 				var bm := m as BaseMaterial3D
 				if "CottonPink" in bm.resource_name:
-					bm.albedo_color = Color(0.92, 0.44, 0.64)
+					bm.albedo_color = Color(0.95, 0.78, 0.83)
 				elif "CottonRose" in bm.resource_name:
-					bm.albedo_color = Color(0.84, 0.34, 0.56)
+					bm.albedo_color = Color(0.92, 0.72, 0.79)
 				elif "CottonCream" in bm.resource_name:
-					bm.albedo_color = Color(0.98, 0.72, 0.82)
+					bm.albedo_color = Color(0.98, 0.87, 0.91)
 	for ch in node.get_children():
 		_tint_cotton_tree_pink(ch)
 
@@ -635,8 +635,8 @@ func _find_mesh_recursive(node: Node) -> Mesh:
 
 
 func _build_pink_snow_layers(parent: Node3D) -> void:
-	# Phủ vài lớp tuyết hồng nhạt (từ model snow_bgr trong refergraphic) dọc mép đảo & gốc cây — tông dịu không chói
-	var snow_mat := _make_clean_pbr(Color(0.88, 0.65, 0.76), 0.84)
+	# Phủ vài lớp tuyết hồng phấn nhạt #F2C6D2 (từ model snow_bgr trong refergraphic) dọc mép đảo & gốc cây
+	var snow_mat := _make_clean_pbr(Color(0.95, 0.81, 0.86), 0.84)
 	var layers := [
 		{"m": "pink_snow_layer.glb", "p": Vector3(-12.2, -0.06, -10.8), "r": 24.0, "s": Vector3(1.10, 0.45, 0.98)},
 		{"m": "pink_snow_layer.glb", "p": Vector3(12.2, -0.06, -10.8), "r": -24.0, "s": Vector3(1.10, 0.45, 0.98)},

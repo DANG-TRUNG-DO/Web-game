@@ -53,7 +53,7 @@ def recolor_kaykit_forest_texture(src_path, dst_path, leaf_hue_deg, leaf_sat_sca
                 # Foliage pixels -> shift cleanly to Candy hue (strawberry pink, mint, or lavender)
                 nh = (leaf_hue_deg / 360.0) % 1.0
                 ns = min(0.72, sv * leaf_sat_scale)
-                nv = min(0.92, vv * leaf_val_scale)
+                nv = min(0.96, vv * leaf_val_scale)
                 nr, ng, nb = colorsys.hsv_to_rgb(nh, ns, nv)
                 opx[x, y] = (int(nr * 255), int(ng * 255), int(nb * 255))
             elif 12.0 <= h_deg <= 50.0 and sv > 0.15:
@@ -96,17 +96,17 @@ if __name__ == "__main__":
     grass_src = os.path.join(TEX_DIR, "tex_grass_crisp.jpg")
     dirt_src = os.path.join(TEX_DIR, "tex_dirt_crisp.jpg")
 
-    # 1. Calm, rich hand-painted Strawberry-Pink Candy Meadow (ZERO neon glare!)
-    color_grade_to_candy(grass_src, os.path.join(TEX_DIR, "tex_candy_meadow_pink.jpg"), (218, 138, 166), blend_lum=0.82, contrast=1.18)
-    # 2. Warm Vanilla-Biscuit & Soft Blush-Rose Battle Court
-    color_grade_to_candy(dirt_src, os.path.join(TEX_DIR, "tex_candy_court_cream.jpg"), (224, 186, 174), blend_lum=0.78, contrast=1.12)
+    # 1. Soft pastel #F2C6D2 hand-painted Candy Meadow (pale sakura blush, crisp detail, zero muddy darks!)
+    color_grade_to_candy(grass_src, os.path.join(TEX_DIR, "tex_candy_meadow_pink.jpg"), (242, 198, 210), blend_lum=0.40, contrast=1.06)
+    # 2. Soft creamy-blush #F7DAE2 Battle Court (slightly lighter than outer #F2C6D2 meadow, clean pastel pink!)
+    color_grade_to_candy(dirt_src, os.path.join(TEX_DIR, "tex_candy_court_cream.jpg"), (247, 218, 226), blend_lum=0.35, contrast=1.05)
     # 3. Warm Gingerbread-Wafer Cliff
     color_grade_to_candy(dirt_src, os.path.join(TEX_DIR, "tex_candy_cliff_wafer.jpg"), (198, 136, 92), blend_lum=0.85, contrast=1.15)
 
-    # 4. Recolor KayKit crisp tree palette into Candy Pink, Mint, and Lavender-Peach!
+    # 4. Recolor KayKit crisp tree palette into soft pastel #F2C6D2 Pink, Mint, and Lavender-Peach!
     kk_tex = os.path.join(CLIENT_DIR, "arena3d", "candy", "models", "kaykit_tree_1_forest_texture.jpg")
     if os.path.exists(kk_tex):
-        recolor_kaykit_forest_texture(kk_tex, os.path.join(TEX_DIR, "tex_kaykit_candy_pink.jpg"), 340.0, 0.78, 1.05, (142, 86, 56))
+        recolor_kaykit_forest_texture(kk_tex, os.path.join(TEX_DIR, "tex_kaykit_candy_pink.jpg"), 344.0, 0.34, 1.18, (142, 86, 56))
         recolor_kaykit_forest_texture(kk_tex, os.path.join(TEX_DIR, "tex_kaykit_candy_mint.jpg"), 158.0, 0.72, 1.02, (152, 98, 64))
         recolor_kaykit_forest_texture(kk_tex, os.path.join(TEX_DIR, "tex_kaykit_candy_peach.jpg"), 26.0, 0.80, 1.04, (140, 82, 54))
 

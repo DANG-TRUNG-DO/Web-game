@@ -72,17 +72,17 @@ def normalize_and_export(obj, out_path, target_height=None, target_width=None, r
                     for loop_idx in poly.loop_indices:
                         v_idx = mesh.loops[loop_idx].vertex_index
                         t = max(0.0, min(1.0, mesh.vertices[v_idx].co.z / max_z_new))
-                        # Soft light pink gradient (linear-ish sRGB friendly)
-                        r = 0.86 + 0.13 * t
-                        g = 0.44 + 0.34 * t
-                        b = 0.62 + 0.26 * t
+                        # Soft pastel #F2C6D2 pink gradient
+                        r = 0.91 + 0.06 * t
+                        g = 0.70 + 0.14 * t
+                        b = 0.77 + 0.11 * t
                         ca.data[loop_idx].color = (r, g, b, 1.0)
             elif ca.domain == "POINT":
                 for i, v in enumerate(mesh.vertices):
                     t = max(0.0, min(1.0, v.co.z / max_z_new))
-                    r = 0.86 + 0.13 * t
-                    g = 0.44 + 0.34 * t
-                    b = 0.62 + 0.26 * t
+                    r = 0.91 + 0.06 * t
+                    g = 0.70 + 0.14 * t
+                    b = 0.77 + 0.11 * t
                     ca.data[i].color = (r, g, b, 1.0)
         # Ensure roughness is pleasant matte
         for mat in mesh.materials:
