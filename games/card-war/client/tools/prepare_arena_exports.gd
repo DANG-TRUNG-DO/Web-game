@@ -20,15 +20,19 @@ func _init() -> void:
 		return
 	var web: String = sections["Web"]
 	var filters := str(config.get_value(web, "exclude_filter", "")).split(",", false)
-	# Thiên Mã Kẹo is available on every 3D map, including the fallback arena.
+	# Released models must be available even on the fallback arena.
 	# Older Web presets exclude all candy creatures, including released ones.
 	var creatures := "arena3d/creatures/candy/"
 	var blanket := filters.find(creatures + "*")
 	if blanket >= 0:
 		filters.remove_at(blanket)
 		for file in DirAccess.get_files_at("res://" + creatures):
-			if file.ends_with(".glb") and file != "pegasus.glb":
+			if file.ends_with(".glb") and file not in ["pegasus.glb", "sieulinhgac.glb"]:
 				filters.append(creatures + file)
+	for file in ["pegasus.glb", "sieulinhgac.glb"]:
+		var index := filters.find(creatures + file)
+		if index >= 0:
+			filters.remove_at(index)
 	for entry in [
 		["Arena3DCandyPack", "candy"],
 		["Arena3DGptCandyWorldPack", "gpt_candy_world"],

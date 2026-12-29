@@ -507,7 +507,7 @@ func bind_creature_3d(team: String, land_idx: int, inst: CreatureInstance) -> bo
 	if _arena_scene == null or inst == null or inst.def == null:
 		clear_creature_3d(team, land_idx)
 		return false
-	if not enable_pilot_creatures and inst.def.code != Creature3DHost.PEGASUS_CODE:
+	if not enable_pilot_creatures and inst.def.code not in Creature3DHost.RELEASED_CODES:
 		clear_creature_3d(team, land_idx)
 		return false
 	var model_path := inst.def.resolve_model_3d_path()

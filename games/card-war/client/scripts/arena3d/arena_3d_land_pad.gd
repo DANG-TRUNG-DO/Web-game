@@ -183,8 +183,8 @@ func bind_creature_3d(inst: CreatureInstance, model_path: String, with_outline: 
 
 
 func _place_creature() -> void:
-	# Mốc Land nằm ở mép chân trước, chừa chỗ cho thanh HP của ô.
-	var depth := -_creature_host_3d.get_footprint_radius()
+	# Đặt bóng và chân theo cùng mốc, kể cả sau khi nạp lại bản đồ.
+	var depth := _creature_host_3d.get_pad_depth_offset()
 	_creature_host_3d.position = Vector3(0.0, pad_surface_y, depth)
 	_blob_shadow.position.z = depth + 0.05
 

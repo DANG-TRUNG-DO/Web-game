@@ -69,8 +69,38 @@ func _run() -> void:
 	await process_frame
 	await process_frame
 
-	# Bật riêng các model thử nghiệm trên sân này trước khi đặt 5 lá.
 	var view := bs._arena_view as Arena3DView
+	var guard := cat.get_creature("custom_candy_sieulinhgac_unit")
+	_assert_true(guard != null and guard.resolve_model_3d_path().ends_with("/sieulinhgac.glb"), "GLB Siêu Lính Gác")
+	if guard != null:
+		for team in [GameState.TEAM_PLAYER, GameState.TEAM_ENEMY]:
+			bs._engine.state.set_creature_at(team, 2, CreatureInstance.new("Guard_" + team, team, 2, guard))
+		bs._sync_board_slots()
+		await process_frame
+		for team in [GameState.TEAM_PLAYER, GameState.TEAM_ENEMY]:
+			var host := view._arena_scene.get_pad(team, 2).get_creature_3d_host()
+			_assert_true(host != null and host.has_model() and host.get_footprint_radius() > 0.0,
+				"Siêu Lính Gác mặc định có 3D và chừa chỗ cho chân ở phe " + team)
+			if host != null and host.has_model():
+				var near_row: bool = team == GameState.TEAM_PLAYER
+				var min_scale := 1.9 if near_row else 2.2
+				_assert_true(host._model_root.scale.y >= min_scale, "Cỡ Siêu Lính Gác ở phe " + team)
+				_assert_true(is_zero_approx(host.position.z) if near_row else host.position.z < 0.0,
+					"Vị trí Siêu Lính Gác ở phe " + team)
+				_assert_true(host._toon_materials.size() == 1, "Một vật liệu cho Siêu Lính Gác")
+				for mat in host._toon_materials:
+					_assert_true(mat.shader == Creature3DHost.SHADER_GUARD and mat.next_pass == null,
+						"Siêu Lính Gác dùng ánh sáng riêng, không vẽ viền đậm")
+				for clip in REQUIRED_CLIPS:
+					_assert_true(clip in host.get_animation_names(), "Siêu Lính Gác có clip " + clip)
+				host.play_hit_anim()
+				for mat in host._toon_materials:
+					_assert_true(mat.get_shader_parameter("flash_amount") > 0.0, "Có phản hồi khi trúng đòn")
+			bs._engine.state.set_creature_at(team, 2, null)
+		bs._sync_board_slots()
+		await process_frame
+
+	# Bật riêng các model thử nghiệm trên sân này trước khi đặt 5 lá.
 	view.enable_pilot_creatures = true
 	for i in range(5):
 		var cdef := cat.get_creature(PILOT_CODES[i])

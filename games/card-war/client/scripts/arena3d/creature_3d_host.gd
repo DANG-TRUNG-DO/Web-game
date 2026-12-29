@@ -6,7 +6,10 @@ extends Node3D
 
 const SHADER_CREATURE_TOON := preload("res://arena3d/creatures/shaders/creature_toon_3d.gdshader")
 const PEGASUS_CODE := "custom_candy_pegasus_unit"
+const GUARD_CODE := "custom_candy_sieulinhgac_unit"
+const RELEASED_CODES := [PEGASUS_CODE, GUARD_CODE]
 const SHADER_PEGASUS := preload("res://arena3d/creatures/shaders/pegasus.gdshader")
+const SHADER_GUARD := preload("res://arena3d/creatures/shaders/sieulinhgac.gdshader")
 const SHADER_OUTLINE := preload("res://arena3d/creatures/shaders/toon_outline.gdshader")
 
 ## Góc quay mặc định:
@@ -14,6 +17,9 @@ const SHADER_OUTLINE := preload("res://arena3d/creatures/shaders/toon_outline.gd
 ## - Phe Ta (hàng gần): xoay chéo 3/4 (~38° về phía địch nhưng vẫn thấy rõ mặt đáng yêu thay vì chỉ thấy lưng)
 const ENEMY_FACING_Y_DEG := 0.0
 const PLAYER_FACING_Y_DEG := -38.0
+# Hàng xa cần bù phối cảnh. Hàng gần chừa chỗ cho chỉ số của ô đối diện.
+const GUARD_PLAYER_SCALE := 1.22
+const GUARD_ENEMY_SCALE := 1.40
 
 var creature_id: String = ""
 var team: String = GameState.TEAM_PLAYER
@@ -28,6 +34,7 @@ var _active_tween: Tween = null
 var _flash_tween: Tween = null
 var _is_dead: bool = false
 var _is_pegasus := false
+var _is_guard := false
 
 static var _shared_outline_mat: ShaderMaterial = null
 
@@ -57,6 +64,10 @@ func setup(p_creature: CreatureInstance, p_model_path: String, with_outline: boo
 	_base_rot_y_deg = PLAYER_FACING_Y_DEG if team == GameState.TEAM_PLAYER else ENEMY_FACING_Y_DEG
 
 	_is_pegasus = p_creature.def != null and p_creature.def.code == PEGASUS_CODE
+	_is_guard = p_creature.def != null and p_creature.def.code == GUARD_CODE
+	if _is_guard:
+		_base_scale *= GUARD_PLAYER_SCALE if team == GameState.TEAM_PLAYER else GUARD_ENEMY_SCALE
+		_base_rot_y_deg = -26.0 if team == GameState.TEAM_PLAYER else ENEMY_FACING_Y_DEG
 	if _is_pegasus:
 		# Mẫu đứng đối xứng. Xoay hàng gần để thấy được mặt, cánh và đuôi.
 		_base_rot_y_deg = -54.0 if team == GameState.TEAM_PLAYER else ENEMY_FACING_Y_DEG
@@ -64,7 +75,7 @@ func setup(p_creature: CreatureInstance, p_model_path: String, with_outline: boo
 	_model_root.rotation_degrees = Vector3(0.0, _base_rot_y_deg, 0.0)
 	add_child(_model_root)
 
-	_apply_creature_toon_materials(_model_root, with_outline)
+	_apply_creature_toon_materials(_model_root, with_outline and not _is_guard)
 	_anim_player = _find_animation_player(_model_root)
 	_configure_animations()
 	play_idle()
@@ -89,7 +100,16 @@ func has_model() -> bool:
 	return _model_root != null and is_instance_valid(_model_root)
 
 
+func get_pad_depth_offset() -> float:
+	# Đứng giữa ô để chóp kẹo không che chỉ số của quân phía sau.
+	if _is_guard and team == GameState.TEAM_PLAYER:
+		return 0.0
+	return -get_footprint_radius()
+
+
 func get_footprint_radius() -> float:
+	if _is_guard and has_model():
+		return 0.228 * _base_scale.x
 	# Bán kính tính từ tâm bánh đến vành ngoài móng (77 đơn vị trong mẫu).
 	return 0.42 * _base_scale.x if _is_pegasus and has_model() else 0.0
 
@@ -242,6 +262,15 @@ func _apply_creature_toon_materials(node: Node, with_outline: bool) -> void:
 					_toon_materials.append(glaze)
 					continue
 				var orig := mi.mesh.surface_get_material(s)
+				if _is_guard:
+					var guard_mat := ShaderMaterial.new()
+					guard_mat.shader = SHADER_GUARD
+					if orig is BaseMaterial3D:
+						var rgb := (orig as BaseMaterial3D).albedo_color.srgb_to_linear()
+						guard_mat.set_shader_parameter("material_rgb", Vector3(rgb.r, rgb.g, rgb.b))
+					mi.set_surface_override_material(s, guard_mat)
+					_toon_materials.append(guard_mat)
+					continue
 				var col := Color(1.0, 0.82, 0.88)
 				var em_boost := 0.0
 				if orig is BaseMaterial3D:
