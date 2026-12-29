@@ -1,7 +1,7 @@
 extends Arena3DSceneBase
 
-const SPACING := Vector2(3.22, 4.15)
-const HALF_PAD := Vector2(1.43, 2.45)
+const Land := preload("res://scripts/arena3d/connected_land_pad.gd")
+const SPACING := Land.SPACING
 const SCENERY := preload("res://arena3d/meadow_mill/scenery.gdshader")
 const MILL_DIRECTION := Vector3(1.15, 0.0, -14.45)
 
@@ -9,11 +9,7 @@ var _mill: MeshInstance3D
 
 
 func _ready() -> void:
-	var inlay := $Court.mesh.material as ShaderMaterial
-	inlay.set_shader_parameter("spacing", SPACING)
-	inlay.set_shader_parameter("half_pad", HALF_PAD)
-	_build_row(GameState.TEAM_ENEMY, "Enemy", -SPACING.y)
-	_build_row(GameState.TEAM_PLAYER, "Player", SPACING.y)
+	Land.build(self)
 	_arrange_props()
 	super._ready()
 
@@ -54,25 +50,6 @@ func _apply_camera_transform() -> void:
 		_mill.visible = towards.dot(MILL_DIRECTION.normalized()) < 0.715
 
 
-func _build_row(team: String, prefix: String, z: float) -> void:
-	for i in range(GameState.LAND_COUNT):
-		var pad := Arena3DLandPad.new()
-		pad.name = "%sPad%d" % [prefix, i]
-		pad.team = team
-		pad.land_index = i
-		pad.virtual_mode = true
-		pad.pad_surface_y = 0.0
-		pad.pad_half_width = HALF_PAD.x
-		pad.pad_half_depth = HALF_PAD.y
-		pad.position = Vector3((i - 2) * SPACING.x, 0.0, z)
-		$LandPads.add_child(pad)
-
-		var anchor := Marker3D.new()
-		anchor.name = "%s%d" % [prefix, i]
-		anchor.position = pad.position
-		$LandAnchors.add_child(anchor)
-
-
 func _arrange_props() -> void:
 	var paint := ShaderMaterial.new()
 	paint.shader = SCENERY
@@ -90,7 +67,7 @@ func _arrange_props() -> void:
 				prop.reparent($Props/Midground)
 		# Match the generator's shadow masks.
 		match prop.name:
-			&"Orchard", &"Fence":
+			&"Orchard", &"Fence", &"Border":
 				prop.add_to_group("quality_medium")
 			&"Petals", &"Flowers":
 				prop.add_to_group("quality_high")

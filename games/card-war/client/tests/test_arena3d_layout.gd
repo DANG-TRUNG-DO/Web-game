@@ -126,10 +126,11 @@ func _run() -> void:
 					var center := pad.to_global(Vector3.UP * pad.pad_surface_y)
 					_assert_true(anchor.global_position.is_equal_approx(center), "Tâm ô %s %s %d" % [code, team, i])
 			if code in ["map_gpt_candy_world_3d", "map_meadow_mill_3d"]:
+				_check_connected_lands(map_scene)
 				_check_framing(arena, entry.name)
 			if code == "map_meadow_mill_3d":
 				_assert_true(entry.is_builtin and not entry.is_default, "Đồi Hoa là bản đồ tùy chọn có sẵn")
-				_assert_true(entry.arena3d.get("packUrl") == "/packs/arena3d_meadow_mill_v1.pck", "Gói web riêng của Đồi Hoa")
+				_assert_true(entry.arena3d.get("packUrl") == "/packs/arena3d_meadow_mill_v2.pck", "Gói web riêng của Đồi Hoa")
 				var mill := map_scene.get_node_or_null("Props/Background/Landmark") as MeshInstance3D
 				_assert_true(mill != null, "Có cối xay gió trong cảnh")
 				if mill != null:
@@ -142,6 +143,22 @@ func _run() -> void:
 
 	print("=== Kết quả Arena 3D Test: %d đạt, %d lỗi ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
+
+
+func _check_connected_lands(scene: Arena3DSceneBase) -> void:
+	for i in range(GameState.LAND_COUNT):
+		var enemy := scene.get_pad(GameState.TEAM_ENEMY, i).get_world_corners()
+		var player := scene.get_pad(GameState.TEAM_PLAYER, i).get_world_corners()
+		var half := player.size() >> 1
+		_assert_true(half > 2 and enemy.size() == player.size(), "Có đường biên cong")
+		_assert_true(enemy[0].is_equal_approx(player[half - 1]) and enemy[-1].is_equal_approx(player[half]), "Khớp hai hàng tại giữa sân")
+		if i == GameState.LAND_COUNT - 1:
+			continue
+		for team in [GameState.TEAM_ENEMY, GameState.TEAM_PLAYER]:
+			var current := scene.get_pad(team, i).get_world_corners()
+			var adjacent := scene.get_pad(team, i + 1).get_world_corners()
+			for j in range(half):
+				_assert_true(current[half + j].is_equal_approx(adjacent[half - 1 - j]), "Hai ô dùng chung đường biên")
 
 
 func _check_framing(arena: Arena3DView, map_name: String) -> void:

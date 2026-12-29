@@ -434,7 +434,7 @@ static func create_default_maps() -> Array[BattlefieldMapDef]:
 	candy_world.slot_style = "none"
 	candy_world.arena3d = {
 		"scenePath": "res://arena3d/gpt_candy_world/gpt_candy_world_arena.tscn",
-		"packUrl": "/packs/arena3d_gpt_candy_world_v1.pck",
+		"packUrl": "/packs/arena3d_gpt_candy_world_v2.pck",
 		"cameraPreset": m4.arena3d.cameraPreset,
 		"defaultQuality": "HIGH",
 	}
@@ -447,7 +447,7 @@ static func create_default_maps() -> Array[BattlefieldMapDef]:
 	meadow_mill.slot_style = "none"
 	meadow_mill.arena3d = {
 		"scenePath": "res://arena3d/meadow_mill/meadow_mill_arena.tscn",
-		"packUrl": "/packs/arena3d_meadow_mill_v1.pck",
+		"packUrl": "/packs/arena3d_meadow_mill_v2.pck",
 		"cameraPreset": m4.arena3d.cameraPreset,
 		"defaultQuality": "HIGH",
 	}

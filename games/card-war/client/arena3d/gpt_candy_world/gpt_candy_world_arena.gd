@@ -1,18 +1,12 @@
 extends Arena3DSceneBase
 
-## The same camera rig and lane centres as Candy 3D, with an icing inlay
-## under each pad. The inlay and the hit polygon use the same dimensions.
-const SPACING := Vector2(3.22, 4.15)
-const HALF_PAD := Vector2(1.43, 2.45)
+const Land := preload("res://scripts/arena3d/connected_land_pad.gd")
+const SPACING := Land.SPACING
 const CONFECTION := preload("res://arena3d/gpt_candy_world/confection.gdshader")
 
 
 func _ready() -> void:
-	var icing := $Court.mesh.material as ShaderMaterial
-	icing.set_shader_parameter("spacing", SPACING)
-	icing.set_shader_parameter("half_pad", HALF_PAD)
-	_build_row(GameState.TEAM_ENEMY, "Enemy", -SPACING.y)
-	_build_row(GameState.TEAM_PLAYER, "Player", SPACING.y)
+	Land.build(self)
 	_arrange_props()
 	super._ready()
 
@@ -47,25 +41,6 @@ func _apply_camera_transform() -> void:
 	var distance := maxf(battle_camera.position.z, fit)
 	battle_camera.position.z = distance
 	battle_camera.v_offset = minf(0.0, feet.y + below * (distance - feet.z))
-
-
-func _build_row(team: String, prefix: String, z: float) -> void:
-	for i in range(GameState.LAND_COUNT):
-		var pad := Arena3DLandPad.new()
-		pad.name = "%sPad%d" % [prefix, i]
-		pad.team = team
-		pad.land_index = i
-		pad.virtual_mode = true
-		pad.pad_surface_y = 0.0
-		pad.pad_half_width = HALF_PAD.x
-		pad.pad_half_depth = HALF_PAD.y
-		pad.position = Vector3((i - 2) * SPACING.x, 0.0, z)
-		$LandPads.add_child(pad)
-
-		var anchor := Marker3D.new()
-		anchor.name = "%s%d" % [prefix, i]
-		anchor.position = pad.position
-		$LandAnchors.add_child(anchor)
 
 
 func _arrange_props() -> void:

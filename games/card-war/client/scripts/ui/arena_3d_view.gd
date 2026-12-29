@@ -424,7 +424,7 @@ func _reproject_all_slots() -> void:
 			_cached_rects[key] = rect
 			_cached_scales[key] = creature_h
 
-			# Chiếu 4 góc bệ 3D để tạo đa giác hitbox hình thang khớp mặt sàn
+			# Chiếu toàn bộ đường bao, kể cả các cạnh cong giữa hai làn.
 			var poly := PackedVector2Array()
 			if pad != null:
 				for corner in pad.get_world_corners():
