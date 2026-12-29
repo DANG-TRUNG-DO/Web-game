@@ -7,9 +7,36 @@ extends Node3D
 const SHADER_CREATURE_TOON := preload("res://arena3d/creatures/shaders/creature_toon_3d.gdshader")
 const PEGASUS_CODE := "custom_candy_pegasus_unit"
 const GUARD_CODE := "custom_candy_sieulinhgac_unit"
-const RELEASED_CODES := [PEGASUS_CODE, GUARD_CODE]
+const SWABLU_CODE := "custom_candy_swablu_unit"
+const ROWLET_CODE := "custom_candy_rowlet_unit"
+const CLOUDY_CODE := "custom_candy_cloudy_unit"
+const MINTBIRD_CODE := "custom_candy_mintbird_unit"
+const SUNBIRD_CODE := "custom_candy_sunbird_unit"
+const SWABLU_FEMALE_CODE := "custom_candy_swablu_female_unit"
+const RELEASED_CODES := [
+	PEGASUS_CODE,
+	GUARD_CODE,
+	SWABLU_CODE,
+	ROWLET_CODE,
+	CLOUDY_CODE,
+	MINTBIRD_CODE,
+	SUNBIRD_CODE,
+	SWABLU_FEMALE_CODE,
+]
+## Cấu hình Hướng C (bóng mềm + viền màu mảnh) dùng chung cho nhóm quái thú Kẹo dựng mới.
+const SWABLU_CONFIG := {"player_rot_y": -34.0, "footprint_radius": 0.20, "outline_width": 0.0031}
+const SOFT_CEL_CONFIGS := {
+	SWABLU_CODE: SWABLU_CONFIG,
+	ROWLET_CODE: {"player_rot_y": -30.0, "footprint_radius": 0.26, "outline_width": 0.0024},
+	CLOUDY_CODE: {"player_rot_y": -26.0, "footprint_radius": 0.22, "outline_width": 0.0026},
+	MINTBIRD_CODE: {"player_rot_y": -34.0, "footprint_radius": 0.20, "outline_width": 0.0031},
+	SUNBIRD_CODE: {"player_rot_y": -34.0, "footprint_radius": 0.20, "outline_width": 0.0031},
+	SWABLU_FEMALE_CODE: {"player_rot_y": -34.0, "footprint_radius": 0.20, "outline_width": 0.0031},
+}
 const SHADER_PEGASUS := preload("res://arena3d/creatures/shaders/pegasus.gdshader")
 const SHADER_GUARD := preload("res://arena3d/creatures/shaders/sieulinhgac.gdshader")
+const SHADER_SWABLU := preload("res://arena3d/creatures/shaders/swablu.gdshader")
+const SHADER_SWABLU_INK := preload("res://arena3d/creatures/shaders/swablu_ink.gdshader")
 const SHADER_OUTLINE := preload("res://arena3d/creatures/shaders/toon_outline.gdshader")
 
 ## Góc quay mặc định:
@@ -35,6 +62,7 @@ var _flash_tween: Tween = null
 var _is_dead: bool = false
 var _is_pegasus := false
 var _is_guard := false
+var _soft_cel_cfg: Dictionary = {}
 
 static var _shared_outline_mat: ShaderMaterial = null
 
@@ -65,12 +93,15 @@ func setup(p_creature: CreatureInstance, p_model_path: String, with_outline: boo
 
 	_is_pegasus = p_creature.def != null and p_creature.def.code == PEGASUS_CODE
 	_is_guard = p_creature.def != null and p_creature.def.code == GUARD_CODE
+	_soft_cel_cfg = SOFT_CEL_CONFIGS.get(p_creature.def.code, {}) if p_creature.def != null else {}
 	if _is_guard:
 		_base_scale *= GUARD_PLAYER_SCALE if team == GameState.TEAM_PLAYER else GUARD_ENEMY_SCALE
 		_base_rot_y_deg = -26.0 if team == GameState.TEAM_PLAYER else ENEMY_FACING_Y_DEG
 	if _is_pegasus:
 		# Mẫu đứng đối xứng. Xoay hàng gần để thấy được mặt, cánh và đuôi.
 		_base_rot_y_deg = -54.0 if team == GameState.TEAM_PLAYER else ENEMY_FACING_Y_DEG
+	if not _soft_cel_cfg.is_empty():
+		_base_rot_y_deg = float(_soft_cel_cfg["player_rot_y"]) if team == GameState.TEAM_PLAYER else ENEMY_FACING_Y_DEG
 	_model_root.scale = _base_scale
 	_model_root.rotation_degrees = Vector3(0.0, _base_rot_y_deg, 0.0)
 	add_child(_model_root)
@@ -110,6 +141,8 @@ func get_pad_depth_offset() -> float:
 func get_footprint_radius() -> float:
 	if _is_guard and has_model():
 		return 0.228 * _base_scale.x
+	if not _soft_cel_cfg.is_empty() and has_model():
+		return float(_soft_cel_cfg["footprint_radius"]) * _base_scale.x
 	# Bán kính tính từ tâm bánh đến vành ngoài móng (77 đơn vị trong mẫu).
 	return 0.42 * _base_scale.x if _is_pegasus and has_model() else 0.0
 
@@ -260,6 +293,21 @@ func _apply_creature_toon_materials(node: Node, with_outline: bool) -> void:
 						glaze.next_pass = ink
 					mi.set_surface_override_material(s, glaze)
 					_toon_materials.append(glaze)
+					continue
+				if not _soft_cel_cfg.is_empty():
+					var cel := ShaderMaterial.new()
+					cel.shader = SHADER_SWABLU
+					cel.set_shader_parameter("use_colors", true)
+					cel.set_shader_parameter("material_rgb", Vector3.ONE)
+					if with_outline:
+						var ink := ShaderMaterial.new()
+						ink.shader = SHADER_SWABLU_INK
+						ink.set_shader_parameter("use_colors", true)
+						ink.set_shader_parameter("material_rgb", Vector3.ONE)
+						ink.set_shader_parameter("outline_width", float(_soft_cel_cfg["outline_width"]))
+						cel.next_pass = ink
+					mi.set_surface_override_material(s, cel)
+					_toon_materials.append(cel)
 					continue
 				var orig := mi.mesh.surface_get_material(s)
 				if _is_guard:

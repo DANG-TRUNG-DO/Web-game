@@ -24,12 +24,22 @@ func _init() -> void:
 	# Older Web presets exclude all candy creatures, including released ones.
 	var creatures := "arena3d/creatures/candy/"
 	var blanket := filters.find(creatures + "*")
+	var released_glbs := [
+		"pegasus.glb",
+		"sieulinhgac.glb",
+		"swablu.glb",
+		"rowlet.glb",
+		"cloudy.glb",
+		"mintbird.glb",
+		"sunbird.glb",
+		"swablu_female.glb",
+	]
 	if blanket >= 0:
 		filters.remove_at(blanket)
 		for file in DirAccess.get_files_at("res://" + creatures):
-			if file.ends_with(".glb") and file not in ["pegasus.glb", "sieulinhgac.glb"]:
+			if file.ends_with(".glb") and file not in released_glbs:
 				filters.append(creatures + file)
-	for file in ["pegasus.glb", "sieulinhgac.glb"]:
+	for file in released_glbs:
 		var index := filters.find(creatures + file)
 		if index >= 0:
 			filters.remove_at(index)
