@@ -7,6 +7,7 @@ extends Node3D
 const SHADER_CREATURE_TOON := preload("res://arena3d/creatures/shaders/creature_toon_3d.gdshader")
 const PEGASUS_CODE := "custom_candy_pegasus_unit"
 const GUARD_CODE := "custom_candy_sieulinhgac_unit"
+const GOLDEN_SWABLU_CODE := "custom_candy_goldenswablu_unit"
 const SWABLU_CODE := "custom_candy_swablu_unit"
 const ROWLET_CODE := "custom_candy_rowlet_unit"
 const CLOUDY_CODE := "custom_candy_cloudy_unit"
@@ -17,6 +18,7 @@ const RELEASED_CODES := [
 	PEGASUS_CODE,
 	GUARD_CODE,
 	SWABLU_CODE,
+	GOLDEN_SWABLU_CODE,
 	ROWLET_CODE,
 	CLOUDY_CODE,
 	MINTBIRD_CODE,
@@ -27,6 +29,7 @@ const RELEASED_CODES := [
 const SWABLU_CONFIG := {"player_rot_y": -34.0, "footprint_radius": 0.20, "outline_width": 0.0031}
 const SOFT_CEL_CONFIGS := {
 	SWABLU_CODE: SWABLU_CONFIG,
+	GOLDEN_SWABLU_CODE: SWABLU_CONFIG,
 	ROWLET_CODE: {"player_rot_y": -30.0, "footprint_radius": 0.26, "outline_width": 0.0024},
 	CLOUDY_CODE: {"player_rot_y": -26.0, "footprint_radius": 0.22, "outline_width": 0.0026},
 	MINTBIRD_CODE: {"player_rot_y": -34.0, "footprint_radius": 0.20, "outline_width": 0.0031},

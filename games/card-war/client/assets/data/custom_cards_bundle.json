@@ -2682,6 +2682,51 @@
 	},
 	{
 		"card": {
+			"artworkKey": "custom_candy_goldenswablu",
+			"artworkPath": "res://assets/art/creatures/candy_creature/formatted/1star/L_size/goldenswablu.jpg",
+			"cardType": "CREATURE",
+			"code": "custom_candy_goldenswablu",
+			"creatureCode": "custom_candy_goldenswablu_unit",
+			"description": "Đặt lên Land trống.",
+			"effect": {
+				"target": "EMPTY_LAND"
+			},
+			"name": "Golden Swablu",
+			"power": 19,
+			"rarity": "THƯỜNG"
+		},
+		"creature": {
+			"animAttack": 1,
+			"animBuff": 1,
+			"animDeath": 1,
+			"animHit": 1,
+			"animIdle": 1,
+			"animSkillCast": 1,
+			"animSkillReady": 1,
+			"animSummon": 1,
+			"artworkPath": "res://assets/art/creatures/candy_creature/formatted/1star/L_size/goldenswablu_x.png",
+			"baseAtk": 19,
+			"baseDef": 3,
+			"baseHp": 31,
+			"code": "custom_candy_goldenswablu_unit",
+			"faction": "KẸO",
+			"modelScaleLevel": 15,
+			"name": "Golden Swablu",
+			"passiveCode": "NONE",
+			"passiveDescription": "",
+			"passiveName": "",
+			"passiveSpec": {},
+			"rarity": "THƯỜNG",
+			"skillCode": "NONE",
+			"skillCondition": "ALWAYS",
+			"skillDescription": "",
+			"skillName": "",
+			"skillSpec": {},
+			"spriteKey": "img_custom_candy_goldenswablu"
+		}
+	},
+	{
+		"card": {
 			"artworkKey": "custom_candy_rowlet",
 			"artworkPath": "res://assets/art/creatures/candy_creature/formatted/1star/L_size/rowlet.webp",
 			"cardType": "CREATURE",

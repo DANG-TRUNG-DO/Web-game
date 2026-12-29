@@ -28,6 +28,7 @@ func _init() -> void:
 		"pegasus.glb",
 		"sieulinhgac.glb",
 		"swablu.glb",
+		"goldenswablu.glb",
 		"rowlet.glb",
 		"cloudy.glb",
 		"mintbird.glb",
