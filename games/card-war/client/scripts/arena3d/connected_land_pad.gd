@@ -6,7 +6,7 @@ const STEPS := 24 # Per side. See connected_court.gdshaderinc.
 var _outline: Array[Vector3] = []
 
 
-static func build(arena: Node3D) -> void:
+static func build(arena: Node3D, scenery_scale: float = SCENERY_SCALE) -> void:
 	var seams := PackedVector4Array()
 	for j in range(-STEPS, STEPS + 1):
 		var z := SPACING.y * 2.0 * j / STEPS
@@ -20,8 +20,8 @@ static func build(arena: Node3D) -> void:
 	material.set_shader_parameter("extent", Vector2(2.5, 2.0) * SPACING)
 	material.set_shader_parameter("seams", seams)
 	# Keep the baked shadow lookup in the original landscape coordinates.
-	arena.get_node("Props").scale = Vector3.ONE * SCENERY_SCALE
-	material.set_shader_parameter("scenery_scale", SCENERY_SCALE)
+	arena.get_node("Props").scale = Vector3.ONE * scenery_scale
+	material.set_shader_parameter("scenery_scale", scenery_scale)
 	for side in [-1, 1]:
 		var prefix := "Enemy" if side < 0 else "Player"
 		for i in range(GameState.LAND_COUNT):

@@ -452,4 +452,17 @@ static func create_default_maps() -> Array[BattlefieldMapDef]:
 		"defaultQuality": "HIGH",
 	}
 
-	return [m1, m2, m3, m4, candy_world, meadow_mill]
+	var vietnam := BattlefieldMapDef.new()
+	vietnam.code = "map_non_song_gam_voc_3d"
+	vietnam.name = "Non Sông Gấm Vóc 3D"
+	vietnam.is_builtin = true
+	vietnam.render_mode = "3D"
+	vietnam.slot_style = "none"
+	vietnam.arena3d = {
+		"scenePath": "res://arena3d/non_song_gam_voc/non_song_gam_voc_arena.tscn",
+		"packUrl": "/packs/arena3d_non_song_gam_voc_v1.pck",
+		"cameraPreset": m4.arena3d.cameraPreset,
+		"defaultQuality": "HIGH",
+	}
+
+	return [m1, m2, m3, m4, candy_world, meadow_mill, vietnam]

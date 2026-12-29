@@ -7,12 +7,16 @@ float stroke(float d, float width) {
 	return 1.0 - smoothstep(width - aa, width + aa, abs(d));
 }
 
-vec3 draw_lands(vec2 p, vec3 base, vec3 tile, vec3 ink, vec3 trim) {
+float lane_distance(vec2 p) {
 	float sample_z = clamp(p.y / extent.y + 1.0, 0.0, 2.0) * 24.0;
 	int i = min(int(sample_z), 47);
 	vec4 edges = mix(seams[i], seams[i+1], sample_z - float(i));
 	vec4 distances = abs(p.x - edges);
-	float lane = min(min(distances.x, distances.y), min(distances.z, distances.w));
+	return min(min(distances.x, distances.y), min(distances.z, distances.w));
+}
+
+vec3 draw_lands(vec2 p, vec3 base, vec3 tile, vec3 ink, vec3 trim) {
+	float lane = lane_distance(p);
 	float outer = box(p, extent, 0.12);
 	float inside = 1.0 - smoothstep(-0.03, 0.03, outer);
 	base = mix(base, tile, inside * 0.62);

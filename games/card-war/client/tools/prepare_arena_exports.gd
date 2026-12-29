@@ -37,6 +37,7 @@ func _init() -> void:
 		["Arena3DCandyPack", "candy"],
 		["Arena3DGptCandyWorldPack", "gpt_candy_world"],
 		["Arena3DMeadowMillPack", "meadow_mill"],
+		["Arena3DNonSongGamVocPack", "non_song_gam_voc"],
 	]:
 		var folder := "arena3d/%s" % entry[1]
 		var pattern := folder + "/*"
@@ -64,7 +65,7 @@ func _init() -> void:
 
 func _collect_resources(path: String, files: PackedStringArray) -> void:
 	for file in DirAccess.get_files_at(path):
-		if file.get_extension() in ["tscn", "glb", "png", "jpg", "gdshader", "gd"]:
+		if file.get_extension() in ["tscn", "glb", "png", "jpg", "gdshader", "gdshaderinc", "gd"]:
 			files.append(path.path_join(file))
 	for child in DirAccess.get_directories_at(path):
 		_collect_resources(path.path_join(child), files)

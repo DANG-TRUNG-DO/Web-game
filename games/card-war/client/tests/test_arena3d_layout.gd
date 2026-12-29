@@ -101,7 +101,7 @@ func _run() -> void:
 	# 4. Chọn từng bản đồ qua catalog và kiểm tra BattleScene không rơi về greybox.
 	var sess := GameSession.get_or_create()
 	var bs_packed := load("res://scenes/battle/battle_scene.tscn") as PackedScene
-	for code in ["map_candy_3d", "map_gpt_candy_world_3d", "map_meadow_mill_3d"]:
+	for code in ["map_candy_3d", "map_gpt_candy_world_3d", "map_meadow_mill_3d", "map_non_song_gam_voc_3d"]:
 		var entry := sess.catalog.get_map(code)
 		_assert_true(entry != null and entry.is_3d(), "%s có trong danh sách bản đồ 3D" % code)
 		if entry == null:
@@ -125,9 +125,11 @@ func _run() -> void:
 						continue
 					var center := pad.to_global(Vector3.UP * pad.pad_surface_y)
 					_assert_true(anchor.global_position.is_equal_approx(center), "Tâm ô %s %s %d" % [code, team, i])
-			if code in ["map_gpt_candy_world_3d", "map_meadow_mill_3d"]:
+			if code in ["map_gpt_candy_world_3d", "map_meadow_mill_3d", "map_non_song_gam_voc_3d"]:
 				_check_connected_lands(map_scene)
 				_check_framing(arena, entry.name)
+			if code == "map_non_song_gam_voc_3d":
+				_check_vietnam(arena, entry)
 			if code == "map_meadow_mill_3d":
 				_assert_true(entry.is_builtin and not entry.is_default, "Đồi Hoa là bản đồ tùy chọn có sẵn")
 				_assert_true(entry.arena3d.get("packUrl") == "/packs/arena3d_meadow_mill_v2.pck", "Gói web riêng của Đồi Hoa")
@@ -143,6 +145,32 @@ func _run() -> void:
 
 	print("=== Kết quả Arena 3D Test: %d đạt, %d lỗi ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
+
+
+func _check_vietnam(arena: Arena3DView, entry: BattlefieldMapDef) -> void:
+	var scene := arena._arena_scene
+	_assert_true(entry.is_builtin and not entry.is_default, "Non Sông Gấm Vóc là map tùy chọn")
+	_assert_true(entry.arena3d.get("packUrl") == "/packs/arena3d_non_song_gam_voc_v1.pck", "Gói web Non Sông Gấm Vóc")
+	for team in [GameState.TEAM_ENEMY, GameState.TEAM_PLAYER]:
+		for i in range(5):
+			var pad := scene.get_pad(team, i)
+			var z := -4.25 if team == GameState.TEAM_ENEMY else 4.25
+			_assert_true(pad.position.is_equal_approx(Vector3((i-2)*3.5, 0, z)), "Giữ vị trí Land")
+			_assert_true(is_equal_approx(pad.pad_half_width, 1.75) and is_equal_approx(pad.pad_half_depth, 4.25), "Giữ kích thước Land")
+	arena.set_orbit_angles_immediate(0, 23, 1)
+	var tower := scene.find_child("FlagTowerUnit*", true, false) as MeshInstance3D
+	_assert_true(tower != null and tower.visible, "Có cột cờ tại góc mặc định")
+	arena.set_orbit_angles_immediate(-122, 14, 1)
+	_assert_true(tower != null and not tower.visible, "Ẩn cột cờ khi đứng trước ống kính")
+	arena.set_orbit_angles_immediate(0, 23, 1)
+	scene.play_intro()
+	var start := scene.get_camera().position.z
+	scene._process(2.7)
+	_assert_true(not scene._intro_active and scene.get_camera().position.z < start, "Chuyển từ toàn cảnh vào sân")
+	scene.play_intro()
+	scene.begin_orbit_drag()
+	_assert_true(not scene._intro_active, "Xoay camera ngắt phần giới thiệu")
+	scene.end_orbit_drag()
 
 
 func _check_connected_lands(scene: Arena3DSceneBase) -> void:
