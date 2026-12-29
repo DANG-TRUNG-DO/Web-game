@@ -439,4 +439,17 @@ static func create_default_maps() -> Array[BattlefieldMapDef]:
 		"defaultQuality": "HIGH",
 	}
 
-	return [m1, m2, m3, m4, candy_world]
+	var meadow_mill := BattlefieldMapDef.new()
+	meadow_mill.code = "map_meadow_mill_3d"
+	meadow_mill.name = "Đồi Hoa Đón Gió 3D"
+	meadow_mill.is_builtin = true
+	meadow_mill.render_mode = "3D"
+	meadow_mill.slot_style = "none"
+	meadow_mill.arena3d = {
+		"scenePath": "res://arena3d/meadow_mill/meadow_mill_arena.tscn",
+		"packUrl": "/packs/arena3d_meadow_mill_v1.pck",
+		"cameraPreset": m4.arena3d.cameraPreset,
+		"defaultQuality": "HIGH",
+	}
+
+	return [m1, m2, m3, m4, candy_world, meadow_mill]

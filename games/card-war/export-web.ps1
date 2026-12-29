@@ -73,6 +73,7 @@ try {
     $arenaPacks = [ordered]@{
         Arena3DCandyPack = "arena3d_candy_v1.pck"
         Arena3DGptCandyWorldPack = "arena3d_gpt_candy_world_v1.pck"
+        Arena3DMeadowMillPack = "arena3d_meadow_mill_v1.pck"
     }
     foreach ($preset in $arenaPacks.Keys) {
         $pack = Join-Path $packsDir $arenaPacks[$preset]

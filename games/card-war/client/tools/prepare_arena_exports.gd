@@ -32,6 +32,7 @@ func _init() -> void:
 	for entry in [
 		["Arena3DCandyPack", "candy"],
 		["Arena3DGptCandyWorldPack", "gpt_candy_world"],
+		["Arena3DMeadowMillPack", "meadow_mill"],
 	]:
 		var folder := "arena3d/%s" % entry[1]
 		var pattern := folder + "/*"

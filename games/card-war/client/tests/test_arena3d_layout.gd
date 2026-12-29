@@ -101,7 +101,7 @@ func _run() -> void:
 	# 4. Chọn từng bản đồ qua catalog và kiểm tra BattleScene không rơi về greybox.
 	var sess := GameSession.get_or_create()
 	var bs_packed := load("res://scenes/battle/battle_scene.tscn") as PackedScene
-	for code in ["map_candy_3d", "map_gpt_candy_world_3d"]:
+	for code in ["map_candy_3d", "map_gpt_candy_world_3d", "map_meadow_mill_3d"]:
 		var entry := sess.catalog.get_map(code)
 		_assert_true(entry != null and entry.is_3d(), "%s có trong danh sách bản đồ 3D" % code)
 		if entry == null:
@@ -125,8 +125,18 @@ func _run() -> void:
 						continue
 					var center := pad.to_global(Vector3.UP * pad.pad_surface_y)
 					_assert_true(anchor.global_position.is_equal_approx(center), "Tâm ô %s %s %d" % [code, team, i])
-			if code == "map_gpt_candy_world_3d":
-				_check_candy_world_framing(arena)
+			if code in ["map_gpt_candy_world_3d", "map_meadow_mill_3d"]:
+				_check_framing(arena, entry.name)
+			if code == "map_meadow_mill_3d":
+				_assert_true(entry.is_builtin and not entry.is_default, "Đồi Hoa là bản đồ tùy chọn có sẵn")
+				_assert_true(entry.arena3d.get("packUrl") == "/packs/arena3d_meadow_mill_v1.pck", "Gói web riêng của Đồi Hoa")
+				var mill := map_scene.get_node_or_null("Props/Background/Landmark") as MeshInstance3D
+				_assert_true(mill != null, "Có cối xay gió trong cảnh")
+				if mill != null:
+					arena.set_orbit_angles_immediate(180, 23, 1)
+					_assert_true(not mill.visible, "Cối xay không che bàn khi nhìn từ sau")
+					arena.set_orbit_angles_immediate(0, 23, 1)
+					_assert_true(mill.visible, "Cối xay xuất hiện khi quay về góc mặc định")
 		bs.queue_free()
 		await process_frame
 
@@ -134,7 +144,7 @@ func _run() -> void:
 	quit(0 if _failed == 0 else 1)
 
 
-func _check_candy_world_framing(arena: Arena3DView) -> void:
+func _check_framing(arena: Arena3DView, map_name: String) -> void:
 	var scene := arena._arena_scene
 	var camera := scene.get_camera()
 	var height := camera.get_viewport().get_visible_rect().size.y
@@ -147,4 +157,4 @@ func _check_candy_world_framing(arena: Arena3DView) -> void:
 				var head := feet + Vector3.UP * scene.creature_ref_height
 				if camera.unproject_position(feet).y > height * 0.70 or camera.unproject_position(head).y < height * 0.08:
 					fits = false
-		_assert_true(fits, "GPT candy world 3D chừa chỗ cho HUD và nút hành động ở góc %s" % pose)
+		_assert_true(fits, "%s chừa chỗ cho HUD và nút hành động ở góc %s" % [map_name, pose])

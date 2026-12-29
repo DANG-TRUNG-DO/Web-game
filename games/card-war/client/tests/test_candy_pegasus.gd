@@ -93,7 +93,7 @@ func _run() -> void:
 		quit(1)
 		return
 	var battle_scene := load("res://scenes/battle/battle_scene.tscn") as PackedScene
-	for map_code in ["map_gpt_candy_world_3d", "map_candy_3d", "map_candy_2d"]:
+	for map_code in ["map_gpt_candy_world_3d", "map_meadow_mill_3d", "map_candy_3d", "map_candy_2d"]:
 		cat.active_map_code = map_code
 		var battle := battle_scene.instantiate()
 		root.add_child(battle)
