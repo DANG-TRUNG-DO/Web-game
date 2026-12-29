@@ -176,8 +176,17 @@ func bind_creature_3d(inst: CreatureInstance, model_path: String, with_outline: 
 		return true
 	var ok := _creature_host_3d.setup(inst, model_path, with_outline)
 	if not ok:
-		_creature_host_3d.clear_model()
+		clear_creature_3d()
+	else:
+		_place_creature()
 	return ok
+
+
+func _place_creature() -> void:
+	# Mốc Land nằm ở mép chân trước, chừa chỗ cho thanh HP của ô.
+	var depth := -_creature_host_3d.get_footprint_radius()
+	_creature_host_3d.position = Vector3(0.0, pad_surface_y, depth)
+	_blob_shadow.position.z = depth + 0.05
 
 
 ## Giữ cả pose và animation khi gói bản đồ tải xong giữa trận.
@@ -190,13 +199,14 @@ func inherit_creature_3d(previous: Arena3DLandPad) -> void:
 	previous._creature_host_3d = null
 	_creature_host_3d = host
 	host.reparent(self, false)
-	host.position = Vector3(0.0, pad_surface_y, 0.0)
+	_place_creature()
 	set_occupied(true)
 
 
 func clear_creature_3d() -> void:
 	if _creature_host_3d != null:
 		_creature_host_3d.clear_model()
+		_blob_shadow.position.z = 0.05
 
 
 func get_creature_3d_host() -> Creature3DHost:

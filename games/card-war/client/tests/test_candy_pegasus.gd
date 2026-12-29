@@ -58,6 +58,33 @@ func _check_clips(host: Creature3DHost, node: CreatureNode) -> void:
 			_check(player.current_animation == "Idle", "Không trở về Idle sau " + clip)
 
 
+func _check_hooves(view: Arena3DView, host: Creature3DHost, node: CreatureNode) -> void:
+	var skeleton := host.find_children("*", "Skeleton3D", true, false).front() as Skeleton3D
+	var radius := host.get_footprint_radius()
+	_check(radius > 0.0, "Thiếu khoảng chừa cho bốn móng")
+	if skeleton == null:
+		return
+	# Each hoof is centered under a Jelly joint. Project the forward rim of
+	# the flat sole rather than checking against the middle of the land pad.
+	for angle in [Vector3(0, 23, 1), Vector3(0, 18, 0.68), Vector3(37, 35, 0.91)]:
+		view.set_orbit_angles_immediate(angle.x, angle.y, angle.z)
+		await process_frame
+		var cam := view._arena_scene.get_camera()
+		var towards := cam.global_position - host.global_position
+		towards.y = 0.0
+		var hp_y := node._hp_bar_bg.global_position.y - view.global_position.y
+		for i in range(4):
+			var bone := skeleton.find_bone("Jelly.%d" % i)
+			_check(bone >= 0, "Thiếu móng %d" % i)
+			if bone < 0:
+				continue
+			var sole := skeleton.to_global(skeleton.get_bone_global_pose(bone).origin)
+			sole.y = host.global_position.y
+			sole += towards.normalized() * (radius * 16.1 / 77.0)
+			var projected := cam.unproject_position(sole).y * view.size.y / view._viewport.size.y
+			_check(projected < hp_y, "Móng %d chạm thanh HP tại góc %s" % [i, angle])
+
+
 func _run() -> void:
 	var cat := GameSession.get_or_create().catalog
 	var card := cat.get_creature(CODE)
@@ -103,6 +130,7 @@ func _run() -> void:
 				var restored := view._arena_scene.get_pad(PLAYER, LANE).get_creature_3d_host()
 				_check(is_instance_valid(host) and host == restored, "Mất model khi đổi sân chờ")
 				if is_instance_valid(host):
+					await _check_hooves(view, host, battle._player_land_slots[LANE].creature_node)
 					_check_clips(host, battle._player_land_slots[LANE].creature_node)
 					battle._player_land_slots[LANE].clear_creature()
 					_check(not host.has_model() and is_instance_valid(enemy) and enemy.has_model(), "Xóa sai model trên bệ")

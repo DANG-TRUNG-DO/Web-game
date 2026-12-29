@@ -412,11 +412,19 @@ func _reproject_all_slots() -> void:
 			var slot_x := foot_vp.x - slot_w * 0.5
 			var slot_y := foot_vp.y - (slot_h - foot_bottom_pad)
 			var rect := Rect2(Vector2(slot_x, slot_y), Vector2(slot_w, slot_h))
+			# Dành chỗ cho các móng phía trước. Giữ nguyên đỉnh slot và đa giác thả bài.
+			var pad := _arena_scene.get_pad(team, i)
+			var host := pad.get_creature_3d_host() if pad != null else null
+			if host != null and host.get_footprint_radius() > 0.0:
+				var toward_camera := cam.global_position - host.global_position
+				toward_camera.y = 0.0
+				var edge := host.global_position + toward_camera.normalized() * host.get_footprint_radius()
+				var sole_y := cam.unproject_position(edge).y * vp_to_ui.y
+				rect.size.y += maxf(0.0, sole_y - foot_vp.y)
 			_cached_rects[key] = rect
 			_cached_scales[key] = creature_h
 
 			# Chiếu 4 góc bệ 3D để tạo đa giác hitbox hình thang khớp mặt sàn
-			var pad := _arena_scene.get_pad(team, i)
 			var poly := PackedVector2Array()
 			if pad != null:
 				for corner in pad.get_world_corners():
@@ -509,6 +517,9 @@ func bind_creature_3d(team: String, land_idx: int, inst: CreatureInstance) -> bo
 	var pad := _arena_scene.get_pad(team, land_idx)
 	if pad == null:
 		return false
+	var host := pad.get_creature_3d_host()
+	if host == null or host.creature_id != inst.id or host.model_path != model_path:
+		_needs_reproject = true
 	return pad.bind_creature_3d(inst, model_path, quality_tier >= QUALITY_MEDIUM)
 
 
@@ -517,6 +528,9 @@ func clear_creature_3d(team: String, land_idx: int) -> void:
 		return
 	var pad := _arena_scene.get_pad(team, land_idx)
 	if pad != null:
+		var host := pad.get_creature_3d_host()
+		if host != null and host.has_model():
+			_needs_reproject = true
 		pad.clear_creature_3d()
 
 

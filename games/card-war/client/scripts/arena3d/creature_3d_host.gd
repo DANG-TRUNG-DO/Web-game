@@ -58,8 +58,8 @@ func setup(p_creature: CreatureInstance, p_model_path: String, with_outline: boo
 
 	_is_pegasus = p_creature.def != null and p_creature.def.code == PEGASUS_CODE
 	if _is_pegasus:
-		# Mẫu này đã được tạo theo góc ba phần tư của tranh lá bài.
-		_base_rot_y_deg = 0.0
+		# Mẫu đứng đối xứng. Xoay hàng gần để thấy được mặt, cánh và đuôi.
+		_base_rot_y_deg = -54.0 if team == GameState.TEAM_PLAYER else ENEMY_FACING_Y_DEG
 	_model_root.scale = _base_scale
 	_model_root.rotation_degrees = Vector3(0.0, _base_rot_y_deg, 0.0)
 	add_child(_model_root)
@@ -87,6 +87,11 @@ func clear_model() -> void:
 
 func has_model() -> bool:
 	return _model_root != null and is_instance_valid(_model_root)
+
+
+func get_footprint_radius() -> float:
+	# Bán kính tính từ tâm bánh đến vành ngoài móng (77 đơn vị trong mẫu).
+	return 0.42 * _base_scale.x if _is_pegasus and has_model() else 0.0
 
 
 func get_animation_names() -> PackedStringArray:
@@ -230,7 +235,7 @@ func _apply_creature_toon_materials(node: Node, with_outline: bool) -> void:
 					glaze.shader = SHADER_PEGASUS
 					if with_outline:
 						var ink := _shared_outline_mat.duplicate() as ShaderMaterial
-						ink.set_shader_parameter("outline_width", 0.0036)
+						ink.set_shader_parameter("outline_width", 0.0045)
 						ink.set_shader_parameter("outline_color", Color(0.39, 0.19, 0.18))
 						glaze.next_pass = ink
 					mi.set_surface_override_material(s, glaze)

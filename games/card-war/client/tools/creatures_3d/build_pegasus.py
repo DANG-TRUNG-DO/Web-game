@@ -28,7 +28,12 @@ from rig_utils import OUT_DIR, create_armature, reset_scene
 
 V = Vector
 X, Y, Z = V((1, 0, 0)), V((0, 1, 0)), V((0, 0, 1))
-UNIT = 0.00269
+# One modelling unit is one pixel on the front elevation of the supplied turntable.
+# Only the wafer shins lose height. The hooves and everything above them keep scale.
+UNIT = 0.00545
+SHIN_TRIM = 9.0
+BELLY = 83.0 - SHIN_TRIM
+SOLE = 0.0
 RNG = random.Random(521)
 MILK, CREAM = "fffbf3", "ffefce"
 ROSE, STRAWBERRY, CANDY = "ff91ae", "ef486a", "db3545"
@@ -37,14 +42,13 @@ FUDGE, INK = "703223", "51252a"
 PALETTE = [STRAWBERRY, LEMON, MINT, BLUE, "ff78ae"]
 P, F, COLORS, WEIGHTS = [], [], [], []
 BONES = []
-BODY = V((0, 0, 214))
-HEAD = V((-250, -88, 490))
-# A tilted, three-quarter face with the eyes looking back at the viewer.
-FACE = Matrix.Rotation(-0.18, 3, "Z") @ Matrix.Rotation(-0.235, 3, "X") @ Matrix.Rotation(0.158, 3, "Y")
+BODY = V((0, 0, BELLY + 32))
+HEAD = BODY + V((0, -78, 137))
+FACE = Matrix.Rotation(-0.095, 3, "X")
 CACHE = {}
 
 
-def bone(name, parent, pivot, length=28):
+def bone(name, parent, pivot, length=11):
     start = V(pivot) * UNIT
     BONES.append({"name": name, "parent": parent, "head": start, "tail": start + Y * length * UNIT})
     return name
@@ -153,11 +157,6 @@ def tube(points, radius, col, joint, n=10, steps=4, normal=Y, squash=1.0, twist=
             theta = a + twist * dist
             pt = p + r * (u * cos(theta) + v * sin(theta) * squash)
             row.append(vertex(pt, col(t, a, dist) if callable(col) else col, joint))
-        # Match the nearest radial samples between rings. A fast helical
-        # stripe should not twist the actual surface into saw teeth.
-        if twist:
-            skip = round(twist * dist * n / tau) % n
-            row = row[-skip:] + row[:-skip]
         rows.append(row)
     rings(rows)
 
@@ -206,431 +205,492 @@ def sprinkle(center, direction, length, r, col, joint):
 
 
 def candy_shell():
-    # Melted chocolate, a thick scalloped vanilla filling and a glazed base.
+    # Round ice-cream sandwich, with a fluted chocolate glaze and a slightly
+    # uneven ribbon of vanilla. The side profile is also the front profile.
     def biscuit(profile, base, layer):
         rows = []
         for h, r in profile:
             row = []
-            for i in range(112):
-                a = tau * i / 112
-                drip = (0.5 + 0.5 * cos(11 * a + 1.01 * sin(4 * a))) ** 2 * (15 + 9 * sin(5 * a + 0.3))
-                edge = r * (1 + 0.009 * sin(7 * a) + 0.007 * sin(13 * a + 0.42))
+            for i in range(120):
+                a = tau * i / 120
+                drip = (0.5 + 0.5 * cos(11 * a + 0.42 * sin(4 * a))) ** 1.4 * (5.2 + 3.2 * sin(4 * a + 0.26))
+                edge = r * (1 + 0.006 * sin(7 * a) + 0.005 * sin(13 * a + 0.42))
                 if layer == "ganache":
-                    dz = -drip * max(0, min(1, (48 - h) / 26))
+                    dz = -drip * max(0, min(1, (26 - h) / 13))
                 else:
-                    dz = sin(6 * a + layer) * 1.8 + 1.3 * sin(13 * a + 0.3)
-                p = BODY + V((177 * edge * cos(a), 145 * edge * sin(a), h + dz))
-                row.append(vertex(p, tint(base, "fff2cd", 0.052 * sin(9 * a + h * 0.08) ** 2), "Biscuit"))
+                    dz = sin(6 * a + layer) * 0.8 + 0.66 * sin(11 * a + 0.3)
+                p = BODY + V((edge * cos(a), edge * sin(a), h + dz))
+                col = tint(base, "fff2cd", 0.052 * sin(8 * a + h * 0.14) ** 2)
+                row.append(vertex(p, col, "Biscuit"))
             rows.append(row)
         rings(rows)
 
     biscuit(
         [
-            (-64, 0.03),
-            (-64, 0.45),
-            (-62, 0.77),
-            (-57, 0.94),
-            (-51, 0.99),
-            (-42, 1.01),
-            (-32, 1.008),
-            (-26, 0.975),
-            (-25, 0.82),
+            (-32, 2),
+            (-32, 32),
+            (-31, 54),
+            (-29, 64),
+            (-26, 68),
+            (-22, 70),
+            (-16, 70),
+            (-12, 68),
+            (-10, 64),
+            (-10, 54),
         ],
-        "90432b",
+        "82432c",
         1,
     )
     biscuit(
-        [(-35, 0.84), (-31, 0.955), (-26, 0.991), (-16, 1.004), (1, 1.006), (18, 1), (28, 0.968), (36, 0.92)],
-        "ffe7bd",
+        [(-14, 57), (-13, 65), (-10, 68), (-5, 69.3), (3, 69.6), (11, 69.3), (15, 68), (19, 64), (21, 54)],
+        "fff0cf",
         2,
     )
     biscuit(
         [
-            (19, 0.946),
-            (14, 0.994),
-            (16, 1.016),
-            (21, 1.03),
-            (31, 1.028),
-            (44, 0.987),
-            (53, 0.89),
-            (59, 0.68),
-            (63, 0.49),
-            (65, 0.28),
-            (66, 0.01),
+            (10, 65),
+            (9, 68.8),
+            (9.6, 71),
+            (12, 72.5),
+            (16, 72.7),
+            (21, 71),
+            (26, 66),
+            (29, 57),
+            (31, 44),
+            (32, 29),
+            (33, 13),
+            (33, 1),
         ],
-        "9e5137",
+        "8d4934",
         "ganache",
     )
-    for x, y, r, tint_ in [
-        (-41, -78, 15, "f7673c"),
-        (49, -92, 15, "70cb52"),
-        (-10, -33, 15, LEMON),
-        (82, -29, 14, BLUE),
-        (131, -21, 14, "ff75af"),
-        (-34, 55, 15, "f9693c"),
-        (16, 93, 14, "8cd637"),
-        (103, 45, 13, "ff9239"),
+    # The colored drops follow the arrangement on the overhead view.
+    for x, y, r, hue in [
+        (-30, -42, 7, BLUE),
+        (32, -42, 6.8, "f16ea8"),
+        (-10, -12, 6.8, LEMON),
+        (12, -17, 6.5, "79cd4e"),
+        (16, 14, 7, "f45037"),
+        (-10, 28, 7, BLUE),
+        (32, 32, 6.5, "57b7ea"),
+        (-32, 39, 6.4, "f876b7"),
+        (6, 51, 6.6, "ffc337"),
+        (-48, -26, 6.5, "86ce55"),
+        (47, -29, 6.4, "f75d28"),
     ]:
-        h = 65 - 15 * ((x / 177) ** 2 + (y / 145) ** 2)
+        h = 33.6 - 0.00145 * (x * x + y * y)
         c = BODY + V((x, y, h))
-        orb(c, (r + 1.2, r + 1.2, 11.4), tint_, "Biscuit", 16, 8)
-        orb(c + V((-4, -3, 10.65)), (3.8, 2.5, 1.2), MILK, "Biscuit", 8, 4)
-    for x, y in [
-        (-73, -65),
-        (-16, 22),
-        (27, -71),
-        (96, -82),
-        (123, 10),
-        (-6, -101),
-        (53, 80),
-        (-95, 22),
-        (5, 47),
-    ]:
-        orb(BODY + V((x, y, 66 - 15 * ((x / 177) ** 2 + (y / 145) ** 2))), (3, 3, 2), CREAM, "Biscuit", 7, 4)
-    for i in range(46):
-        a = RNG.random() * tau
-        orb(
-            BODY + V((177 * cos(a), 145 * sin(a), RNG.uniform(-24, 12))),
-            RNG.uniform(0.95, 2.65),
-            RNG.choice(["e9b785", "f2cd96", MILK]),
-            "Biscuit",
-            6,
-            3,
-        )
+        orb(c, (r, r, 5.2), hue, "Biscuit", 16, 9)
+        orb(c + V((-1.55, -1.46, 4.8)), (1.62, 1.1, 0.52), MILK, "Biscuit", 8, 4)
+    for x, y in [(-31, 8), (-17, 12), (3, 30), (18, 42), (37, 1), (-35, 22), (53, 10), (-4, -29), (-7, 56)]:
+        orb(BODY + V((x, y, 33.6 - 0.0015 * (x * x + y * y))), (1.32, 1.45, 1.24), "ffdeab", "Biscuit", 7, 4)
+    # Little drag marks pressed into the cream between the biscuits.
+    for k in range(22):
+        a = (k + RNG.uniform(-0.33, 0.33)) * tau / 22
+        z = RNG.uniform(-7, 7)
+        line = [
+            BODY + V((69.35 * cos(a + t * 0.049), 69.35 * sin(a + t * 0.049), z + sin(k + t * 1.75)))
+            for t in [-1, 0, 1]
+        ]
+        strand(line, [0.08, 0.53, 0.08], "e0b98b", "Biscuit", steps=2, n=6)
 
 
 def neck():
-    # Twist six marshmallow ropes around the spine of the bent neck.
-    start = V((-107, -41, 252))
-    end = HEAD + V((63, 31, -62))
-    bone("Neck", "Biscuit", start, 51)
-    bone("Face", "Neck", HEAD, 75)
+    # A continuous plait with one broad ivory strand, two pink strands and
+    # a sliver of blue at the back, following the centre line of the horse.
+    start = BODY + V((0, -39, 25))
+    end = HEAD + V((0, 15, -12))
+    bone("Neck", "Biscuit", start, 23)
+    bone("Face", "Neck", HEAD, 28)
 
     def skin(p):
-        t = max(0, min(1, (p.z - 248) / 67))
-        return {"Biscuit": 1 - t, "Neck": t}
+        w = ease((p.z - start.z) / 32)
+        return {"Biscuit": 1 - w, "Neck": w}
 
-    u, v, _w = basis(end - start)
-    for i, col in enumerate(["ff93ae", MILK, "ffc0c8", "bbe6f6", "ff93ae", "fff1c4"]):
+    for i, hue in enumerate(["ff9ab5", "fff4d6", "f895ad", "c6e3f2"]):
         path = []
-        for k in range(9):
-            t = k / 8
-            a = tau * i / 6 + t * 3.86
-            path.append(start.lerp(end, t) + (u * cos(a) + v * sin(a)) * (34.0 + 2.0 * cos(t * pi)))
-        tube(path, 23.0, col, skin, n=10, steps=2)
+        for k in range(19):
+            t = k / 18
+            a = tau * i / 4 + 6.32 * t + 0.16
+            c = start.lerp(end, t) + V((0, 2.3 * sin(t * pi), 0))
+            path.append(c + V((cos(a), sin(a), 0.23 * sin(a))) * 10.35)
+        tube(path, lambda t: 11.0 - 3.2 * ease((t - 0.76) / 0.24), hue, skin, n=14, steps=2)
 
 
 def face(p):
     return HEAD + FACE @ V(p)
 
 
+def muzzle(z):
+    return 14.7 * math.exp(-(((z + 21) / 23) ** 2))
+
+
+def cheek_width(z):
+    return 47.6 * (1.0 - 0.06 * z / 52 + 0.048 * math.exp(-(((z + 19) / 17) ** 2)))
+
+
+def surface(x, z):
+    # Front depth of the pear-shaped face, so smile and brows follow the same
+    # volume when seen in profile.
+    return -45.5 * sqrt(max(0.0, 1 - (x / cheek_width(z)) ** 2 - (z / 52) ** 2)) - muzzle(z)
+
+
 def expression():
     def blush(q):
-        blush_amt = (
-            math.exp(-((abs(q.x) - 0.605) ** 2 / 0.027 + (q.z + 0.235) ** 2 / 0.011)) if q.y < 0 else 0
-        )
-        return tint("fff4dc", "ff898a", blush_amt * 0.82)
+        heat = math.exp(-((abs(q.x) - 0.676) ** 2 / 0.022 + (q.z + 0.23) ** 2 / 0.014)) if q.y < 0 else 0.0
+        return tint("fff6e3", "ff8589", heat * 0.8)
 
     def cheeks(off, q):
-        return V(
-            (
-                off.x * (1.0 - 0.097 * q.z + 0.074 * math.exp(-(((q.z + 0.34) / 0.3) ** 2))),
-                off.y - 10 * math.exp(-(((q.z + 0.34) / 0.39) ** 2)),
-                off.z,
-            )
-        )
+        return V((q.x * cheek_width(off.z), off.y - muzzle(off.z), off.z))
 
-    orb(HEAD, (130, 108, 119), blush, "Face", 80, 48, FACE, cheeks)
-    # Offset pupils, a cocoa rim and a pair of catchlights on each eye.
+    orb(HEAD, (47.6, 45.5, 52), blush, "Face", 68, 42, FACE, cheeks)
     for i, (x, dx, dz, iris, edge) in enumerate(
-        [(-71, -8, 9, "419fd8", "20496a"), (73, 10, -1, "ffbf16", "a05424")]
+        [(-30.8, -3.4, 3.4, "429fd6", "244b6b"), (30.8, 3.5, 0.2, "ffbf20", "98511b")]
     ):
-        c = V((x, -85, 19))
-        eye = bone("Blink." + str(i), "Face", face(c), 14)
+        s = i * 2 - 1
+        c = V((x, -31.6, 13.9))
+        eye = bone(f"Blink.{i}", "Face", face(c), 7)
 
-        def eyeball(off, dims, col, n=22, m=12, *, c=c, eye=eye):
-            orb(face(c + V(off)), dims, col, eye, n, m, FACE)
+        def sclera(q, c=c):
+            p = c + q * 14.65
+            edge = surface(p.x, p.z) - p.y
+            ivory = tint("c6e2eb", "fffefa", q.z + 0.84)
+            return tint(ivory, "773e30", 0.88 * ease((2.0 - edge) / 2.85))
 
-        eyeball((0, -2.0, 0.6), (33.2, 30, 33.2), lambda q: tint("c8e6f6", "fffef7", q.z + 0.84), 32, 20)
-        # A fine piped rim around the sclera and a curved lid that is
-        # exposed as the eyeball retracts, also readable in profile.
-        line = [
-            face(c + V((33.6 * cos(a), -6 + 5.4 * cos(a) + 1.6 * sin(a), 0.6 + 33.6 * sin(a))))
-            for a in [tau * i / 40 for i in range(41)]
-        ]
-        tube(line, 1.58, "773d36", eye, n=8, steps=1, normal=FACE @ Y)
-        lid = bone("Lid." + str(i), "Face", face(c), 10)
+        orb(face(c), 14.65, sclera, eye, 38, 22, FACE)
+        gaze = bone(f"Gaze.{i}", eye, face(c), 6)
+
+        # Small curved caps, tangent to the white, keep the blue and
+        # honey-colored pupils visible when the head turns to profile.
+        def iris_cap(center, radius, color0, eye=gaze, c=c):
+            outward = V(center).normalized()
+            right, up, w = basis(outward, Z)
+            sections = []
+            for ratio, depth, tone in [
+                (1.0, 0.02, "72342b"),
+                (0.98, 0.32, color0[0]),
+                (0.85, 0.49, color0[0]),
+                (0.80, 0.59, color0[1]),
+                (0.45, 0.8, color0[1]),
+                (0.06, 0.92, color0[1]),
+            ]:
+                row = []
+                for j in range(24):
+                    angle = tau * j / 24
+                    r = ratio * radius
+                    ray = w * sqrt(14.65**2 - r * r) + (right * cos(angle) + up * sin(angle)) * r
+                    point = ray + w * depth
+                    row.append(vertex(face(c + point), tone, eye))
+                sections.append(row)
+            rings(sections, False)
+            cap(sections[-1])
+            for xx, zz, rad in [(-1.5, 1.6, 1.48), (1.7, -1.7, 0.61)]:
+                p = w * 15.07 + right * xx + up * zz
+                orb(face(c + p), rad, MILK, eye, 10, 6)
+
+        iris_cap((dx * 1.51, -12.5, dz), 5.05, [edge, iris])
+        lid = bone(f"Lid.{i}", "Face", face(c), 6)
+        arc = []
+        for k in range(-12, 13, 3):
+            z = 15.8 - k * k * 0.019
+            xx = x + k
+            arc.append(face((xx, surface(xx, z) + 2.2, z)))
+        strand(arc, [0.18, 0.9, 1.13, 1.25, 1.31, 1.25, 1.13, 0.9, 0.18], INK, lid, n=8, steps=2)
+        brow = bone(f"Brow.{i}", "Face", face((s * 30, -22, 33)), 6)
+        eyebrow = [(23, 33), (28, 33.4), (32, 32.1), (35, 30)]
         strand(
-            [face(c + V((k, -17 + abs(k) * 0.25, 6 - k * k * 0.008))) for k in range(-30, 31, 10)],
-            [0.6, 2.6, 3, 3.2, 3, 2.6, 0.6],
-            INK,
-            lid,
-            n=8,
-            steps=2,
-        )
-        eyeball((dx, -30, dz), (13.45, 5.1, 13.45), edge)
-        eyeball(
-            (dx, -31.5, dz + 0.12),
-            (11.8, 5.6, 11.8),
-            lambda q, iris=iris: tint(iris, MILK, 0.35 * max(0, -q.z)),
-        )
-        eyeball((dx - 3.7, -36.5, dz + 4), (4.1, 1.8, 4.1), MILK, 10, 6)
-        eyeball((dx + 4.3, -36.9, dz - 2.8), (1.65, 1.0, 1.65), MILK, 8, 5)
-        sign = -1 if not i else 1
-        brow = bone("Brow." + str(i), "Face", face((sign * 69, -65, 67)), 10)
-        strand(
-            [
-                face((sign * 56, -80, 64)),
-                face((sign * 66, -78, 67)),
-                face((sign * 77, -69, 64)),
-                face((sign * 83, -61, 60)),
-            ],
-            [1.4, 5.9, 5.1, 0.75],
-            FUDGE,
+            [face((s * xx, surface(xx, zz) - 1.3, zz)) for xx, zz in eyebrow],
+            [0.65, 2.55, 2.14, 0.46],
+            "87442e",
             brow,
             n=10,
+            steps=4,
         )
-        for k in range(2):
-            xx = sign * (76 + k * 7)
-            zz = -30 + k * 2
-            yy = -10 - 108 * sqrt(1 - (xx / 136) ** 2 - (zz / 121) ** 2)
-            orb(face((xx, yy, zz)), (2.7, 1.6, 1.65), MILK, "Face", 9, 5, FACE)
-    orb(face((-2, -114, -28)), (27.0, 12.0, 16.0), "bd505c", "Face", 26, 14, FACE)
-    orb(face((-2, -117, -26)), (25.0, 13.3, 14.0), "ff7b8e", "Face", 26, 14, FACE)
-    orb(face((-9, -129, -21)), (8, 2, 3.45), "ffdfdc", "Face", 14, 6, FACE)
-    # The little tongue tucks under the smile and has its own flick joint.
-    tongue = bone("Tongue", "Face", face((31, -102, -59)), 16)
-    orb(face((30, -99, -75)), (19, 10, 22), INK, tongue, 22, 12, FACE)
-    orb(face((30, -101, -74)), (16.8, 11, 20), "fc6777", tongue, 22, 12, FACE)
+        for k in (0, 1):
+            xx = s * (33 + k * 3.2)
+            zz = -11 + k
+            orb(
+                face((xx, surface(xx, zz) - 0.13, zz)),
+                (1.2 - k * 0.38, 0.6, 0.85 - k * 0.27),
+                MILK,
+                "Face",
+                7,
+                4,
+                FACE,
+            )
+    nose = surface(0, -6.3) - 0.7
+    nose_frame = FACE @ Matrix.Rotation(-0.3, 3, "X")
+    orb(face((0, nose, -6.9)), (11.86, 6.75, 7.15), "b54d5c", "Face", 26, 14, nose_frame)
+    orb(face((0, nose - 1.5, -6.33)), (11.06, 6.48, 6.1), "ff798e", "Face", 26, 14, nose_frame)
+    orb(face((-3, nose - 7.33, -4.1)), (3.42, 1.05, 1.23), "ffddd9", "Face", 14, 6, FACE)
+    smile = [(-4, -24.5), (3, -26.4), (12, -25.3), (20, -21.8), (26, -17.1), (29, -12.7)]
+
+    def smile_line(pts, r):
+        strand([face((x, surface(x, z) - 0.74, z)) for x, z in pts], r, INK, "Face", n=9, steps=4)
+
+    smile_line(smile, [0.21, 0.93, 1.03, 1.18, 1.16, 0.97])
+    smile_line([(26, -11.8), (29, -12.5), (31.8, -14.5)], [0.37, 1.26, 0.25])
+    tongue = bone("Tongue", "Face", face((15, -53, -24)), 7)
+    # Lower half of a pink oval rotated toward the muzzle. The top tucks
+    # behind the smile and the bottom follows the receding chin.
+    tilt = (
+        FACE @ Matrix.Rotation(0.5, 3, "Z") @ Matrix.Rotation(0.42, 3, "X") @ Matrix.Rotation(-0.34, 3, "Y")
+    )
+    center = face((16.8, -48.86, -29.5))
+    orb(center, (8.16, 4.2, 10.95), lambda q: tint("7a3033", "e06370", max(0, q.y)), tongue, 22, 14, tilt)
+    orb(center - tilt @ Y * 1.05, (7.32, 4.12, 10.1), "f56879", tongue, 22, 14, tilt)
     strand(
-        [face((24, -111, -60)), face((28, -113, -69)), face((29, -113, -76))],
-        [1.8, 1.55, 0.4],
-        "bc394d",
+        [center + tilt @ V(p) for p in [(-0.5, -4.95, 6), (-0.2, -5.21, 2), (0.15, -5.27, -2)]],
+        [0.57, 0.52, 0.08],
+        "b84656",
         tongue,
         n=7,
     )
-    orb(face((36, -111, -81)), (4.6, 2, 2.45), "ffa89a", tongue, 10, 5, FACE)
-    smile = [
-        (-22, -104, -64),
-        (-7, -104, -68),
-        (11, -110, -67),
-        (29, -114, -61),
-        (42, -111, -53),
-        (48, -104, -43),
-    ]
-    strand(list(map(face, smile)), [0.45, 2.2, 2.9, 3.0, 3.2, 2.5], INK, "Face", n=10)
-    strand(
-        [face((42, -104, -43)), face((49, -104, -44)), face((55, -103, -48))], [0.66, 2.9, 0.8], INK, "Face"
-    )
+    orb(center + tilt @ V((3, -4.92, -2.71)), (1.4, 0.6, 0.91), "ffa6a9", tongue, 8, 5, tilt)
 
 
 def peppermint():
-    for side in [-1, 1]:
-        cane = bone("CandyCane." + str(side), "Face", face((77 * side, -44, 78)), 21)
+    for side in (-1, 1):
+        cane = bone(f"CandyCane.{side}", "Face", face((29 * side, -7, 41)), 9)
         path = [
-            (78, -42, 64),
-            (87, -34, 95),
-            (98, -27, 130),
-            (110, -25, 145),
-            (126, -27, 147),
-            (138, -32, 137),
-            (141, -39, 122),
-            (139, -46, 109),
-            (136, -50, 103),
+            (27, -8, 36),
+            (31, -8, 46),
+            (37, -9, 63),
+            (44, -8, 77),
+            (50, -8, 81),
+            (56, -9, 80),
+            (60, -10, 74),
+            (60, -12, 67),
+            (58.5, -14, 60),
         ]
         curve = [face((side * x, y, z)) for x, y, z in path]
 
         def stripes(t, a, d):
-            x = sin(2 * a + 0.13)
-            return tint(CANDY, "fffcf0", 0.5 + 6 * x)
+            return tint("d22b39", "fffbf2", 0.5 + 6 * sin(2 * a + 0.08))
 
-        tube(curve, 10.8, stripes, cane, n=24, steps=10, twist=side * 0.094)
+        tube(curve, 5.55, stripes, cane, n=24, steps=9, twist=side * 0.173)
         band(
             curve[-1],
             curve[-1] - curve[-2],
-            [(0, 10.65), (1.7, 9.7), (2.1, 8.8), (2.2, 1)],
-            lambda h, r: CANDY if r > 9 else CREAM,
+            [(0, 5.53), (0.7, 5.22), (1.0, 4.45), (1.06, 1.35)],
+            lambda h, r: CANDY if r > 4.5 else CREAM,
             cane,
             n=16,
         )
+        # Leaf-shaped ears have a raised cream rim and a pink inner bowl.
+        owner = bone(f"Ear.{side}", "Face", face((35 * side, 4, 26)), 8)
+        right = V((side * 0.76, 0.64, 0))
+        front = V((side * 0.64, -0.76, 0))
+        origin = V((36 * side, 3, 33))
+        rim = [(-8, -4), (-7, 5), (-3, 12), (4, 18), (8, 19), (9, 14), (9, 4), (6, -6), (1, -11), (-5, -10)]
+        rows = []
+        for depth, r, col in [
+            (-4, 0.16, "ffd6ad"),
+            (-2.45, 0.8, CREAM),
+            (0, 1, "ffe8c4"),
+            (2, 0.992, MILK),
+            (3.1, 0.8, CREAM),
+            (2.95, 0.71, "da8883"),
+            (2.25, 0.63, "ffa6ac"),
+            (1.5, 0.36, "ffbec3"),
+            (1.52, 0.1, "f799a0"),
+        ]:
+            row = []
+            for q in closed_smooth(rim):
+                t = (q.y - 3) * r + 3
+                pos = origin + right * (q.x * r + 0.21 * t) + Z * t + front * depth
+                row.append(vertex(face(pos), col, owner))
+            rows.append(row)
+        rings(rows)
 
 
 def spun_sugar():
-    # Build interlocking curls instead of a single cap. The rear locks continue
-    # down behind the jaw and over the nape where the card only shows a contour.
-    def lock(local, radii, owner, pink="ff98b9", normal=Y, flat=0.79):
+    # One continuous pink crest from the forelock over the crown down to
+    # the withers. The centre curls have a wavy outline in the back view.
+    first_face = len(F)
+    fringe = bone("Fringe", "Face", face((0, -19, 48)))
+    mane_a = bone("ManeA", "Face", face((0, 24, 44)))
+    mane_b = bone("ManeB", mane_a, face((0, 50, 0)))
+
+    def lock(local, radii, owner, pink="ff98b5", normal=Y, flat=0.78):
         def highlight(t, a, d):
-            light = max(0, sin(3 * a + t * 4.2)) ** 5
-            return tint(pink, "ffe1dc", 0.38 * light + 0.17 * t)
+            light = max(0, sin(3 * a + t * 4.2)) ** 6
+            return tint(pink, "ffe4df", 0.24 * light + 0.11 * t)
 
         strand(
             [face(p) for p in local],
             radii,
             highlight,
             owner,
-            n=13,
-            steps=5,
+            n=16,
+            steps=4,
             normal=FACE @ normal,
             squash=flat,
         )
 
-    first_face = len(F)
-    fore = bone("Fringe", "Face", face((8, -58, 119)))
-    orb(face((6, 4, 103)), (91, 79, 43), ROSE, "Face", 26, 14, FACE)
-    orb(face((55, 53, 55)), (84, 65, 89), "f683a6", "Face", 24, 12, FACE)
+    orb(face((0, -3, 46)), (28, 32, 18), "fa8fac", "Face", 24, 13, FACE)
     lock(
-        [(23, -55, 117), (-6, -74, 119), (-29, -92, 100), (-39, -105, 79), (-54, -111, 71), (-69, -114, 81)],
-        [18, 28, 24, 16, 8, 1.1],
-        fore,
+        [
+            (11, -16, 53),
+            (5, -28, 55),
+            (-3, -36, 48),
+            (-5, -43, 40),
+            (-10, -44, 35),
+            (-16, -40, 35),
+            (-19, -38, 37),
+        ],
+        [8, 15, 14, 11, 6, 2.2, 0.18],
+        fringe,
+        "ff96ae",
     )
     lock(
-        [(-2, -39, 112), (-41, -44, 122), (-65, -57, 112), (-76, -68, 98), (-96, -66, 93), (-111, -61, 98)],
-        [16, 23, 20, 12, 7, 0.8],
-        fore,
-        "ffacc0",
+        [(4, -18, 51), (-12, -20, 52), (-19, -26, 50), (-25, -31, 45), (-31, -29, 46)],
+        [10, 13, 10, 5, 0.22],
+        fringe,
+        "ff9dbb",
     )
     lock(
-        [(57, -50, 105), (39, -66, 120), (20, -86, 107), (19, -103, 88), (29, -110, 78), (40, -111, 79)],
-        [16, 27, 21, 16, 7, 0.7],
-        fore,
-        "ff88aa",
+        [(1, -7, 52), (13, -21, 51), (20, -28, 50), (22, -33, 46), (27, -34, 43)],
+        [11, 14, 9, 5, 0.14],
+        fringe,
+        "ff8fae",
     )
     lock(
-        [(36, -8, 117), (6, -22, 140), (-22, -26, 149), (-37, -32, 162), (-37, -28, 180), (-26, -25, 191)],
-        [19, 25, 19, 13, 7, 0.7],
-        fore,
-        "ffb1c6",
+        [(17, -7, 45), (6, -10, 59), (-3, -9, 63), (-9, -6, 69), (-10, -4, 78), (-4, -2, 85)],
+        [10, 13.6, 10, 6.8, 3, 0.21],
+        fringe,
+        "ffadc3",
     )
-    lock([(71, 15, 79), (65, 4, 108), (51, -12, 137), (38, -16, 151)], [11, 26, 12, 0.8], fore, "ff9bb3")
-    mane_a = bone("ManeA", "Face", face((83, 45, 64)), 38)
-    mane_b = bone("ManeB", "ManeA", face((118, 61, -3)), 35)
-    for k in range(4):
-        z = 85 - k * 42
-        x = [91, 117, 122, 112][k]
-        owner = mane_a if k < 2 else mane_b
-        lock(
-            [
-                (x - 24, 46, z - 7),
-                (x, 36, z),
-                (x + 27, 17, z - 16),
-                (x + 33, 6, z - 45),
-                (x + 54, 9, z - 51),
-                (x + 71, 13, z - 37),
-            ],
-            [26, 35, 29, 20, 10, 1.1],
-            owner,
-            ["ff96b4", "fa89a8", "ffafbc", "ff86a9"][k],
-        )
-        lock(
-            [(x - 10, 7, z - 11), (x + 14, -5, z - 10), (x + 29, -6, z - 29), (x + 38, -6, z - 31)],
-            [9, 15, 8, 0.5],
-            owner,
-            "ffb7c6",
-        )
-    for k in range(4):
-        z = 91 - k * 47
-        owner = mane_a if k < 2 else mane_b
-        lock(
-            [
-                (-81, 58, z - 14),
-                (-74, 58, z - 30),
-                (-52, 75, z - 24),
-                (7, 95, z + 8),
-                (69, 101, z),
-                (115, 91, z - 40),
-                (137, 76, z - 49),
-                (158, 59, z - 34),
-            ],
-            [0.8, 11, 24, 39, 38, 31, 18, 0.8],
-            owner,
-            ["ffafc1", "ff96b7", "ffabc4", "f981a6"][k],
-            Z,
-            0.87,
-        )
-    # Project the sprinkles onto the sculpt, using the joint of the actual
-    # lock underneath so the rods follow its secondary motion.
+    # A central braid and two rows of small outward flips.
+    lock(
+        [(0, 2, 43), (0, 21, 49), (-2, 38, 39), (1, 47, 18), (0, 50, -7), (0, 50, -35), (0, 54, -46)],
+        [17, 23, 26, 26, 22, 12, 3],
+        mane_a,
+        "ff92b1",
+        X,
+        0.97,
+    )
+    lock(
+        [(-2, 30, 40), (2, 48, 32), (-2, 60, 19), (-6, 69, 2), (-6, 69, -8), (-4, 66, -17)],
+        [11, 22, 24, 16, 7, 0.6],
+        mane_a,
+        "ffa6bd",
+    )
+    lock(
+        [(5, 41, 8), (6, 54, -5), (-3, 63, -22), (-4, 62, -35), (4, 61, -49), (6, 56, -57), (0, 52, -68)],
+        [10, 24, 23, 19, 15, 8, 0.17],
+        mane_b,
+        "ff90ae",
+    )
+    for s in [-1, 1]:
+        for i, (x, y, z) in enumerate([(14, 31, 39), (18, 46, 17), (15, 51, -9), (10, 48, -35)]):
+            owner = mane_a if i < 2 else mane_b
+            lip = 11 if i % 2 else 8
+            z += s * (5 if i % 2 else -3)
+            lock(
+                [
+                    (s * (x - 9), y - 14, z + 6),
+                    (s * (x - 2), y, z),
+                    (s * (x + 3), y + 5, z - 11),
+                    (s * (x + 3), y + 13, z - 19),
+                    (s * (x + lip - 2), y + 22, z - 18),
+                    (s * (x + lip + 1), y + 29, z - 10),
+                ],
+                [8, 14, 12, 8, 3.8, 0.22],
+                owner,
+                ["ff9bb8", "ff90ac", "ff9dbd", "fd82a8"][i],
+                X,
+                0.84,
+            )
+    # Attach every sprinkle to the exact lock hit by the projection. Small
+    # rods stay seated as the forelock and the trailing curls move.
     hair = BVHTree.FromPolygons(P, F[first_face:])
-    for x, y, z, a, i in [
-        (-43, -106, 116, 0.64, 2),
-        (-26, -103, 137, 0.41, 0),
-        (7, -87, 141, -0.47, 1),
-        (54, -78, 125, -0.89, 3),
-        (-69, -79, 120, -0.43, 0),
-        (114, -9, 79, -0.46, 0),
-        (136, -16, 15, -0.84, 1),
-        (153, -16, -29, 0.9, 3),
-        (143, -14, -68, -0.77, 0),
-        (111, 116, 33, 1.0, 3),
-        (67, 137, 8, -0.7, 1),
-        (14, 121, 63, -0.61, 0),
-        (72, 125, 72, 0.34, 2),
-        (-32, 118, 22, -0.88, 1),
-        (42, 112, -44, 0.57, 3),
-        (-25, 81, 93, 0.43, 0),
-        (53, 113, 98, -0.83, 1),
-    ]:
-        p, n, idx, _ = hair.ray_cast(face((x, 250 if y > 0 else -250, z)), FACE @ (-Y if y > 0 else Y))
-        if p is not None:
-            direction = FACE @ V((cos(a), 0, sin(a)))
+
+    def stick(p, ray, direction, hue):
+        hit, n, idx, _ = hair.ray_cast(face(p), FACE @ V(ray))
+        if hit is not None:
+            along = FACE @ V(direction)
             part = WEIGHTS[F[first_face + idx][0]]
-            sprinkle(p, direction - n * direction.dot(n), 16, 3.3, PALETTE[i], part)
+            sprinkle(hit + 0.31 * n, along - n * along.dot(n), 7.2, 1.44, hue, part)
+
+    for x, z, a, hue in [
+        (-12, 53, 0.58, STRAWBERRY),
+        (7, 56, -0.48, LEMON),
+        (2, 45, 0.97, MINT),
+        (19, 48, -0.83, BLUE),
+    ]:
+        stick((x, -120, z), Y, (cos(a), 0, sin(a)), hue)
+    for x, z, a, hue in [
+        (-10, 37, 0.7, LEMON),
+        (15, 38, -0.8, STRAWBERRY),
+        (8, 18, 0.85, BLUE),
+        (-12, 4, -0.85, LEMON),
+        (10, -6, 1.2, LEMON),
+        (-11, -22, 0.9, MINT),
+        (1, -37, -1.21, STRAWBERRY),
+        (3, -15, 0.94, "a081ed"),
+    ]:
+        stick((x, 134, z), -Y, (cos(a), 0, sin(a)), hue)
+    for s in (-1, 1):
+        for y, z, a, hue in [
+            (22, 56, -0.76, LEMON),
+            (43, 33, 0.7, STRAWBERRY),
+            (52, 14, -1, LEMON),
+            (58, -2, 0.85, STRAWBERRY),
+            (54, -16, -1.1, BLUE),
+            (50, -38, 0.7, MINT),
+        ]:
+            stick((s * 90, y, z), -s * X, (0, cos(a), sin(a)), hue)
+    for x, y, a, hue in [(-7, 18, 0.7, STRAWBERRY), (6, 8, -1, MINT), (9, 35, 0.6, LEMON)]:
+        stick((x, y, 140), -Z, (cos(a), sin(a), 0), hue)
 
 
 def trotters():
-    # A four-beat diagonal gait. Each wafer leg bends softly into a jelly bell.
-    for i, (a, b, c, col) in enumerate(
-        [
-            ((-145, 54, 198), (-201, 68, 156), (-245, 70, 110), "ffcd40"),
-            ((-71, -126, 204), (-107, -151, 157), (-122, -162, 102), "ff6083"),
-            ((38, 122, 193), (48, 158, 95), (72, 168, 52), "87cb60"),
-            ((114, -99, 206), (152, -112, 156), (190, -119, 121), "ff8c3d"),
-        ]
+    # Front left/right are lemon and strawberry. Back left/right are orange
+    # and lime, so that from the rear the lime hoof appears on the left.
+    for i, (s, f, hue) in enumerate(
+        [(-1, -1, "ffd032"), (1, -1, "ff6084"), (-1, 1, "ff8831"), (1, 1, "82ce4f")]
     ):
-        a, b, c = V(a), V(b), V(c)
-        leg = bone("Leg." + str(i), "Biscuit", a)
-        knee = bone("Knee." + str(i), leg, b)
-        hoof = bone("Jelly." + str(i), knee, c, 23)
-        axis = (c - b).normalized()
+        a = V((30 * s, 37 * f, BELLY + 5))
+        b = V((34 * s, 43 * f, (BELLY + 24) * 0.5))
+        c = V(((38 if f < 0 else 33) * s, 48 * f, 23))
+        leg = bone(f"Leg.{i}", "Biscuit", a, 14)
+        knee = bone(f"Knee.{i}", leg, b)
+        hoof = bone(f"Jelly.{i}", knee, c, 9)
 
-        def bend(pt, a=a, b=b, c=c, leg=leg, knee=knee):
-            k = max(0, min(1, 0.5 + (pt - b).dot((c - a).normalized()) / 57))
-            return {leg: 1 - k, knee: k}
+        def bend(pt, b=b, leg=leg, knee=knee):
+            u = ease(0.5 + (b.z - pt.z) / 26)
+            return {leg: 1 - u, knee: u}
 
         def stripes(t, angle, d):
-            return tint("bc7340", "ffcf82", 0.5 + 4 * (cos(angle) + 0.43))
+            return tint("b47042", "ffcd89", 0.5 + 5.8 * (cos(2 * angle) + 0.53))
 
-        tube([a, b, c + axis * 6], shaped([18.3, 14.2, 14.8]), stripes, bend, n=14, steps=26, twist=0.21)
-        band(a + V((0, -1, 0)), b - a, [(-2, 14), (0, 20), (3, 20), (5, 17)], "b2663e", leg)
+        tube([a, b, c - Z * 3], shaped([11.1, 10.05, 10.7]), stripes, bend, n=24, steps=26, twist=0.19)
 
-        def candy(z, r, col=col):
-            return tint(col, "ffcfba", 0.09 + 0.24 * (1 - z / 36)) if z < 34 else tint(col, FUDGE, 0.18)
+        # A flat jelly sole with a rolled rim. The wafer enters the top collar.
+        def jelly(z, r, hue=hue):
+            return tint(hue, "ffedd8", 0.055 + 0.26 * z / 25) if z > 1.3 else tint(hue, FUDGE, 0.12)
 
-        band(
-            c,
-            axis,
-            [
-                (-4, 9),
-                (-2, 16),
-                (1, 20),
-                (10, 24),
-                (23, 29),
-                (30, 31),
-                (34, 30),
-                (36, 28),
-                (36, 23),
-                (33, 21),
-                (32, 8),
-            ],
-            candy,
-            hoof,
-            24,
-        )
-        u, v, _w = basis(axis)
-        for j in range(24):
-            d = RNG.uniform(5, 28)
-            t = RNG.uniform(0, tau)
-            p = c + axis * d + (u * cos(t) + v * sin(t)) * (20.2 + 0.377 * d)
-            orb(p, RNG.uniform(0.52, 1.49), tint(col, MILK, 0.72), hoof, 6, 4)
+        profile = [
+            (SOLE, 2),
+            (SOLE, 12.9),
+            (0.3, 14.6),
+            (1.2, 15.7),
+            (2.6, 16.1),
+            (4, 16.1),
+            (11, 14.9),
+            (19, 13.3),
+            (22.7, 12.25),
+            (24, 11.2),
+            (24.1, 9.4),
+            (22.6, 7),
+        ]
+        band(c - Z * c.z, Z, profile, jelly, hoof, n=24)
+        for _ in range(18):
+            h = RNG.uniform(3, 20)
+            angle = RNG.uniform(0, tau)
+            p = V((c.x, c.y, h)) + V((cos(angle), sin(angle), 0)) * (16.75 - 0.18 * h)
+            orb(p, RNG.uniform(0.38, 0.77), tint(hue, MILK, 0.77), hoof, 6, 3)
 
 
 def closed_smooth(points, steps=2):
@@ -658,58 +718,88 @@ def wafer_slab(contour, center, right, up, normal, sections, joint):
 
 
 def waffle_wings():
-    # A curved lobe for every wafer feather. The cutouts, lips, frosting,
-    # diamond lattice and sprinkles are modelled on both sides.
+    # Mirrored fan-shaped wafers swept back from the shoulders. Local u
+    # follows the span, v follows height. Five distinct scallops per wing.
     outline = [
-        (-65, -111),
-        (-67, -11),
-        (-61, 53),
-        (-42, 76),
-        (20, 88),
-        (74, 105),
-        (153, 132),
-        (180, 127),
-        (179, 108),
-        (144, 75),
-        (107, 56),
-        (157, 66),
-        (182, 56),
-        (166, 33),
-        (142, 18),
-        (91, 0),
-        (129, 0),
-        (150, -11),
-        (130, -37),
-        (73, -49),
-        (54, -52),
-        (92, -62),
-        (95, -78),
-        (76, -92),
-        (16, -95),
-        (47, -109),
-        (42, -126),
-        (8, -134),
-        (-38, -129),
+        (-47, -47),
+        (-45, -4),
+        (-41, 12),
+        (-30, 20),
+        (-8, 27),
+        (21, 41),
+        (54, 54),
+        (63, 54),
+        (63, 45),
+        (55, 32),
+        (42, 24),
+        (60, 26),
+        (63, 22),
+        (58, 12),
+        (48, 5),
+        (30, -1),
+        (48, 0),
+        (51, -6),
+        (45, -14),
+        (30, -20),
+        (12, -23),
+        (32, -24),
+        (34, -30),
+        (26, -37),
+        (10, -41),
+        (-7, -41),
+        (9, -45),
+        (10, -50),
+        (1, -54),
+        (-23, -55),
     ]
     contour = closed_smooth(outline)
-    for side in [-1, 1]:
-        near = side == 1
-        pivot = V((29, -62, 270)) if near else V((-6, 63, 268))
-        joint = bone("Wing.Near" if near else "Wing.Far", "Biscuit", pivot, 55)
-        # The second wing opens further away from the viewer.
-        right = V((0.94, -0.335, -0.03)) if near else V((0.635, 0.773, 0.035))
-        right.normalize()
-        normal = right.cross(Z).normalized()
-        up = normal.cross(right)
-        pitch = radians(10 if near else 23)
-        right, up = right * cos(pitch) + up * sin(pitch), up * cos(pitch) - right * sin(pitch)
-        center = V((166, -92, 453)) if near else V((6, 127, 432))
+    icing = [
+        (-48, -3),
+        (-43, 10),
+        (-35, 19),
+        (-7, 29),
+        (26, 44),
+        (53, 56),
+        (61, 56),
+        (63, 52),
+        (59, 47),
+        (49, 45),
+        (43, 38),
+        (38, 37),
+        (32, 41),
+        (26, 37),
+        (22, 29),
+        (18, 31),
+        (13, 33),
+        (8, 27),
+        (3, 13),
+        (-3, 15),
+        (-5, 25),
+        (-14, 22),
+        (-18, 15),
+        (-21, 15),
+        (-28, 20),
+        (-32, 15),
+        (-35, 6),
+        (-42, -3),
+    ]
+    for s in (-1, 1):
+        pivot = BODY + V((s * 38, -7, 30))
+        joint = bone("Wing.Near" if s == 1 else "Wing.Far", "Biscuit", pivot, 22)
+        right = V((s * 0.645, 0.764, 0)).normalized()
+        outward = V((s * right.y, -abs(right.x), 0))
+        tilt = radians(-26)
+        normal = outward * cos(tilt) + Z * sin(tilt)
+        up = Z * cos(tilt) - outward * sin(tilt)
+        center = BODY + V((s * 70, 41, 105))
 
-        def at(p, d=0, *, center=center, right=right, up=up, normal=normal):
+        def at(p, d=0, *, center=center, right=right, normal=normal, up=up):
             return center + right * p[0] + up * p[1] + normal * d
 
-        tube([pivot, at((-19, -75), 0)], 6.7, CREAM, joint, n=12, steps=1)
-        band(pivot, at((-19, -75)) - pivot, [(0, 10), (5, 11), (9, 7)], FUDGE, joint, 14)
+        # The lollipop stick is set into a chocolate socket under the wafer.
+        tip = at((-14, -27), 6)
+        tube([pivot, tip], 2.9, "fff1da", joint, n=12, steps=1)
+        band(pivot, tip - pivot, [(-1, 4), (0, 5), (2, 5), (4, 3.2)], FUDGE, joint, 14)
         wafer_slab(
             contour,
             center,
@@ -717,23 +807,23 @@ def waffle_wings():
             up,
             normal,
             [
-                (-10, 0.95, "ffc771"),
-                (-8, 0.987, "f9be6b"),
-                (-5, 1.0, "bb6835"),
-                (0, 1.005, "e2984d"),
-                (5, 1.0, "b6632d"),
-                (8, 0.987, "f7bb63"),
-                (10, 0.95, "ffc771"),
+                (-5.7, 0.947, "edac5e"),
+                (-4.5, 0.982, "ffba66"),
+                (-3, 1.0, "c17a3e"),
+                (0, 1.005, "e29c58"),
+                (3, 1.0, "bd7236"),
+                (4.5, 0.982, "ffc477"),
+                (5.7, 0.947, "edac5e"),
             ],
             joint,
         )
-        # Clip biscuit lattice bars to the actual scallops in the outline.
-        for d in [-1, 1]:
-            for s in [-1, 1]:
-                axis = V((1.0, s)).normalized()
-                across = V((1.0, -s)).normalized()
-                for line in range(-9, 11):
-                    dist = line * 23.0
+        for d in (-1, 1):
+            # Clip the little embossed grid against every feather edge.
+            for theta in (0.33, 0.33 + pi / 2):
+                axis = V((cos(theta), sin(theta)))
+                across = V((-sin(theta), cos(theta)))
+                for line in range(-11, 12):
+                    dist = line * 8.9
                     crossings = []
                     for k, a in enumerate(contour):
                         b = contour[k - 1]
@@ -742,135 +832,120 @@ def waffle_wings():
                             crossings.append(a.lerp(b, (dist - u1) / (u2 - u1)).dot(axis))
                     crossings.sort()
                     for p, q in zip(crossings[::2], crossings[1::2]):
-                        if q - p < 11:
+                        if q - p < 4:
                             continue
-                        ends = [at((axis * t + across * dist) * 0.95, d * 10.0) for t in (p + 1, q - 1)]
-                        tube(ends, 2.71, "ffcf80", joint, n=6, steps=1, normal=normal, squash=0.93)
+                        pair = [at((axis * t + across * dist) * 0.95, d * 5.65) for t in (p + 0.36, q - 0.36)]
+                        tube(pair, 1.13, "ffcf84", joint, n=6, steps=1, normal=normal, squash=0.87)
             tube(
-                [at(p * 0.942, d * 10.0) for p in contour + [contour[0]]],
-                2.6,
-                "ffca71",
+                [at(p * 0.945, d * 5.7) for p in contour + [contour[0]]],
+                1.24,
+                "ffcd7c",
                 joint,
                 n=6,
                 steps=1,
                 normal=normal,
             )
-        # Icing overhang and individual rounded drips, front and rear.
-        icing = [
-            (-68, 23),
-            (-53, 67),
-            (-38, 78),
-            (32, 92),
-            (119, 123),
-            (161, 134),
-            (179, 128),
-            (172, 110),
-            (151, 103),
-            (129, 106),
-            (117, 97),
-            (113, 64),
-            (101, 58),
-            (92, 70),
-            (84, 94),
-            (56, 80),
-            (50, 64),
-            (40, 63),
-            (34, 80),
-            (14, 70),
-            (6, 53),
-            (-4, 56),
-            (-16, 67),
-            (-34, 58),
-            (-40, 33),
-            (-51, 36),
-            (-59, 17),
-        ]
         wafer_slab(
             closed_smooth(icing),
             center,
             right,
             up,
             normal,
-            [(-15, 0.95, MILK), (-12, 1.0, CREAM), (0, 1.025, "ffedd7"), (12, 1.0, CREAM), (15, 0.95, MILK)],
+            [
+                (-8, 0.945, MILK),
+                (-6.8, 0.995, CREAM),
+                (0, 1.023, "ffefd9"),
+                (6.8, 0.995, CREAM),
+                (8, 0.945, MILK),
+            ],
             joint,
         )
-        for d in [-1, 1]:
+        for d in (-1, 1):
             for j, (x, z, a) in enumerate(
                 [
-                    (-48, 52, 1.24),
-                    (-30, 66, -0.44),
-                    (-9, 72, 1.3),
-                    (12, 80, -0.52),
-                    (32, 82, 1.0),
-                    (55, 88, 0.07),
-                    (74, 98, -1.02),
-                    (105, 84, 1.2),
-                    (122, 112, -0.59),
-                    (143, 117, 0.38),
+                    (-40, 8, 1.29),
+                    (-33, 16, -0.54),
+                    (-21, 21, 1.2),
+                    (-9, 26, -0.2),
+                    (1, 22, 1.01),
+                    (10, 32, -1.23),
+                    (20, 37, 0.71),
+                    (32, 42, -0.47),
+                    (44, 44, 1.27),
+                    (54, 51, 0.14),
                 ]
             ):
                 sprinkle(
-                    at((x, z), d * 16), right * cos(a) + up * sin(a), 14, 2.9, PALETTE[(j + side) % 5], joint
+                    at((x, z), d * 8.57),
+                    right * cos(a) + up * sin(a),
+                    6.52,
+                    1.39,
+                    PALETTE[(j + 2) % 5],
+                    joint,
                 )
 
 
 def ribbons():
+    # Two wavy rainbow lengths leave one socket on the centre of the rump.
+    # Both have a real cross-section so the same stripes read from above.
     strands = [
-        [(147, 32, 254), (192, 40, 286), (234, 39, 297), (270, 38, 284), (309, 44, 259), (346, 49, 269)],
-        [(150, 66, 232), (192, 61, 249), (224, 57, 228), (248, 59, 189), (274, 50, 170), (303, 53, 168)],
-        [(151, 50, 249), (179, 69, 286), (211, 81, 310), (244, 88, 305), (275, 87, 279), (346, 52, 269)],
+        [(0, 58, 120), (0, 77, 135), (0, 94, 138), (0, 110, 129), (0, 126, 119), (0, 144, 124)],
+        [(0, 57, 118), (0, 78, 122), (0, 94, 117), (0, 108, 93), (0, 122, 80), (0, 137, 81)],
     ]
-    hues = ["ff6673", "ff8054", "ffe54e", "8bddac", "50baf1", "9c78cb"]
+    hues = ["ff6e87", "ff9969", "ffdb58", "8adb9d", "52bcee", "9983ce"]
     for k, points in enumerate(strands):
         path = list(map(V, points))
         names = []
         parent = "Biscuit"
         for i in (0, 2, 4):
-            parent = bone(f"Ribbon.{k}.{i // 2}", parent, path[i], 20)
+            parent = bone(f"Ribbon.{k}.{i // 2}", parent, path[i], 11)
             names.append(parent)
-
-        def ribbon_weights(p, k=k, names=names):
-            # Both upper ribbons are gathered into the same candy-floss knot.
-            if k == 2 and p.x > 272:
-                t = ease((p.x - 272) / 62)
-                return {names[2]: 1 - t, "Ribbon.0.2": t}
-            x = max(0, min(2, (p.x - 160) / 76))
-            i = min(1, int(x))
-            return {names[i]: 1 - (x - i), names[i + 1]: x - i}
-
-        # Six contiguous stripes share one thick, softly rolled edge.
         curve = spline(path, 5)
-        sections = []
+        rows = []
         for j, p in enumerate(curve):
             t = j / (len(curve) - 1)
-            tangent = (curve[min(len(curve) - 1, j + 1)] - curve[max(j - 1, 0)]).normalized()
-            across = tangent.cross(Y).normalized()
-            front = tangent.cross(across)
-            angle = 0.23 * sin(t * tau + 1.3 * k)
-            across, front = across * cos(angle) + front * sin(angle), front * cos(angle) - across * sin(angle)
-            r = (0.91 + 0.1 * cos(t * 3.0)) * (19 if k == 0 else 16.5)
+            u = min(t * 2.5, 2)
+            joint = min(int(u), 1)
+            weights = {names[joint]: 1 - (u - joint), names[joint + 1]: u - joint}
+            tangent = (curve[min(j + 1, len(curve) - 1)] - curve[max(j - 1, 0)]).normalized()
+            across = X.cross(tangent).normalized()
+            # Repeat all six bands on each half of the rounded ribbon.
             row = []
-            for l in range(24):
-                a = tau * l / 24
-                v = cos(a)
-                u = (1.0 - v) * 0.5 * len(hues)
-                idx = min(len(hues) - 1, int(u))
-                row.append(vertex(p + across * (v * r) + front * (sin(a) * 7.1), hues[idx], ribbon_weights))
-            sections.append(row)
-        rings(sections)
-    joint = bone("CandyFloss", "Ribbon.0.2", strands[0][-1], 35)
-    tuft = V((363, 47, 282))
-    orb(tuft, (40, 29, 33), "ffb6ce", joint, 22, 12)
-    for i in range(11):
-        a = i * 2.4
-        p = tuft + V((26 * cos(a), RNG.uniform(-15, 16), 24 * sin(a)))
-        orb(p, RNG.uniform(14, 23), tint(ROSE, "ffe0d5", RNG.uniform(0.24, 0.78)), joint, 12, 8)
+            for l in range(48):
+                a = tau * l / 48
+                section = ((l + 0.5) % 24) / 24
+                hue = hues[min(5, int(section * 6))]
+                radius = (11.0 if k == 0 else 10.7) * (1 + 0.06 * sin(t * 9))
+                row.append(vertex(p + radius * (across * cos(a) + X * sin(a)), hue, weights))
+            rows.append(row)
+        rings(rows)
+    tuft = V((0, 147, 127))
+    joint = bone("CandyFloss", "Ribbon.0.2", strands[0][-1], 12)
+    orb(tuft, (17.9, 15.4, 17.6), "ffb8cb", joint, 20, 12)
+    for j in range(9):
+        a = j * tau / 9
+        p = tuft + V((11.7 * cos(a), RNG.uniform(-4, 6), 11.9 * sin(a)))
+        orb(p, RNG.uniform(7.8, 10.3), tint(ROSE, "ffe4de", RNG.uniform(0.32, 0.68)), joint, 12, 8)
     strand(
-        [tuft, tuft + V((24, 2, 8)), tuft + V((43, 1, 24)), tuft + V((48, 2, 44))],
-        [29, 23, 13, 0.9],
-        "ffacc1",
+        [
+            tuft + V((0, 6, 1)),
+            tuft + V((0, 12, 6)),
+            tuft + V((1, 16, 12)),
+            tuft + V((2, 17, 23)),
+            tuft + V((1, 14, 27)),
+        ],
+        [15, 12, 9, 4, 0.28],
+        "ffb3c7",
         joint,
         n=14,
+        normal=X,
+    )
+    strand(
+        [tuft + V((0, 7, -4)), tuft + V((-6, 12, -11)), tuft + V((-8, 13, -17)), tuft + V((-5, 12, -21))],
+        [10, 9, 4, 0.19],
+        "ff9cb9",
+        joint,
+        n=12,
     )
 
 
@@ -888,7 +963,7 @@ def bake_colors(mesh):
         triangles = np.array([tuple(t.vertices) for t in mesh.loop_triangles], dtype=np.int32)
         geometry = TriangleMesh(scene, pos, triangles)
         normals = np.array([tuple(v.normal) for v in mesh.vertices], dtype=np.float32)
-        start = pos + normals * 0.32
+        start = pos + normals * 0.13
         occlusion = np.zeros(len(pos), dtype=np.float32)
         samples = 80
         for k in range(samples):
@@ -898,7 +973,7 @@ def bake_colors(mesh):
             weight = np.maximum(0, (direction * normals).sum(axis=1))
             active = weight > 0
             dist = scene.run(start[active], np.tile(direction, (active.sum(), 1)), query="DISTANCE")
-            occlusion[active] += weight[active] / (1 + dist / 22)
+            occlusion[active] += weight[active] / (1 + dist / 10)
         # Keep the wafer planes honey colored, and avoid baking dark sockets
         # on the face which become visible during blinks.
         for i, name in enumerate(WEIGHTS):
@@ -913,7 +988,7 @@ def bake_colors(mesh):
 
 
 def rig_model():
-    bone("Biscuit", None, BODY, 90)
+    bone("Biscuit", None, BODY, 35)
     candy_shell()
     neck()
     expression()
@@ -975,145 +1050,142 @@ def beat(t, peak, span):
 
 
 def choreography(clip, t):
+    """Plant the four hooves in Idle, then separate push-off, flight and landing."""
     pose = {}
 
     def key(name, rot=(0, 0, 0), offset=(0, 0, 0), scale=(1, 1, 1)):
         pose[name] = (rot, offset, scale)
 
     phase = tau * t
-    flap = sin(phase * 5)
-    step = phase * 3
-    bob = 23 + 13 * sin(phase * 5 - 0.5)
-    bank, pitch, yaw = 1.6 * sin(2 * phase), 2 * sin(step), 2.8 * sin(phase)
-    nod = 3 * sin(step - 0.45)
-    blink = beat(t, 0.295, 0.035) + beat(t, 0.87, 0.035)
-    tuck = kick = shock = pride = 0.0
+    idle = clip == "Idle"
+    wave = phase * (2 if idle else 1)
+    flap = sin(phase * (3 if idle else 1))
+    breathe = (1 - cos(wave)) * 0.5 if idle else 0.0
+    nod = 2.8 * sin(wave)
+    look = 12 * sin(phase) if idle else 0.0
+    glance = 20 * beat(t, 0.155, 0.133) + 18 * beat(t, 0.49, 0.1) - 9 * beat(t, 0.68, 0.135) if idle else 0.0
+    blink = beat(t, 0.295, 0.038) + beat(t, 0.874, 0.032) if idle else 0.0
+    pitch = roll = yaw = kick = tuck = shock = pride = drift = bob = 0.0
+    squash = -0.021 * breathe
     size = 1.0
-    squash = 0.0
-    drift = 0.0
-    if clip != "Idle":
-        phase = tau * t
-        flap = sin(phase)
-        step = phase
-        bob = 17
-        bank = pitch = yaw = nod = blink = 0.0
     if clip == "Summon":
-        fall = 1 - ease(t / 0.61)
-        land = beat(t, 0.6, 0.21)
-        rebound = beat(t, 0.81, 0.18)
-        yaw = -46 * fall
-        bob += 153 * fall - 16 * land + 23 * rebound
-        size = 1 - 0.61 * fall
-        squash = 0.135 * land
-        pitch = -10 * fall - 5 * land + 4 * rebound
+        fall = 1 - ease(t / 0.62)
+        land = beat(t, 0.63, 0.22)
+        rebound = beat(t, 0.83, 0.17)
+        yaw = -42 * fall
+        bob = 86 * fall + 6 * rebound
+        size = 1 - 0.62 * fall
+        squash = 0.115 * land
+        pitch = -9 * fall + 3 * rebound
         blink = land
-        flap = 1.5 * fall - 1.34 * land + 0.7 * rebound
-        tuck = fall + 0.48 * land
-        nod = -12 * land + 6 * rebound
+        flap = 1.45 * fall + 1.23 * land - 0.45 * rebound
+        tuck = fall
+        nod = 10 * land - 5 * rebound
     elif clip == "Attack":
         wind = beat(t, 0.18, 0.18)
         kick = beat(t, 0.45, 0.27)
         brake = beat(t, 0.74, 0.24)
-        pitch = -6 * wind + 8 * kick - 4 * brake
-        bank = 5 * wind - 7 * kick
-        yaw = 8 * wind - 7 * kick + 4 * brake
-        bob += 7 * wind + 41 * kick - 4 * brake
-        nod = 5 * wind - 10 * kick + 3 * brake
-        flap = -wind + 1.52 * kick - 0.8 * brake
+        pitch = -6 * wind - 18 * kick + 2 * brake
+        yaw = 6 * wind - 6 * kick + 3 * brake
+        bob = 6.5 * wind + 31 * kick + 4.7 * brake
+        nod = -7 * wind + 12 * kick - 5 * brake
+        flap = -wind + 1.45 * kick - 0.65 * brake
         tuck = 0.75 * wind + 0.32 * brake
-        squash = 0.066 * wind - 0.044 * kick
+        squash = 0.055 * wind - 0.038 * kick
+        drift = -21 * kick
     elif clip == "Hit":
         shock = beat(t, 0.31, 0.32)
         rebound = beat(t, 0.67, 0.32)
-        bob += 27 * shock - 10 * rebound
-        pitch = 12 * shock - 6 * rebound
-        yaw = 11 * shock - 4 * rebound
-        bank = -7 * shock
-        nod = 14 * shock - 7 * rebound
+        bob = 19 * shock + 4.5 * rebound
+        pitch = -9 * shock + 4 * rebound
+        yaw = 9 * shock - 4 * rebound
+        roll = 6 * shock
+        nod = -12 * shock + 6 * rebound
         blink = beat(t, 0.34, 0.41)
-        flap = -1.3 * shock + 0.69 * rebound
+        flap = -1.3 * shock + 0.68 * rebound
         tuck = shock
-        squash = 0.16 * shock - 0.06 * rebound
-        drift = 33 * shock
+        squash = 0.128 * shock - 0.05 * rebound
+        drift = 19 * shock
     elif clip == "Skill":
         lift = beat(t, 0.53, 0.46)
         pride = beat(t, 0.76, 0.22)
         yaw = 360 * ease((t - 0.09) / 0.8)
-        bank = -18 * lift
-        bob += 90 * lift
-        pitch = 11 * sin(phase) * lift
-        nod = 13 * pride
-        flap = 1.45 * sin(phase * 2)
+        pitch = -13 * lift
+        bob = 46 * lift
+        roll = 12 * sin(phase) * lift
+        nod = -11 * pride
+        flap = 1.34 * sin(phase * 2)
         tuck = lift
     elif clip == "Buff":
         pride = beat(t, 0.47, 0.47)
-        bob += 36 * pride
-        pitch = 7 * pride
-        nod = 10 * pride
-        size = 1 + 0.09 * pride
+        bob = 28 * pride
+        pitch = -6 * pride
+        nod = -10 * pride
+        size = 1 + 0.08 * pride
         tuck = 0.48 * pride
-        flap = -1.45 * pride
+        flap = 1.36 * pride
     elif clip == "Death":
         shock = beat(t, 0.18, 0.19)
         drop = ease((t - 0.21) / 0.79)
         blink = ease(t / 0.2)
-        pitch = 11 * shock - 32 * drop
-        yaw = -69 * drop
-        bank = 6 * shock + 55 * drop
+        pitch = -8 * shock + 13 * drop
+        yaw = -52 * drop
+        roll = 8 * shock + 34 * drop
         size = 1 - 0.998 * ease((t - 0.37) / 0.63)
-        bob += 47 * shock - 212 * drop
+        bob = 33 * shock + 18 * sin(pi * drop) - (BODY.z - 0.2) * (1 - size)
         tuck = drop + shock
-        nod = 11 * shock - 23 * drop
-        flap = sin(phase * 2) - 1.32 * drop
+        nod = -11 * shock + 21 * drop
+        flap = sin(phase * 2) - 1.2 * drop
 
+    # Scale about ground height when squashing the torso on impact.
     key(
         "Biscuit",
-        (bank, pitch, yaw),
-        (0, drift, bob),
-        V((1 + squash * 0.6, 1 + squash * 0.6, 1 - squash)) * size,
+        (pitch, roll, yaw),
+        (0, drift, bob - BODY.z * squash * size),
+        V((1 + squash * 0.36, 1 + squash * 0.36, 1 - squash)) * size,
     )
-    key("Neck", (2 * sin(step), nod * 0.57, 3 * sin(phase)))
-    key("Face", (-4 * sin(phase) + 4 * shock, nod * 0.55 + 1.5 * sin(step), -3 * sin(2 * phase)))
+    key("Neck", (nod * 0.5, 1.6 * sin(wave), look * 0.24))
+    key("Face", (nod * 0.54, 3.6 * sin(phase) + 3 * shock, look * 0.96))
     for i in range(2):
         side = i * 2 - 1
         close = max(blink, beat(t, 0.55, 0.21) if i and clip == "Buff" else 0)
         key(
-            "Blink." + str(i),
-            offset=(0, 20 * close, 0),
-            scale=(1 - 0.35 * close, 1 - 0.64 * close, 1 - 0.978 * close),
+            f"Blink.{i}",
+            offset=(-4 * side * close, 13 * close, 0),
+            scale=(1 - 0.4 * close, 1 - 0.68 * close, 1 - 0.98 * close),
         )
-        key("Lid." + str(i), offset=(0, -13 * close, 0), scale=(0.1 + 0.9 * close, 1, 1))
+        key(f"Gaze.{i}", (-2 * nod * 0.4, 0, glance + 3 * pride))
+        # Bring the curved lid onto the face before the sclera retracts.
+        key(f"Lid.{i}", offset=FACE @ V((0, -3.05 * ease(close / 0.52), 0)))
         key(
-            "Brow." + str(i),
+            f"Brow.{i}",
             (0, -side * (11 * kick - 9 * shock), 0),
-            (0, 0, 1.5 * sin(step) + 5 * pride - 3 * close + 3 * shock),
+            (0, 0, 0.63 * sin(wave) + 2.1 * pride - 1.2 * close + 1.2 * shock),
         )
-        key("CandyCane." + str(side), (0, side * (1.2 * sin(step) + 3 * shock), 0))
-    key("Tongue", (5 * sin(2 * step), 5 * sin(step), 0), scale=(1, 1, 1 + 0.105 * sin(step) - 0.28 * kick))
-    key("Fringe", (4 * flap, 3 * cos(step) + 7 * shock, 2 * flap))
-    key("ManeA", (3 * flap, 3 * sin(step - 0.4) - 5 * kick, 2 * cos(phase)))
-    key("ManeB", (4 * flap, 6 * sin(step - 0.9) - 7 * kick, 3 * cos(phase)))
-    # Opposed strokes open the near and far wafers along the depth axis.
-    key("Wing.Near", (18 * flap, 3.2 * flap + 1 * kick, -6 * flap))
-    key("Wing.Far", (-18 * flap, -2.2 * flap + 3 * kick, 6 * flap))
+        key(f"CandyCane.{side}", (0, side * (0.8 * sin(wave) + 2 * shock), 0))
+        key(f"Ear.{side}", (5 * sin(wave) + 14 * shock, side * (6 * pride + 5 * flap), 0))
+    key("Tongue", (4 * sin(wave), 6 * sin(wave), 0), scale=(1, 1, 1 + 0.08 * sin(wave) - 0.23 * kick))
+    key("Fringe", (2 * flap, 3 * sin(wave) + 6 * shock, 1.8 * flap))
+    key("ManeA", (2 * sin(wave) - 3 * kick, 2 * flap, 2 * sin(phase)))
+    key("ManeB", (3 * sin(wave) - 4 * kick, 4 * flap, 3 * sin(phase)))
+    for s in (-1, 1):
+        key("Wing.Near" if s == 1 else "Wing.Far", (-6 * flap, s * (9 * flap + 5 * kick), s * 4 * flap))
     for i in range(4):
-        stride = sin(step + i * pi / 2)
-        sign = 1 if i < 2 else -1
-        stretch = (51 if i < 2 else 13) * kick
-        key(
-            "Leg." + str(i),
-            (6 * stride, sign * (11 * stride - 19 * tuck + stretch), 5 * cos(step + i * pi / 2)),
-        )
-        key("Knee." + str(i), (0, sign * (7 * cos(step + i * pi / 2) + 32 * tuck - 6 * kick), 0))
-        key("Jelly." + str(i), (6 * stride, sign * (-9 * stride + 10 * kick), 0))
-    for k in range(3):
+        front = i < 2
+        s = i % 2 * 2 - 1
+        stride = (1 if front else -1) * s * sin(wave) * tuck
+        reach = (-49 if front else 26) * kick
+        bend = (20 if front else -18) * tuck
+        key(f"Leg.{i}", (reach + bend + 8 * stride, s * (6 * tuck + 5 * kick), 0))
+        key(f"Knee.{i}", (-1.96 * bend - 10 * stride, 0, 0))
+        key(f"Jelly.{i}", (0.63 * bend + 6 * stride + 8 * kick, 0, 0))
+    for k in range(2):
         for i in range(3):
-            wave = step - 0.83 * i + 0.95 * k
-            key(
-                f"Ribbon.{k}.{i}",
-                (7 * cos(wave), 6 * sin(wave) - 5 * shock - 4 * kick, 5 * sin(phase - i * 0.8)),
-            )
-    key("CandyFloss", (10 * sin(phase), 8 * sin(step - 2.6), 7 * cos(step)))
+            delay = 0.65 * i + 0.78 * k
+            vertical = sin(wave) * cos(delay) + 0.58 * sin(2 * wave) * sin(delay)
+            lateral = sin(phase) * cos(delay) - 0.62 * sin(wave) * sin(delay)
+            key(f"Ribbon.{k}.{i}", (5.4 * vertical - 6 * shock + 5 * kick, 3.4 * vertical, 4.65 * lateral))
+    key("CandyFloss", (8 * sin(wave), 7 * sin(phase), 6 * sin(wave)))
     return pose
 
 
@@ -1174,7 +1246,7 @@ def main():
                 view.overlay.show_overlays = False
                 view.region_3d.view_location = (0, 0, 0.94)
                 view.region_3d.view_rotation = (0.7986, 0.6018, 0, 0)
-                view.region_3d.view_distance = 3.7
+                view.region_3d.view_distance = 3.25
                 view.region_3d.view_perspective = "ORTHO"
         bpy.context.preferences.filepaths.save_version = 0
         bpy.ops.wm.save_as_mainfile(filepath=str(dest / "ThienMaKeo.blend"), compress=True)
