@@ -1,23 +1,24 @@
-"""Build Rowlet (Candy Faction — Hướng C Soft Cel + Ink) for Card War.
+"""Retopologize and animate the supplied ComfyUI Rowlet sculpt for Card War.
 
-Run with Blender 5.3:
-    blender -b --factory-startup --python build_rowlet.py [-- output_dir]
+Blender 5.3, from this directory:
+    blender -b --factory-startup -P build_rowlet.py -- --source path/to/ComfyUI_00003.glb
+Add a positional output directory after -- for an editable Rowlet.blend as well.
+Only the selected retopology and rig are written to the game's GLB.
 
-Modeling coordinates (1 unit = 1 pixel on the 5-view reference):
-  +Z = up (Z = 0 is flat sole of both feet; display plinth stays out of GLB)
-  -Y = front (beak faces -Y -> maps to +Z in Godot with export_yup=True)
-  +X = character's left (viewer's right in front view)
+Measurements below are in millimetres on the imported sculpt. Blender -Y is the
+beak direction, +Z is up. All bone rest axes are aligned to the scene axes.
 """
 
+import argparse
 import itertools
 import sys
-from math import atan2, cos, pi, radians, sin, sqrt, tau
+from math import cos, pi, radians, sin, sqrt, tau
 from pathlib import Path
 
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Euler, Matrix, Vector
+from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 sys.dont_write_bytecode = True
@@ -26,32 +27,58 @@ from rig_utils import OUT_DIR, create_armature, reset_scene
 
 V = Vector
 X, Y, Z = V((1, 0, 0)), V((0, 1, 0)), V((0, 0, 1))
-
-# Size L (modelScaleLevel=15 -> scale ~1.467): H=244*0.00415=1.01m, W=212*0.00415=0.88m
-UNIT = 0.00415
-
-# Color palette (sRGB hex, sampled from 5-view reference)
-TAN_TOP = "e3c29c"
-TAN_MID = "d6af86"
-TAN_LOW = "c5996e"
-BELLY_WHITE = "f4f2ec"
-MASK_WHITE = "f8f6f2"
-BEAK_TOP = "f4f2ed"
-BEAK_BOT = "de8240"
-BEAK_SHADOW = "b5612c"
-LEAF_BRIGHT = "67c69d"
-LEAF_MID = "51b38a"
-LEAF_DARK = "3b8f6d"
-FOOT_ORANGE = "dc7e3f"
-EYE_DARK = "2b1f19"
-EYE_SHEEN = "574337"
-EYE_WHITE = "ffffff"
-
+UNIT = 1.05e-3  # preserve the previous 1.01 m in-game height
+SIDES = ((-1, "R"), (1, "L"))
 P, F, COLORS, WEIGHTS, AO_GROUP = [], [], [], [], []
 BONES = []
 CACHE = {}
 
-BODY_PIVOT = V((0.0, 4.0, 126.0))
+
+class Sculpt:
+    """Project clean edge loops onto the high-poly model, in floor-relative space."""
+
+    def __init__(self, path):
+        bpy.ops.import_scene.gltf(filepath=str(path))
+        (source,) = [o for o in bpy.context.scene.objects if o.type == "MESH"]
+        source.name = "ComfyUI • original"
+        bpy.context.view_layer.update()
+        bounds = [source.matrix_world @ V(p) for p in source.bound_box]
+        floor = min(p.z for p in bounds)
+        # Guard the projection guides against an unrelated download of the same name.
+        if (source.dimensions - V((0.873, 0.864, 0.962))).length > 0.003:
+            raise ValueError("Expected the original ComfyUI_00003.glb sculpt")
+        source.location.z -= floor
+        source.scale *= UNIT * 1000
+        source.location *= UNIT * 1000
+        bpy.context.view_layer.update()
+        self.transform = source.matrix_world.copy()
+        self.inv = self.transform.inverted()
+        self.tree = BVHTree.FromObject(source, bpy.context.evaluated_depsgraph_get())
+        source.hide_render = True
+        source.hide_set(True)
+
+    def cast(self, start, direction):
+        p, _, _, _ = self.tree.ray_cast(self.inv @ (V(start) * UNIT), self.inv.to_3x3() @ direction)
+        return (self.transform @ p) / UNIT if p is not None else None
+
+    def front(self, x, z, guide, tolerance=12):
+        hit = self.cast((x, -550, z), Y)
+        return -hit.y if hit and abs(hit.y + guide) < tolerance else guide
+
+
+def mix(a, b, t):
+    return a + (b - a) * max(0.0, min(1.0, t))
+
+
+def blend_weights(a, b, t):
+    t = ease(t)
+    return {a: 1.0 - t, b: t}
+
+
+def smooth_loop(points, iterations=1):
+    for _ in range(iterations):
+        points = [(points[i - 1] + 2 * p + points[(i + 1) % len(points)]) / 4 for i, p in enumerate(points)]
+    return points
 
 
 def color(val):
@@ -97,10 +124,6 @@ def rings(rows, closed=True):
         F.append(tuple(rows[-1]))
 
 
-def rot_xyz(rx=0.0, ry=0.0, rz=0.0):
-    return Euler((radians(rx), radians(ry), radians(rz)), "XYZ").to_matrix()
-
-
 def interp_curve(samples, z):
     if z <= samples[0][0]:
         return samples[0][1:]
@@ -117,10 +140,7 @@ def interp_curve(samples, z):
             for k in range(1, len(p0)):
                 a, b, c, d = p_prev[k], p0[k], p1[k], p_next[k]
                 out.append(
-                    b
-                    + 0.5
-                    * t
-                    * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)))
+                    b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)))
                 )
             return tuple(out)
     return samples[-1][1:]
@@ -152,418 +172,445 @@ def orb(center, radii, col, joint, n=18, m=12, frame=None, ao_tag="body"):
             F.append((pole, row[i - 1], row[i]) if sign > 0 else (pole, row[i], row[i - 1]))
 
 
-# Shared outer body contour (z, rx, y_front, y_back) measured from Front & Side grids
-BODY_PROFILE = [
-    (16.0, 0.0, 4.0, 4.0),
-    (19.0, 32.0, -24.0, 34.0),
-    (30.0, 56.0, -48.0, 58.0),
-    (48.0, 76.0, -68.0, 76.0),
-    (74.0, 90.0, -82.0, 88.0),
-    (110.0, 97.5, -88.0, 93.0),
-    (148.0, 97.0, -87.0, 91.0),
-    (182.0, 89.5, -79.5, 83.5),
-    (210.0, 73.5, -64.5, 68.5),
-    (229.0, 49.0, -42.0, 47.0),
-    (240.0, 24.0, -18.5, 24.5),
-    (244.0, 0.0, 3.0, 3.0),
+# Radii of the exposed body and the reconstructed areas beneath the wings,
+# bib, beak and tail. The closed body remains visible when the wings open.
+PROFILE = [
+    (64, 35, 25, 48),
+    (69, 134, 79, 104),
+    (80, 209, 113, 150),
+    (100, 234, 151, 165),
+    (130, 265, 209, 220),
+    (160, 288, 241, 257),
+    (200, 305, 279, 306),
+    (240, 325, 302, 336),
+    (280, 341, 317, 356),
+    (330, 361, 335, 378),
+    (390, 379, 352, 389),
+    (460, 394, 351, 398),
+    (530, 404, 341, 402),
+    (600, 410, 338, 395),
+    (650, 402, 331, 387),
+    (700, 386, 324, 371),
+    (750, 363, 313, 350),
+    (800, 334, 302, 324),
+    (850, 292, 285, 284),
+    (900, 230, 238, 218),
+    (930, 174, 173, 155),
+    (950, 115, 114, 102),
+    (959, 62, 61, 53),
+    (962, 23, 21, 20),
+]
+# Height of the scalloped feather hem from front to back, measured in degrees.
+HEM = [
+    (0, 281),
+    (13, 261),
+    (23, 252),
+    (36, 292),
+    (41, 266),
+    (46, 227),
+    (51, 216),
+    (56, 232),
+    (64, 284),
+    (88, 273),
+    (111, 290),
+    (120, 276),
+    (126, 235),
+    (132, 211),
+    (138, 209),
+    (144, 229),
+    (151, 203),
+    (157, 190),
+    (163, 211),
+    (172, 187),
+    (180, 177),
 ]
 
 
-def body_surface_point(z, angle):
-    rx, yf, yb = interp_curve(BODY_PROFILE, z)
-    rx = max(0.5, rx)
-    yc = 0.5 * (yf + yb)
-    ry = max(0.5, 0.5 * (yb - yf))
-    return V((rx * cos(angle), yc + ry * sin(angle), z))
+def neck_weights(p):
+    # Ease the twist into the back over a larger area than the face.
+    start = mix(240, 305, (-p.y - 100) / 160)
+    return blend_weights("Body", "Head", (p.z - start) / (422 - start))
 
 
-def tan_grad(z):
-    t = max(0.0, min(1.0, (z - 55.0) / 185.0))
-    if t < 0.5:
-        return tint(TAN_LOW, TAN_MID, t * 2.0)
-    return tint(TAN_MID, TAN_TOP, (t - 0.5) * 2.0)
-
-
-def build_body():
-    """Smooth plump white underbody + sculpted tan upper feather coat with wavy scalloped lower hem."""
-    # 1. Inner white lower belly bowl (only up to Z=125 so it NEVER pokes through the tan crown!)
-    n_seg = 64
-    n_rings = 22
+def build_body(sculpt):
     rows = []
-    z_min, z_max = BODY_PROFILE[0][0], BODY_PROFILE[-1][0]
-    z_belly_top = 128.0
-    for j in range(1, n_rings):
-        u = j / n_rings
-        s = 0.5 * (1.0 - cos(pi * u))
-        z = z_min + (z_belly_top - z_min) * s
+    n = 64
+    for j in range(37):
         row = []
-        for k in range(n_seg):
-            a = tau * k / n_seg
-            pt = body_surface_point(z, a)
-            inset = 0.94 if z > 86.0 else 1.0
-            pt = V((pt.x * inset, pt.y * inset, pt.z))
-            row.append(vertex(pt, BELLY_WHITE, "Body", "white"))
-        rows.append(row)
-    rings(rows, closed=False)
-
-    v_bot = vertex(V((0.0, 4.0, z_min)), BELLY_WHITE, "Body", "white")
-    for k in range(n_seg):
-        F.append((v_bot, rows[0][k], rows[0][k - 1]))
-    v_top = vertex(V((0.0, 3.0, z_belly_top)), BELLY_WHITE, "Body", "white")
-    for k in range(n_seg):
-        F.append((v_top, rows[-1][k - 1], rows[-1][k]))
-
-    # 2. Outer tan plumage hood/coat covering head, chest, sides, and back down to scalloped feather hem!
-    # Angle convention: a = -pi/2 is front (-Y), a = +pi/2 is back (+Y), a = 0/+pi are sides (+X/-X)
-    def hem_z(a):
-        # Front chest hem dips gently under bowtie (~76), sides & back dip lower (~64) with crisp feather scallops!
-        front_w = max(0.0, -sin(a)) ** 1.5
-        base = 63.0 + 18.0 * front_w
-        # 10 cute downward-pointed feather scallops around the circumference
-        scallop = 7.5 * abs(sin(5.0 * a + pi * 0.5))
-        return base + scallop
-
-    n_coat_seg = 80
-    n_coat_rings = 24
-    c_rows = []
-    # Tuck bottom edge smoothly inward by 3.5 units to give real sculpted plumage thickness!
-    thick_profile = [
-        (-0.02, -3.5),  # tucked inside white belly
-        (0.00, 0.8),    # rounded lip of scallop hem
-        (0.03, 2.2),    # plush outer feather coat
-    ]
-    for frac, rad_off in thick_profile:
-        row = []
-        for k in range(n_coat_seg):
-            a = tau * k / n_coat_seg
-            hz = hem_z(a) + frac * 120.0
-            base_pt = body_surface_point(hz, a)
-            nrm = V((cos(a), sin(a), 0.0)).normalized()
-            pt = base_pt + nrm * rad_off
-            row.append(vertex(pt, tan_grad(hz), "Body", "body"))
-        c_rows.append(row)
-
-    for j in range(1, n_coat_rings):
-        u = j / n_coat_rings
-        row = []
-        for k in range(n_coat_seg):
-            a = tau * k / n_coat_seg
-            hz = hem_z(a) + 3.6
-            # Blend smoothly from scalloped hem to crown pole z_max
-            s = 1.0 - cos(0.5 * pi * u)
-            z = hz + (z_max - hz) * s
-            base_pt = body_surface_point(z, a)
-            rad_off = 2.2 * (1.0 - 0.65 * s)
-            nrm = V((cos(a), sin(a), 0.15 * s)).normalized()
-            pt = base_pt + nrm * rad_off
-            row.append(vertex(pt, tan_grad(z), "Body", "body"))
-        c_rows.append(row)
-
-    rings(c_rows, closed=False)
-    v_crown = vertex(V((0.0, 3.0, z_max + 0.15)), TAN_TOP, "Body", "body")
-    for k in range(n_coat_seg):
-        F.append((v_crown, c_rows[-1][k - 1], c_rows[-1][k]))
-
-
-def build_facial_disc():
-    """Rowlet's iconic white heart/infinity-shaped owl facial mask hugging the front face."""
-    # Two large overlapping creamy-white circular discs (centered at X=±36, Z=154, R=47)
-    # projected cleanly onto the curved front body surface with plush 4.5-unit rounded pillow thickness!
-    n_u = 72
-    outline_2d = []
-    # Trace the exact outer perimeter of the union of two circles (cx=±34.5, cz=154, r=47.5)
-    # Circle intersections are at x=0, z = 154 ± sqrt(47.5^2 - 34.5^2) = 154 ± 32.6 -> z=186.6 & z=121.4
-    ang_span = atan2(32.6, 34.5)  # ~0.757 rad
-    # Right lobe (+X) from bottom cleft (-pi + ang_span) counter-clockwise around +X to top cleft (pi - ang_span)
-    half_n = n_u // 2
-    for i in range(half_n):
-        t = i / half_n
-        th = (-pi + ang_span) + t * (tau - 2.0 * ang_span)
-        x = 34.5 + 47.5 * cos(th)
-        z = 154.0 + 47.5 * sin(th)
-        outline_2d.append((x, z))
-    # Left lobe (-X) from top cleft (+ang_span) counter-clockwise around -X to bottom cleft (tau - ang_span)
-    for i in range(half_n):
-        t = i / half_n
-        th = ang_span + t * (tau - 2.0 * ang_span)
-        x = -34.5 + 47.5 * cos(th)
-        z = 154.0 + 47.5 * sin(th)
-        outline_2d.append((x, z))
-
-    def project_onto_front(x, z, extrude):
-        rx, yf, yb = interp_curve(BODY_PROFILE, max(30.0, min(238.0, z)))
-        yc = 0.5 * (yf + yb)
-        ry = max(10.0, 0.5 * (yb - yf))
-        nx = max(-0.94, min(0.94, x / max(10.0, rx + 2.2)))
-        sy = -sqrt(max(0.05, 1.0 - nx * nx))
-        py = yc + (ry + 2.2) * sy
-        nrm = V((nx * 0.85, sy, (z - 140.0) / 260.0)).normalized()
-        return V((x, py, z)) + nrm * extrude
-
-    # Build concentric rings from embedded back rim -> plump rounded white face cushion -> center
-    cx_m, cz_m = 0.0, 154.0
-    levels = [
-        (1.00, -2.5),
-        (1.01, 1.5),
-        (0.96, 4.2),
-        (0.84, 5.2),
-        (0.62, 5.4),
-        (0.32, 4.8),
-    ]
-    m_rows = []
-    for scl, ext in levels:
-        row = []
-        for ox, oz in outline_2d:
-            px = cx_m + (ox - cx_m) * scl
-            pz = cz_m + (oz - cz_m) * scl
-            pt = project_onto_front(px, pz, ext)
-            row.append(vertex(pt, MASK_WHITE, "Body", "white"))
-        m_rows.append(row)
-    rings(m_rows, closed=False)
-    v_center = vertex(project_onto_front(0.0, 154.0, 4.4), MASK_WHITE, "Body", "white")
-    for k in range(len(outline_2d)):
-        F.append((v_center, m_rows[-1][k - 1], m_rows[-1][k]))
-
-
-def build_beak():
-    """Rowlet's signature tall creamy-white upper beak shield + cute orange lower chin beak."""
-    # Upper beak (bright creamy-white vertical oval dome curving smoothly down to rounded point)
-    # Station: (y, z_bot_edge, z_bot_mid, z_top, half_w)
-    upper_stations = [
-        (-74.0, 150.0, 146.0, 193.0, 19.5),
-        (-84.0, 150.5, 145.0, 190.5, 19.2),
-        (-92.0, 151.0, 144.5, 184.5, 16.5),
-        (-98.5, 151.5, 145.0, 176.0, 12.2),
-        (-103.0, 152.0, 146.8, 166.5, 7.0),
-        (-105.0, 152.5, 150.0, 158.0, 2.2),
-    ]
-    n_arc = 24
-    u_rows = []
-    for y, zbe, zbm, zt, hw in upper_stations:
-        row = []
-        for k in range(n_arc):
-            u = k / n_arc
-            if u <= 0.5:
-                ang = u * 2.0 * pi
-                px = hw * cos(ang)
-                pz = zbe + (zt - zbe) * (sin(ang) ** 0.85)
-                col = BEAK_TOP
+        for i in range(n):
+            a = tau * i / n
+            angle = min(i, n - i) * 360 / n
+            (edge,) = interp_curve(HEM, angle)
+            if j < 10:
+                z = mix(64, edge - 5, (j / 9) ** 1.7)
+            elif j <= 13:
+                z = edge + [-2, 0, 4, 12][j - 10]
+            elif j < 20:
+                z = mix(edge + 12, 421, (j - 13) / 7)
             else:
-                s = (u - 0.5) * 2.0
-                px = hw * (2.0 * s - 1.0)
-                cw = 1.0 - abs(2.0 * s - 1.0)
-                pz = zbe + (zbm - zbe) * (cw ** 1.1)
-                col = tint(BEAK_TOP, "d8d4cc", 0.35)
-            row.append(vertex(V((px, y, pz)), col, "Body", "white"))
-        u_rows.append(row)
-    rings(u_rows, closed=True)
-
-    # Lower beak (tangerine-orange rounded cup nestled below upper beak, pivoted on Beak.Lower!)
-    lower_stations = [
-        (-76.0, 127.0, 151.0, 16.8),
-        (-85.0, 127.5, 150.8, 16.2),
-        (-92.0, 130.5, 149.5, 13.4),
-        (-97.0, 135.5, 148.0, 9.2),
-        (-100.2, 141.0, 146.8, 4.4),
-        (-101.5, 144.2, 146.2, 1.4),
-    ]
-    l_rows = []
-    for y, zb, zt, hw in lower_stations:
-        row = []
-        for k in range(n_arc):
-            u = k / n_arc
-            if u <= 0.5:
-                s = u * 2.0
-                px = hw * (1.0 - 2.0 * s)
-                cw = 1.0 - abs(1.0 - 2.0 * s)
-                pz = zt - 1.5 * cw
-                col = BEAK_SHADOW
+                z = 420 + 542 * sin((j - 19) * pi / 34)
+            rx, front, back = interp_curve(PROFILE, z)
+            center = V((0, (back - front) / 2, z))
+            axis = V((rx * sin(a), -(front + back) / 2 * cos(a), 0))
+            ray = axis.normalized()
+            hit = sculpt.cast(center + ray * 600, -ray)
+            offset = 0.0
+            if hit:
+                # Project onto the scan except where a separate part hides the skin.
+                offset = (hit - center).dot(ray) - axis.length
+                wing = ease((angle - 48) / 14) * ease((132 - angle) / 15)
+                visible = mix(1.0, ease((z - 425) / 155), wing)
+                if angle < 54 and 205 < z < 808:
+                    visible *= max(ease((angle - 39) / 15), ease((z - 756) / 52))
+                if angle > 143 and z < 280:
+                    visible *= ease((z - 210) / 70)
+                offset = mix(0, max(-9, min(12, offset)), visible)
+            bevel = {9: -4, 10: -4, 11: 3, 12: 7, 13: 6}.get(j, 0)
+            row.append(center + axis + ray * (offset + bevel))
+        loop = []
+        for point in smooth_loop(row, 2):
+            if j < 11:
+                paint = tint("fcf8ef", "dad4d3", max(0, (j - 7) / 3))
             else:
-                ang = pi + (u - 0.5) * 2.0 * pi
-                px = hw * cos(ang)
-                pz = zt + (zt - zb) * sin(ang)
-                col = BEAK_BOT
-            row.append(vertex(V((px, y, pz)), col, "Beak.Lower", "body"))
-        l_rows.append(row)
-    rings(l_rows, closed=True)
+                paint = tint("cd9363", "efc899", (point.z - 200) / 670)
+                if j == 11:
+                    paint = "a76842"
+            loop.append(vertex(point, paint, neck_weights, "white" if j < 11 else "torso"))
+        rows.append(loop)
+    rings(rows)
 
 
-def build_eyes():
-    """Big bold dark-chocolate owl eyes with crisp white vertical-oval highlight + white blink lids."""
-    for side, suf in ((-1, "R"), (1, "L")):
-        pos = V((side * 42.5, -79.5, 154.5))
-        frame = rot_xyz(-4.0, 0.0, side * 26.0)
-
-        def eye_col(q, _p):
-            rim = max(0.0, -q.z - 0.45) * 0.45 if q.y < -0.2 else 0.0
-            return tint(EYE_DARK, EYE_SHEEN, rim)
-
-        orb(pos, (13.4, 5.4, 21.4), eye_col, "Body", n=22, m=12, frame=frame, ao_tag="eye")
-        # Big signature white highlight oval right in upper-inner face of each eye!
-        hl_off = V((-side * 1.4, -4.85, 2.4))
-        orb(pos + frame @ hl_off, (4.6, 1.35, 7.6), EYE_WHITE, "Body", n=14, m=8, frame=frame, ao_tag="eye")
-
-        # Hidden white facial-disc eyelid slides out cleanly on blinks
-        lid_pos = pos + frame @ V((0.0, 5.4, 0.0))
-        orb(lid_pos, (14.4, 5.8, 22.4), MASK_WHITE, f"Lid.{suf}", n=16, m=10, frame=frame, ao_tag="white")
+def mask_depth(x, z):
+    h = z - 620
+    # Fit through the ivory facial disc behind the beak and pupils.
+    return 362 - 0.00125 * x * x - 0.105 * h - 0.00065 * h * h
 
 
-def build_bowtie():
-    """Rowlet's signature mint-green two-leaf bowtie resting on the upper chest."""
-    # Center knot
-    orb(V((0.0, -87.0, 88.0)), (10.5, 7.5, 10.5), LEAF_DARK, "Bowtie", n=14, m=10, ao_tag="body")
-
-    # Two symmetrical plump leaf blades curving slightly around the chest contour
-    w_prof = [0.28, 0.72, 0.96, 1.00, 0.88, 0.62, 0.24]
-    t_prof = [0.70, 0.92, 1.00, 0.95, 0.80, 0.56, 0.20]
-    n_sec = 18
-    for side in (-1, 1):
-        rows = []
-        n_st = len(w_prof)
-        for j in range(n_st):
-            u = j / (n_st - 1)
-            lx = side * (6.0 + 52.0 * u)
-            # Gentle curve hugging chest roundness + subtle lively upward flare
-            ly = -88.0 + 14.5 * (u * u)
-            lz = 88.0 + 4.5 * sin(pi * u) - 2.0 * u
-            hh = 17.5 * w_prof[j]
-            ht = 8.2 * t_prof[j]
-            row = []
-            for k in range(n_sec):
-                a = tau * k / n_sec
-                ca, sa = cos(a), sin(a)
-                # Subtle center vein crease along front/back center (sa ~ 0)
-                vein = 1.0 - 0.16 * (1.0 - abs(sa)) ** 3
-                pt = V((lx, ly + ht * ca * vein, lz + hh * sa))
-                col = tint(LEAF_DARK, LEAF_BRIGHT, 0.35 + 0.55 * (0.5 + 0.5 * sa))
-                row.append(vertex(pt, col, "Bowtie", "body"))
-            rows.append(row)
-        rings(rows, closed=True)
-
-
-def build_wings():
-    """Sculpted folded tan owl wings blending seamlessly at the shoulder with scalloped bottom tips!"""
-    for side, suf in ((-1, "R"), (1, "L")):
-        jname = f"Wing.{suf}"
-        n_chord = 24
-        n_span = 16
-        rows = []
-        n_ring = n_chord * 2
-        for j in range(n_span):
-            u = j / (n_span - 1)  # 0 tucked smoothly inside shoulder -> 1 scalloped tips at Z=48
-            row = []
-            for k in range(n_ring):
-                is_outer = k < n_chord
-                v = (k / (n_chord - 1)) if is_outer else (1.0 - (k - n_chord) / (n_chord - 1))
-                # Arch smoothly from rounded shoulder top into broad mid-flank and scalloped tips
-                chord_w = 14.0 + 44.0 * sin(pi * (0.08 + 0.78 * u)) ** 0.72
-                yc = 8.0 + 10.0 * u
-                py = yc + (v - 0.5) * 2.0 * chord_w
-                # Rounded upper arch (no flat horizontal shelf!) + 3 scalloped lobes along lower edge
-                top_arch = 16.0 * (1.0 - u) * (1.0 - sin(pi * v))
-                scallop_dip = 12.5 * (u ** 1.9) * abs(sin(3.0 * pi * v))
-                pz = 166.0 - 108.0 * u - top_arch - scallop_dip
-                rx, _, _ = interp_curve(BODY_PROFILE, max(30.0, min(230.0, pz)))
-                y_norm = max(-0.88, min(0.88, (py - 4.0) / 92.0))
-                flank_x = (rx + 1.4) * sqrt(max(0.12, 1.0 - 0.72 * y_norm * y_norm))
-                # Smooth blend-in at shoulder (u < 0.25 tucks gently into tan body so ZERO hard top ledge!)
-                shoulder_fade = min(1.0, (u / 0.30) ** 1.6)
-                edge_t = sin(pi * v) ** 0.58
-                tip_t = sin(pi * (0.05 + 0.90 * u)) ** 0.50
-                thick = 11.0 * shoulder_fade * edge_t * tip_t
-                recess = -3.2 * (1.0 - shoulder_fade)
-                px = side * (flank_x + recess + (thick if is_outer else -2.0) + 4.0 * (u ** 1.6))
-                if not is_outer and 0.28 < u < 0.85 and 0.20 < v < 0.80:
-                    col = LEAF_MID
-                else:
-                    col = tan_grad(pz)
-                row.append(vertex(V((px, py, pz)), col, jname, "body"))
-            rows.append(row)
-        rings(rows, closed=True)
+def build_facial_disc(sculpt):
+    # A single continuous heart-shaped patch. Each lobe follows a measured
+    # elliptical arc from the notch at the brow to the one below the beak.
+    arc = []
+    for s, _ in SIDES:
+        for i in range(40):
+            a = (-2.255 + 4.51 * i / 40) * s
+            arc.append((s * (120 + 190 * cos(a)), 621 + 198 * sin(a)))
+    rows = []
+    for t, depth, paint in [
+        (0.09, 0, "fffaf2"),
+        (0.24, 0, "fffaf2"),
+        (0.39, 0, "fffaf2"),
+        (0.53, 0, "fffaf2"),
+        (0.67, 0, "fffaf2"),
+        (0.79, 0, "fffaf2"),
+        (0.89, 0, "fffaf2"),
+        (0.95, 0, "fffaf2"),
+        (0.985, -1, "fffaf1"),
+        (1, -4, "f5eee3"),
+        (1.005, -10, "cead93"),
+        (0.99, -55, "b78c68"),
+    ]:
+        row = []
+        for x, z in arc:
+            x, z = x * t, mix(621, z, t)
+            fit = mask_depth(x, z)
+            scanned = sculpt.front(x, z, fit - 8, 18) + 8
+            row.append(V((x, -mix(fit, scanned, 0.62) - depth, z)))
+        rows.append([vertex(p, paint, "Head", "disc") for p in smooth_loop(row)])
+    rings(rows)
 
 
-def build_tail():
-    """Three-leaf mint-green tail fan emerging from the lower back rump."""
-    feathers = [
-        (0.0, -44.0, 0.0, 58.0, 26.0, 10.5, (0.0, 72.0, 58.0)),
-        (26.0, -48.0, -10.0, 50.0, 21.0, 9.0, (-12.0, 69.0, 56.0)),
-        (-26.0, -48.0, 10.0, 50.0, 21.0, 9.0, (12.0, 69.0, 56.0)),
-    ]
-    w_prof = [0.42, 0.72, 0.95, 1.00, 0.90, 0.65, 0.22]
-    t_prof = [0.85, 0.98, 1.00, 0.92, 0.75, 0.52, 0.18]
-    n_sec = 16
-    for yaw, pitch, roll, length, max_w, max_t, root_off in feathers:
-        root = V(root_off)
-        frame = rot_xyz(pitch, roll, yaw)
-        rows = []
-        for j in range(len(w_prof)):
-            u = j / (len(w_prof) - 1)
-            dy = length * u
-            hw = 0.5 * max_w * w_prof[j]
-            ht = 0.5 * max_t * t_prof[j]
-            col = tint(LEAF_DARK, LEAF_BRIGHT, 0.35 + 0.45 * u)
-            row = []
-            for k in range(n_sec):
-                a = tau * k / n_sec
-                local = V((hw * cos(a), dy, ht * sin(a)))
-                row.append(vertex(root + frame @ local, col, "Tail", "body"))
-            rows.append(row)
-        rings(rows, closed=True)
-
-
-def build_feet():
-    """Chubby orange owl feet with two splayed front toes + short rear toe, dead-flat sole at Z = 0."""
-    for side, suf in ((-1, "R"), (1, "L")):
-        jname = f"Foot.{suf}"
-        cx, cy = side * 32.0, 2.0
-        # Short stout ankle joint tucked right under white belly
-        leg_prof = [
-            (20.0, 10.2),
-            (13.0, 9.2),
-            (8.0, 9.8),
-            (4.0, 10.4),
-            (0.0, 9.0),
-        ]
-        n_l = 16
-        l_rows = []
-        for lz, lr in leg_prof:
-            row = []
-            for k in range(n_l):
-                a = tau * k / n_l
-                row.append(vertex(V((cx + lr * cos(a), cy + lr * sin(a), lz)), FOOT_ORANGE, jname, "body"))
-            l_rows.append(row)
-        rings(l_rows, closed=True)
-
-        def build_toe(tip_dx, tip_dy, w_base, h_base):
-            sec_angles = [0.0, 0.3, 0.7, 1.15, 1.5708, 1.99, 2.44, 2.84, pi]
-            dvec = V((tip_dx, tip_dy, 0.0))
-            length = dvec.length
-            fwd = dvec.normalized()
-            right = V((-fwd.y, fwd.x, 0.0))
-            stations = [
-                (0.00, 0.90, 0.94),
-                (0.30, 1.00, 0.98),
-                (0.62, 0.88, 0.86),
-                (0.86, 0.62, 0.60),
-                (1.00, 0.20, 0.22),
-            ]
-            t_rows = []
-            origin = V((cx, cy, 0.0))
-            for t, wm, hm in stations:
-                center = origin + fwd * (length * t)
-                w, h = w_base * wm, h_base * hm
+def build_eyes(sculpt):
+    for s, side in SIDES:
+        # An iris and a separately retracting catchlight stay tangent to the
+        # curved disc. Their blink axes follow the slight slope of the face.
+        for pupil in [True, False]:
+            name = ("Eye." if pupil else "Glint.") + side
+            rows = []
+            n = 36 if pupil else 22
+            for t, relief in [(0.12, 7), (0.65, 6.5), (0.94, 6), (1, 4.5), (0.76, -7)]:
                 row = []
-                for ang in sec_angles:
-                    pt = center + right * (w * cos(ang)) + Z * max(0.0, h * sin(ang))
-                    row.append(vertex(pt, FOOT_ORANGE, jname, "body"))
-                row.append(vertex(center, FOOT_ORANGE, jname, "body"))
-                t_rows.append(row)
-            rings(t_rows, closed=True)
+                for i in range(n):
+                    a = tau * i / n
+                    x = s * (159 + (50 if pupil else 16.5) * t * cos(a) - (0 if pupil else 3))
+                    z = 620 + (81 if pupil else 28) * t * sin(a) + (0 if pupil else 6)
+                    fit = mask_depth(x, z)
+                    d = mix(fit, sculpt.front(x, z, fit - 8, 18) + 8, 0.50)
+                    d += 2 + relief if pupil else 10 + relief * 0.60
+                    paint = tint("211b22", "674232", ease((612 - z) / 76)) if pupil else "ffffff"
+                    row.append(vertex((x, -d, z), paint, name, "eye"))
+                rows.append(row)
+            rings(rows)
 
-        # Two plump front owl toes + short back heel toe
-        build_toe(side * 22.0, -34.0, 8.0, 12.2)
-        build_toe(-side * 7.5, -36.0, 7.8, 12.0)
-        build_toe(side * 2.0, 22.0, 7.2, 10.5)
+
+def build_beak(sculpt):
+    # Each row follows the source from cheek to cheek. Complete the unseen
+    # rear half so that the orange mandible can hinge away during a hoot.
+    upper = [
+        (565, 9, 419),
+        (572, 51, 425),
+        (581, 72, 428),
+        (594, 79, 430),
+        (616, 80, 430),
+        (642, 77, 428),
+        (669, 72, 422),
+        (694, 62, 412),
+        (717, 50, 401),
+        (738, 35, 386),
+        (752, 21, 373),
+        (757, 8, 364),
+    ]
+    lower = [
+        (491, 11, 368),
+        (496, 30, 380),
+        (508, 49, 394),
+        (526, 62, 405),
+        (547, 71, 417),
+        (563, 75, 419),
+        (573, 76, 421),
+        (586, 75, 413),
+        (597, 67, 406),
+    ]
+    for top, profile in [(True, upper), (False, lower)]:
+        rows = []
+        for j, (z, width, extent) in enumerate(profile):
+            row = []
+            for i in range(28):
+                a = tau * i / 28
+                x = width * sin(a)
+                h = z + (15 * sin(a) ** 2 * (ease((615 - z) / 36) if top else ease((z - 506) / 57)))
+                d = 349 + (extent - 349) * cos(a)
+                if cos(a) > 0 and (z >= 585 if top else 510 < z <= 559):
+                    d = mix(d, sculpt.front(x, h, d, 13), 0.58)
+                if top:
+                    paint = ("926449", "e3c7a4", "fff9eb")[min(2, j)]
+                else:
+                    paint = tint("ffae51", "e77931", (z - 508) / 62) if j < 6 else "723b31"
+                row.append(
+                    vertex((x, -d, h), paint, "Head" if top else "Beak.Lower", "white" if top else "body")
+                )
+            rows.append(row)
+        rings(rows)
+    orb((0, -363, 575), (70, 35, 31), "612f30", "Head", 20, 10)
+
+
+def build_bowtie(sculpt):
+    # Broad, pointed leaf halves and narrow inset veins on the original bow.
+    for s, side in SIDES:
+        rows = []
+        for x, lo, hi in [
+            (0, 278, 352),
+            (19, 262, 367),
+            (45, 250, 385),
+            (75, 244, 392),
+            (104, 243, 394),
+            (132, 246, 391),
+            (158, 254, 384),
+            (181, 267, 372),
+            (201, 283, 354),
+            (215, 301, 339),
+            (224, 317, 323),
+        ]:
+            row = []
+            for i in range(20):
+                a = tau * i / 20
+                q = sin(a)
+                z = (lo + hi) / 2 + (hi - lo) / 2 * q
+                mid = 331 - 0.00099 * x * x
+                d = mid + (hi - lo) * 0.245 * cos(a) + 0.105 * (hi - lo) * q
+                if cos(a) > 0:
+                    d = mix(d, sculpt.front(s * x, z, d, 18), 0.48 * ease((200 - x) / 37))
+                vein = ease((x - 3) / 32) * ease((191 - x) / 58) * max(0, cos(a)) ** 2
+                d += 14 - 7 * vein * max(0, 1 - abs(q) * 4)
+                green = tint("299b70", "6bd59b", 0.43 + q * 0.53)
+                paint = tint(green, "177251", vein * max(0, 1 - abs(q) * 5) * 0.73)
+                row.append(vertex((x * s, -d, z), paint, "Leaf." + side))
+            rows.append(row)
+        rings(rows)
+    orb((0, -364, 317), (23, 23, 31), "39ae7b", "Bowtie", 18, 10)
+
+
+# Outline in the side view (forward, height, thickness at the turn). The
+# lower three lobes and the slightly swept tip are traced from the scan.
+WING = [
+    (-208, 391, 14),
+    (-206, 350, 15),
+    (-199, 309, 18),
+    (-189, 273, 19),
+    (-177, 240, 22),
+    (-160, 208, 24),
+    (-139, 183, 25),
+    (-117, 164, 25),
+    (-101, 159, 23),
+    (-91, 181, 23),
+    (-82, 153, 24),
+    (-69, 136, 24),
+    (-52, 126, 23),
+    (-36, 126, 23),
+    (-20, 133, 24),
+    (-7, 154, 25),
+    (7, 186, 24),
+    (17, 159, 24),
+    (31, 157, 24),
+    (50, 166, 23),
+    (72, 184, 22),
+    (97, 211, 22),
+    (120, 248, 22),
+    (139, 292, 22),
+    (156, 337, 22),
+    (164, 381, 20),
+    (164, 421, 17),
+    (152, 460, 13),
+    (134, 496, 12),
+    (109, 525, 12),
+    (77, 547, 12),
+    (42, 560, 12),
+    (3, 567, 12),
+    (-38, 566, 12),
+    (-76, 559, 12),
+    (-115, 545, 12),
+    (-147, 523, 12),
+    (-173, 497, 12),
+    (-192, 464, 12),
+    (-203, 430, 13),
+]
+
+
+def build_wings(sculpt):
+    for s, side in SIDES:
+        outer = []
+        layers = [0.12, 0.35, 0.56, 0.72, 0.84, 0.92, 0.975, 1.0]
+        residual = []
+        for t in layers:
+            points = []
+            for y0, z0, thick in WING:
+                y = mix(-20, y0, t)
+                z = mix(376, z0, t)
+                guide = 437 - 0.00135 * (y + 20) ** 2 - 0.00106 * (z - 424) ** 2
+                hit = sculpt.cast((s * 540, -y, z), -s * X)
+                surface = abs(hit.x) if hit and abs(abs(hit.x) - guide) < 37 else guide
+                if t > 0.92:
+                    # Continue the tangent beyond the last reliable ray hit.
+                    # The scan folds back under itself at the flight feathers.
+                    surface = guide + residual[len(points)]
+                elif t == 0.92:
+                    residual.append(surface - guide)
+                # A rounded leading edge and a recessed fold between the tips.
+                fold = 0
+                for seam in [-91, 7]:
+                    fold += 10 * ease((16 - abs(y - seam + (z - 165) * 0.14)) / 16) * ease((280 - z) / 105)
+                x = surface + 5 - fold - (thick + 9) * (1 - sqrt(1 - t**6))
+                points.append(V((s * x, -y, z)))
+            outer.append(smooth_loop(points))
+        rows = []
+        for back in [False, True]:
+            for j in reversed(range(len(layers) - 1)) if back else range(len(layers)):
+                row = []
+                for i, p in enumerate(outer[j]):
+                    x, y, z = p
+                    if back:
+                        x -= s * 2 * mix(49, WING[i][2] + 9, layers[j] ** 4) * sqrt(1 - layers[j] ** 6)
+                    paint = tint("c48b60", "edc79a", (z - 155) / 405)
+                    paint = tint(paint, "a56750", 0.34 if back else 0.08 * layers[j])
+                    weights = blend_weights("Wing." + side, "Tip." + side, (360 - z) / 157)
+                    row.append(vertex((x, y, z), paint, weights))
+                rows.append(row)
+        rings(rows)
+
+
+def build_tail(sculpt):
+    # Fan the original three tail feathers about the rump. Project their
+    # upper surfaces onto the exposed green area, then close the underside.
+    for s in [-1, 0, 1]:
+        rows = []
+        for i, r in enumerate([0.26, 0.57, 0.83, 0.97, 1.0, 0.97, 0.88, 0.75, 0.53, 0.29, 0.08]):
+            t = i / 10
+            x = s * (94 + 19 * t)
+            back = mix(265, 431 - 37 * abs(s), t)
+            z = mix(239, 77 + 12 * abs(s), t)
+            row = []
+            for j in range(16):
+                a = tau * j / 16
+                dx = (70 if s else 80) * r * cos(a)
+                depth = (40 if s else 45) * r * sin(a)
+                point = V((x + dx, back + 0.72 * depth, z + 0.7 * depth))
+                normal = V((0, 0.72, 0.7))
+                if depth > 0:
+                    hit = sculpt.cast(point + normal * 75, -normal)
+                    if hit and (hit - point).length < 26:
+                        point = point.lerp(hit, 0.7)
+                paint = tint("238766", "61cd98", 0.45 + 0.45 * sin(a) - 0.1 * abs(s))
+                row.append(vertex(point, paint, "Tail"))
+            rows.append(row)
+        rings(rows)
+
+
+def build_feet(sculpt):
+    # The feet are fused into the belly in the input. Sample their toe and
+    # heel profiles from above, rebuilding the occluded arch with a flat sole.
+    shape = [
+        (0, 94, 14, 128, 14, 16),
+        (13, 94, 25, 126, 23, 26),
+        (32, 99, 32, 126, 34, 32),
+        (62, 106, 41, 127, 46, 36),
+        (99, 112, 49, 146, 49, 38),
+        (135, 111, 50, 166, 46, 39),
+        (164, 112, 51, 181, 42, 39),
+        (195, 115, 53, 198, 39, 38),
+        (221, 119, 50, 212, 35, 36),
+        (242, 122, 48, 224, 29, 34),
+        (257, 123, 46, 232, 22, 32),
+        (272, 126, 42, 239, 16, 30),
+        (288, 131, 36, 244, 8, 28),
+        (302, 135, 30, 0, 0, 25),
+        (320, 139, 22, 0, 0, 20),
+        (331, 141, 14, 0, 0, 16),
+        (336, 142, 5, 0, 0, 11),
+    ]
+    for s, side in SIDES:
+        name = "Foot." + side
+        for toe in [0, 1]:
+            rows = []
+            for dist, c0, r0, c1, r1, h in shape:
+                if toe and not r1:
+                    break
+                c, r = (c1, r1) if toe else (c0, r0)
+                y = 124 - dist
+                row = []
+                for i in range(12):
+                    a = tau * i / 12
+                    x = (c + r * cos(a)) * s
+                    z = (
+                        h
+                        * (1 + sin(a))
+                        * (mix(1, 0.43, ((dist - 180) / 108) ** 2) if toe and dist > 180 else 1.0)
+                    )
+                    if z > 34:
+                        hit = sculpt.cast((x, y, 88), -Z)
+                        if hit and 27 < hit.z < 80 and abs(hit.z - z) < 16:
+                            z = mix(z, hit.z, 0.38)
+                    if sin(a) < -0.49:
+                        z = 0
+                    paint = tint("c2572c", "ff9c42", z / 69)
+                    row.append(vertex((x, y, z), paint, name))
+                rows.append(row)
+            rings(rows)
+        orb((s * 128, -4, 81), (63, 58, 46), "de752d", name, 16, 8)
+
+
+def build_skeleton():
+    bone("Root", None, (0, 0, 0), 85)
+    bone("Body", "Root", (0, 4, 390), 105)
+    bone("Head", "Body", (0, 8, 462), 130)
+    bone("Beak.Lower", "Head", (0, -348, 576), 52)
+    bone("Bowtie", "Body", (0, -330, 319), 45)
+    bone("Tail", "Body", (0, 253, 243), 86)
+    for s, side in SIDES:
+        bone("Foot." + side, "Root", (s * 130, 0, 80), 68)
+        bone("Wing." + side, "Body", (s * 362, 20, 493), 88)
+        bone("Tip." + side, "Wing." + side, (s * 392, 20, 291), 65)
+        bone("Leaf." + side, "Bowtie", (s * 12, -354, 318), 45)
+        bone("Eye." + side, "Head", (s * 159, -336, 620), 38)
+        bone("Glint." + side, "Eye." + side, (s * 156, -347, 626), 24)
 
 
 def bake_contact_ao(mesh):
@@ -581,11 +628,11 @@ def bake_contact_ao(mesh):
         r = sqrt(max(0.0, 1.0 - z * z))
         dirs.append(V((cos(a) * r, sin(a) * r, z)))
 
-    max_dist = 24.0 * UNIT
-    eps = 0.24 * UNIT
+    max_dist = 86.0 * UNIT
+    eps = 0.94 * UNIT
     for v in mesh.vertices:
         tag = AO_GROUP[v.index]
-        if tag == "eye":
+        if tag in {"eye", "disc"}:
             continue
         n = v.normal
         origin = coords[v.index] + n * eps
@@ -597,11 +644,18 @@ def bake_contact_ao(mesh):
             hit = tree.ray_cast(origin, d, max_dist)
             if hit[3] is not None:
                 occ += w * (1.0 - hit[3] / max_dist)
-        amount = min(0.82, occ * 3.5 / samples)
+        amount = min(0.68, occ * 2.8 / samples)
+        # Avoid baking dark silhouettes of the moving wings on the torso.
+        if tag == "torso":
+            amount *= 0.28
         if tag == "white":
-            rgb[v.index] *= np.array([1.0 - 0.15 * amount, 1.0 - 0.16 * amount, 1.0 - 0.12 * amount], dtype=np.float32)
+            rgb[v.index] *= np.array(
+                [1.0 - 0.15 * amount, 1.0 - 0.16 * amount, 1.0 - 0.12 * amount], dtype=np.float32
+            )
         else:
-            rgb[v.index] *= np.array([1.0 - 0.26 * amount, 1.0 - 0.28 * amount, 1.0 - 0.22 * amount], dtype=np.float32)
+            rgb[v.index] *= np.array(
+                [1.0 - 0.26 * amount, 1.0 - 0.28 * amount, 1.0 - 0.22 * amount], dtype=np.float32
+            )
 
     rgb = np.clip(rgb, 0.0, 1.0)
     linear = np.where(rgb < 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
@@ -611,29 +665,22 @@ def bake_contact_ao(mesh):
     mesh.color_attributes.active_color = attr
 
 
-def build_skeleton():
-    bone("Root", None, (0.0, 0.0, 0.0), 24.0)
-    bone("Body", "Root", BODY_PIVOT, 28.0)
-    bone("Beak.Lower", "Body", (0.0, -82.0, 146.0), 12.0)
-    bone("Bowtie", "Body", (0.0, -87.0, 88.0), 14.0)
-    bone("Tail", "Body", (0.0, 72.0, 58.0), 16.0)
-    for side, suf in ((-1, "R"), (1, "L")):
-        bone(f"Foot.{suf}", "Root", (side * 32.0, 2.0, 22.0), 14.0)
-        bone(f"Wing.{suf}", "Body", (side * 90.0, 6.0, 158.0), 18.0)
-        bone(f"Lid.{suf}", "Body", (side * 42.5, -79.5, 154.5), 10.0)
-
-
-def rig_model():
-    P.clear(); F.clear(); COLORS.clear(); WEIGHTS.clear(); AO_GROUP.clear(); BONES.clear()
+def rig_model(sculpt):
+    P.clear()
+    F.clear()
+    COLORS.clear()
+    WEIGHTS.clear()
+    AO_GROUP.clear()
+    BONES.clear()
     build_skeleton()
-    build_body()
-    build_facial_disc()
-    build_beak()
-    build_eyes()
-    build_bowtie()
-    build_wings()
-    build_tail()
-    build_feet()
+    build_body(sculpt)
+    build_facial_disc(sculpt)
+    build_beak(sculpt)
+    build_eyes(sculpt)
+    build_bowtie(sculpt)
+    build_wings(sculpt)
+    build_tail(sculpt)
+    build_feet(sculpt)
 
     arm = create_armature("Rowlet", BONES)
     mesh = bpy.data.meshes.new("RowletOwl")
@@ -647,7 +694,7 @@ def rig_model():
     bm.free()
 
     mesh.polygons.foreach_set("use_smooth", np.ones(len(mesh.polygons), dtype=bool))
-    mesh.set_sharp_from_angle(angle=radians(56))
+    mesh.set_sharp_from_angle(angle=radians(76))
     mesh.update()
 
     bake_contact_ao(mesh)
@@ -677,16 +724,17 @@ def rig_model():
     return arm, obj
 
 
-CLIPS = {"Idle": 90, "Summon": 18, "Attack": 18, "Skill": 32, "Buff": 18, "Hit": 12, "Death": 22}
+# 30 fps. The host handles the world-space attack lunge and hit flash.
+CLIPS = {"Idle": 144, "Summon": 21, "Attack": 16, "Skill": 32, "Buff": 20, "Hit": 12, "Death": 23}
 
 
 def ease(t):
     t = max(0.0, min(1.0, t))
-    return t * t * (3.0 - 2.0 * t)
+    return t * t * (3 - 2 * t)
 
 
 def beat(t, peak, span):
-    return ease(1.0 - abs(t - peak) / span)
+    return ease(1 - abs(t - peak) / span)
 
 
 def choreography(clip, t):
@@ -695,114 +743,133 @@ def choreography(clip, t):
     def key(name, rot=(0.0, 0.0, 0.0), offset=(0.0, 0.0, 0.0), scale=(1.0, 1.0, 1.0)):
         pose[name] = (rot, offset, scale)
 
-    phase = tau * t
-    idle = clip == "Idle"
-    wave = phase * (2.0 if idle else 1.0)
-    breathe = 0.5 * (1.0 - cos(wave)) if idle else 0.0
-
-    root_rot = [0.0, 0.0, 0.0]
-    root_off = [0.0, 0.0, 0.0]
-    root_scale = 1.0
-    body_pitch = body_roll = body_yaw = body_bob = body_drift = 0.0
-    squash = -0.024 * breathe
-    wing_open = 2.5 * (0.5 + 0.5 * sin(wave)) if idle else 0.0
-    bowtie_wiggle = 4.0 * sin(wave) if idle else 0.0
-    tail_wag = 5.0 * sin(wave) if idle else 0.0
-    hoot = 0.0
-    foot_tuck = 0.0
-    blink_l = beat(t, 0.28, 0.036) + beat(t, 0.84, 0.032) if idle else 0.0
-    blink_r = blink_l
-
-    if idle:
-        body_bob = 2.4 * sin(wave)
-        body_roll = 3.2 * sin(phase)
-        body_yaw = 8.0 * sin(phase)  # cute owl head-look sway!
+    phase = t * tau
+    spin = rise = shift = bob = pitch = roll = squash = 0.0
+    look = tilt = nod = blink = wink = hoot = 0.0
+    spread = sweep = bend = tuck = leaf = tail = 0.0
+    size = 1.0
+    if clip == "Idle":
+        breath = 0.5 - 0.5 * cos(phase * 3)
+        glance = ease((t - 0.13) / 0.09) - ease((t - 0.36) / 0.13)
+        listen = ease((t - 0.57) / 0.12) - ease((t - 0.78) / 0.16)
+        look = 19 * glance - 13 * listen
+        tilt = -8 * beat(t, 0.29, 0.15) + 5 * listen
+        nod = -3 * breath + 5 * beat(t, 0.51, 0.06)
+        bob = 7 * breath
+        roll = 1.8 * sin(phase)
+        squash = -0.011 * breath
+        spread = 3.5 * breath + 9 * beat(t, 0.72, 0.078)
+        bend = 3 * sin(phase * 3)
+        leaf = 3.5 * sin(phase * 3)
+        tail = 5 * sin(phase * 3)
+        blink = max(beat(t, 0.118, 0.025), beat(t, 0.504, 0.025), beat(t, 0.878, 0.026))
+        hoot = 12 * beat(t, 0.33, 0.05)
     elif clip == "Summon":
-        fall = 1.0 - ease(t / 0.62)
-        land = beat(t, 0.64, 0.20)
-        rebound = beat(t, 0.84, 0.16)
-        root_scale = 0.25 + 0.75 * ease(t / 0.48)
-        root_rot[2] = -32.0 * fall
-        root_off[2] = 76.0 * fall + 6.0 * rebound
-        squash = 0.15 * land - 0.04 * rebound
-        wing_open = 68.0 * fall + 28.0 * land
-        hoot = 18.0 * rebound
-        foot_tuck = fall
-        blink_l = blink_r = land
+        fall = 1 - ease(t / 0.60)
+        land = beat(t, 0.63, 0.19)
+        bounce = beat(t, 0.83, 0.17)
+        size = 0.32 + 0.68 * ease(t / 0.45)
+        rise = 347 * fall + 26 * bounce
+        spin = -42 * fall
+        squash = 0.13 * land - 0.034 * bounce
+        spread = 88 * fall + 34 * beat(t, 0.46, 0.27) + 18 * bounce
+        bend = -23 * fall + 17 * land
+        tuck = fall
+        nod = 13 * land - 9 * bounce
+        leaf = 19 * land - 12 * bounce
+        blink = land
+        hoot = 17 * bounce
     elif clip == "Attack":
-        wind = beat(t, 0.18, 0.18)
-        swoop = beat(t, 0.48, 0.26)
-        recover = beat(t, 0.78, 0.22)
-        root_off[2] = 42.0 * swoop + 8.0 * recover
-        body_drift = 16.0 * wind - 30.0 * swoop
-        body_pitch = -10.0 * wind + 18.0 * swoop - 4.0 * recover
-        squash = 0.09 * wind - 0.06 * swoop + 0.07 * recover
-        wing_open = 18.0 * wind + 82.0 * swoop * (0.75 + 0.25 * sin(phase * 4.0))
-        bowtie_wiggle = 16.0 * swoop
-        tail_wag = 18.0 * swoop
-        hoot = 22.0 * swoop
-        foot_tuck = swoop
+        wind = beat(t, 0.16, 0.16)
+        strike = beat(t, 0.414, 0.26)
+        recoil = beat(t, 0.77, 0.23)
+        pitch = -9 * wind + 15 * strike - 5 * recoil
+        nod = 9 * wind - 5 * strike
+        rise = 161 * strike + 18 * recoil
+        shift = 48 * wind - 69 * strike
+        spread = 39 * wind + 94 * beat(t, 0.34, 0.30) + 19 * recoil
+        bend = -30 * strike + 16 * recoil
+        sweep = 31 * strike
+        squash = 0.08 * wind - 0.044 * strike + 0.07 * recoil
+        leaf = 17 * strike
+        tail = 18 * strike
+        tuck = strike
+        hoot = 21 * beat(t, 0.35, 0.16)
+        blink = recoil
     elif clip == "Skill":
-        lift = beat(t, 0.50, 0.44)
-        root_rot[2] = 360.0 * ease((t - 0.08) / 0.78)
-        root_off[2] = 56.0 * lift
-        body_pitch = -12.0 * lift
-        wing_open = 78.0 * lift * (0.7 + 0.3 * sin(phase * 4.0))
-        bowtie_wiggle = 20.0 * sin(phase * 4.0) * lift
-        tail_wag = 18.0 * lift
-        hoot = 24.0 * beat(t, 0.50, 0.28)
-        foot_tuck = lift
+        lift = beat(t, 0.50, 0.435)
+        flap = sin(phase * 3)
+        spin = 360 * ease((t - 0.105) / 0.73)
+        rise = (235 + 16 * flap) * lift
+        roll = -12 * lift
+        pitch = -8 * lift
+        tuck = lift
+        spread = (92 + 31 * flap) * lift
+        bend = -24 * cos(phase * 3) * lift
+        tail = 20 * lift
+        leaf = 18 * flap * lift
+        hoot = 21 * lift
+        squash = 0.09 * (beat(t, 0.10, 0.1) + beat(t, 0.86, 0.14))
     elif clip == "Buff":
-        hop = beat(t, 0.46, 0.42)
-        root_off[2] = 28.0 * hop
-        root_scale = 1.0 + 0.09 * hop
-        wing_open = 58.0 * hop
-        bowtie_wiggle = 22.0 * sin(phase * 3.0) * hop
-        hoot = 16.0 * hop
-        foot_tuck = 0.6 * hop
-        blink_l = beat(t, 0.48, 0.22)
+        hop = beat(t, 0.48, 0.38)
+        rise = 125 * hop
+        pitch = -6 * hop
+        tilt = 11 * hop
+        spread = 79 * hop
+        bend = 16 * hop
+        tuck = 0.7 * hop
+        leaf = 20 * sin(phase * 2) * hop
+        hoot = 17 * hop
+        wink = beat(t, 0.49, 0.24)
+        squash = 0.08 * (beat(t, 0.12, 0.12) + beat(t, 0.86, 0.14))
     elif clip == "Hit":
-        shock = beat(t, 0.28, 0.28)
-        rebound = beat(t, 0.68, 0.30)
-        root_off[2] = 18.0 * shock + 4.0 * rebound
-        body_drift = 22.0 * shock
-        body_pitch = -18.0 * shock + 5.0 * rebound
-        body_roll = 12.0 * shock
-        squash = 0.16 * shock - 0.04 * rebound
-        wing_open = 56.0 * shock
-        hoot = 20.0 * shock
-        foot_tuck = shock
-        blink_l = blink_r = beat(t, 0.32, 0.36)
+        shock = beat(t, 0.29, 0.29)
+        recoil = beat(t, 0.69, 0.31)
+        pitch = -15 * shock + 6 * recoil
+        roll = 11 * shock - 3 * recoil
+        shift = 65 * shock
+        rise = 63 * shock
+        spread = 51 * shock
+        bend = -18 * shock
+        squash = 0.13 * shock - 0.03 * recoil
+        tuck = shock
+        blink = beat(t, 0.34, 0.34)
+        hoot = 19 * shock
+        leaf = 18 * recoil
     elif clip == "Death":
         shock = beat(t, 0.16, 0.16)
-        drop = ease((t - 0.18) / 0.82)
-        root_scale = max(0.002, 1.0 - 0.998 * ease((t - 0.36) / 0.64))
-        root_rot[2] = -54.0 * drop
-        root_rot[1] = 34.0 * drop
-        root_off[2] = 26.0 * shock + 14.0 * sin(pi * drop)
-        body_pitch = -14.0 * shock + 28.0 * drop
-        wing_open = 48.0 * shock + 20.0 * drop
-        foot_tuck = shock + drop
-        blink_l = blink_r = ease(t / 0.18)
+        fade = ease((t - 0.28) / 0.72)
+        size = 1 - 0.998 * fade
+        rise = 94 * shock + 28 * sin(pi * fade)
+        spin = -35 * fade
+        pitch = -11 * shock + 22 * fade
+        tilt = 18 * fade
+        nod = 13 * fade
+        spread = 54 * shock + 18 * fade
+        tuck = shock + fade
+        blink = ease(t / 0.14)
+        squash = 0.14 * fade
+        leaf = 24 * fade
 
-    key("Root", tuple(root_rot), tuple(root_off), (root_scale, root_scale, root_scale))
+    key("Root", (0, 0, spin), (0, 0, rise), (size,) * 3)
     key(
         "Body",
-        (body_pitch, body_roll, body_yaw),
-        (0.0, body_drift, body_bob - 26.0 * squash),
-        (1.0 + 0.32 * squash, 1.0 + 0.32 * squash, 1.0 - squash),
+        (pitch, roll, 0),
+        (0, shift, bob - 225 * squash),
+        (1 + 0.30 * squash, 1 + 0.30 * squash, 1 - squash),
     )
-    for side, suf in ((-1, "R"), (1, "L")):
-        key(f"Foot.{suf}", (26.0 * foot_tuck, 0.0, 0.0), (0.0, 4.0 * foot_tuck, 10.0 * foot_tuck))
-        # Open wings cleanly outward around Y axis (side*wing_open lifts bottom edge outward & upward!)
-        key(f"Wing.{suf}", (-8.0 * (wing_open / 70.0), -side * wing_open, -side * 12.0 * (wing_open / 70.0)))
-    key("Bowtie", (bowtie_wiggle * 0.4, bowtie_wiggle, 0.0))
-    key("Tail", (tail_wag, 0.0, 4.0 * sin(phase) if idle else 0.0))
-    key("Beak.Lower", (-hoot, 0.0, 0.0))
-    for side, suf, bv in ((-1, "R", blink_r), (1, "L", blink_l)):
-        shut = ease(bv / 0.55) if bv < 0.55 else 1.0
-        slide = rot_xyz(-4.0, 0.0, side * 26.0) @ V((0.0, -5.6 * shut, 0.0))
-        key(f"Lid.{suf}", offset=(slide.x, slide.y, slide.z))
+    key("Head", (nod, tilt, look))
+    key("Bowtie", (leaf * 0.25, leaf * 0.32, 0))
+    key("Tail", (tail, 0, -0.42 * look))
+    key("Beak.Lower", (hoot, 0, 0))
+    for s, side in SIDES:
+        shut = ease(max(blink, wink if s == 1 else 0) / 0.66)
+        key("Wing." + side, (-0.09 * spread, -s * spread, s * sweep))
+        key("Tip." + side, (0, -s * bend, 0))
+        key("Foot." + side, (-16 * tuck, 0, s * 8 * tuck), (0, 16 * tuck, 17 * tuck))
+        key("Leaf." + side, (0, s * leaf * 0.68, 0))
+        key("Eye." + side, offset=(0, -3 * shut, 0), scale=(1 - 0.04 * shut, 1, 1 - 0.92 * shut))
+        key("Glint." + side, offset=(0, 18 * shut, 0), scale=(1 - 0.99 * shut,) * 3)
     return pose
 
 
@@ -830,8 +897,14 @@ def actions(arm):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("dest", type=Path, nargs="?")
+    parser.add_argument("--source", type=Path, default=Path.home() / "Downloads" / "ComfyUI_00003.glb")
+    args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else [])
+    if not args.source.is_file():
+        parser.error(f"Pass the source Rowlet GLB with --source (missing {args.source})")
     reset_scene()
-    arm, obj = rig_model()
+    arm, obj = rig_model(Sculpt(args.source.resolve()))
     actions(arm)
     sc = bpy.context.scene
     sc.frame_end = CLIPS["Idle"] + 1
@@ -857,14 +930,22 @@ def main():
         export_vertex_color="ACTIVE",
     )
     print(f"[Rowlet] Exported {glb_path} ({glb_path.stat().st_size / 1024.0:.1f} KB)")
-    if "--" in sys.argv and sys.argv.index("--") + 1 < len(sys.argv):
-        dest = Path(sys.argv[sys.argv.index("--") + 1])
-        dest.mkdir(parents=True, exist_ok=True)
+    if args.dest:
+        args.dest.mkdir(parents=True, exist_ok=True)
         for tr in arm.animation_data.nla_tracks:
             tr.mute = tr.name != "Idle"
         sc.frame_set(1)
+        # Open the editable file facing the character, with its colours visible.
+        for area in bpy.context.screen.areas:
+            if area.type == "VIEW_3D":
+                v = area.spaces.active
+                v.shading.color_type = "VERTEX"
+                v.overlay.show_overlays = False
+                v.region_3d.view_distance = 1.9
+                v.region_3d.view_location = V((0, 0, 0.50))
+                v.region_3d.view_rotation = V((0.32, 1, -0.11)).to_track_quat("-Z", "Y")
         bpy.context.preferences.filepaths.save_version = 0
-        bpy.ops.wm.save_as_mainfile(filepath=str(dest / "Rowlet.blend"), compress=True)
+        bpy.ops.wm.save_as_mainfile(filepath=str(args.dest / "Rowlet.blend"), compress=True)
 
 
 if __name__ == "__main__":

@@ -28,6 +28,34 @@ func _check(ok: bool, msg: String) -> void:
 		printerr("[Batch5] ", msg)
 
 
+func _check_rowlet_idle(player: AnimationPlayer, skel: Skeleton3D) -> void:
+	var head := skel.find_bone("Head")
+	var eye := skel.find_bone("Eye.L")
+	var left := skel.find_bone("Foot.L")
+	var right := skel.find_bone("Foot.R")
+	var has_rig := head >= 0 and eye >= 0 and left >= 0 and right >= 0
+	_check(has_rig, "Rowlet thiếu xương đầu, mắt hoặc chân")
+	if not has_rig or not player.has_animation("Idle"):
+		return
+	player.seek(0.0, true)
+	var facing := skel.get_bone_pose_rotation(head)
+	var feet := [skel.get_bone_global_pose(left), skel.get_bone_global_pose(right)]
+	var turned := false
+	var blinked := false
+	var planted := true
+	var idle := player.get_animation("Idle")
+	for frame in range(1, ceili(idle.length * 30)):
+		player.seek(frame / 30.0, true)
+		turned = turned or facing.angle_to(skel.get_bone_pose_rotation(head)) > deg_to_rad(10.0)
+		# Trục dọc cục bộ của mắt vẫn là Z sau khi nhập từ Blender.
+		blinked = blinked or skel.get_bone_pose_scale(eye).z < 0.2
+		planted = planted and feet[0].is_equal_approx(skel.get_bone_global_pose(left))
+		planted = planted and feet[1].is_equal_approx(skel.get_bone_global_pose(right))
+	_check(turned, "Rowlet phải quay đầu trong Idle")
+	_check(blinked, "Rowlet phải chớp mắt trong Idle")
+	_check(planted, "Rowlet trượt chân trong Idle")
+
+
 func _run() -> void:
 	var cat := GameSession.get_or_create().catalog
 	var battle_packed := load("res://scenes/battle/battle_scene.tscn") as PackedScene
@@ -90,6 +118,8 @@ func _run() -> void:
 				_check(player != null and skel != null, slug + " thiếu Skeleton/AnimationPlayer")
 				if player != null and skel != null:
 					_check(player.current_animation == "Idle", slug + " không bắt đầu bằng Idle")
+					if slug == "rowlet":
+						_check_rowlet_idle(player, skel)
 					var body_b := skel.find_bone("Body")
 					var move_b := skel.find_bone(CASES[i]["move_bone"])
 					_check(body_b >= 0 and move_b >= 0, slug + " thiếu xương Body/" + CASES[i]["move_bone"])

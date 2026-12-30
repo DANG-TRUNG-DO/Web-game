@@ -32,7 +32,10 @@ const SWABLU_CONFIG := {"footprint_radius": 0.20, "outline_width": 0.0031}
 const SOFT_CEL_CONFIGS := {
 	SWABLU_CODE: SWABLU_CONFIG,
 	GOLDEN_SWABLU_CODE: SWABLU_CONFIG,
-	ROWLET_CODE: {"footprint_radius": 0.26, "outline_width": 0.0024},
+	ROWLET_CODE: {
+		"footprint_radius": 0.26, "outline_width": 0.0036,
+		"shading": {"transition": 0.068, "sheen": 0.042, "rim_strength": 0.34},
+	},
 	CLOUDY_CODE: {"footprint_radius": 0.22, "outline_width": 0.0026},
 	MINTBIRD_CODE: SWABLU_CONFIG,
 	SUNBIRD_CODE: SWABLU_CONFIG,
@@ -296,6 +299,8 @@ func _apply_creature_toon_materials(node: Node, with_outline: bool) -> void:
 					cel.shader = SHADER_SWABLU
 					cel.set_shader_parameter("use_colors", true)
 					cel.set_shader_parameter("material_rgb", Vector3.ONE)
+					for param in _soft_cel_cfg.get("shading", {}):
+						cel.set_shader_parameter(param, _soft_cel_cfg["shading"][param])
 					var base := mi.mesh.surface_get_material(s) as BaseMaterial3D
 					if base != null and base.albedo_texture != null:
 						cel.set_shader_parameter("pattern", base.albedo_texture)
