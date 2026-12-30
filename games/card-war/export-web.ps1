@@ -75,6 +75,7 @@ try {
         Arena3DGptCandyWorldPack = "arena3d_gpt_candy_world_v2.pck"
         Arena3DMeadowMillPack = "arena3d_meadow_mill_v2.pck"
         Arena3DNonSongGamVocPack = "arena3d_non_song_gam_voc_v1.pck"
+        Arena3DNoelPack = "arena3d_noel_v1.pck"
     }
     foreach ($preset in $arenaPacks.Keys) {
         $pack = Join-Path $packsDir $arenaPacks[$preset]

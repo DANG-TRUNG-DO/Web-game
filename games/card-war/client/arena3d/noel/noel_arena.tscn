@@ -1,0 +1,74 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://arena3d/noel/noel_arena.gd" id="1_arena"]
+[ext_resource type="Shader" path="res://arena3d/noel/sky.gdshader" id="2_sky"]
+[ext_resource type="Shader" path="res://arena3d/noel/court.gdshader" id="3_court"]
+[ext_resource type="Texture2D" path="res://arena3d/noel/visibility.png" id="4_light"]
+[ext_resource type="PackedScene" path="res://arena3d/noel/village.glb" id="5_valley"]
+
+[sub_resource type="ShaderMaterial" id="SkyMaterial"]
+shader = ExtResource("2_sky")
+
+[sub_resource type="Sky" id="Sky"]
+sky_material = SubResource("SkyMaterial")
+
+[sub_resource type="Environment" id="Environment"]
+background_mode = 2
+sky = SubResource("Sky")
+ambient_light_source = 2
+ambient_light_color = Color(0.78, 0.85, 1, 1)
+ambient_light_energy = 0.65
+
+[sub_resource type="ShaderMaterial" id="CourtPaint"]
+resource_local_to_scene = true
+shader = ExtResource("3_court")
+shader_parameter/visibility_map = ExtResource("4_light")
+
+[sub_resource type="PlaneMesh" id="Court"]
+resource_local_to_scene = true
+material = SubResource("CourtPaint")
+size = Vector2(110, 110)
+
+[node name="Noel" type="Node3D"]
+script = ExtResource("1_arena")
+creature_ref_height = 2.65
+board_center = Vector3(0, 1.05, 0.2)
+base_camera_distance = 23.7
+
+[node name="CameraRig" type="Node3D" parent="."]
+
+[node name="YawPivot" type="Node3D" parent="CameraRig"]
+
+[node name="PitchPivot" type="Node3D" parent="CameraRig/YawPivot"]
+
+[node name="BattleCamera" type="Camera3D" parent="CameraRig/YawPivot/PitchPivot"]
+current = true
+near = 0.15
+far = 140.0
+
+[node name="Environment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment")
+
+[node name="Sun" type="DirectionalLight3D" parent="Environment"]
+rotation_degrees = Vector3(-55, -57, 0)
+light_color = Color(1, 0.94, 0.84, 1)
+light_energy = 0.95
+directional_shadow_max_distance = 45.0
+
+[node name="Court" type="MeshInstance3D" parent="."]
+mesh = SubResource("Court")
+cast_shadow = 0
+
+[node name="LandAnchors" type="Node3D" parent="."]
+
+[node name="LandPads" type="Node3D" parent="."]
+
+[node name="Props" type="Node3D" parent="."]
+
+[node name="Background" type="Node3D" parent="Props"]
+
+[node name="Midground" type="Node3D" parent="Props"]
+
+[node name="Foreground" type="Node3D" parent="Props"]
+
+[node name="Village" parent="Props" instance=ExtResource("5_valley")]

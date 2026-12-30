@@ -465,4 +465,17 @@ static func create_default_maps() -> Array[BattlefieldMapDef]:
 		"defaultQuality": "HIGH",
 	}
 
-	return [m1, m2, m3, m4, candy_world, meadow_mill, vietnam]
+	var noel := BattlefieldMapDef.new()
+	noel.code = "map_noel_3d"
+	noel.name = "Làng Đêm Noel 3D"
+	noel.is_builtin = true
+	noel.render_mode = "3D"
+	noel.slot_style = "none"
+	noel.arena3d = {
+		"scenePath": "res://arena3d/noel/noel_arena.tscn",
+		"packUrl": "/packs/arena3d_noel_v1.pck",
+		"cameraPreset": m4.arena3d.cameraPreset,
+		"defaultQuality": "HIGH",
+	}
+
+	return [m1, m2, m3, m4, candy_world, meadow_mill, vietnam, noel]

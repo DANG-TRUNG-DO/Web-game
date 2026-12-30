@@ -101,7 +101,7 @@ func _run() -> void:
 	# 4. Chọn từng bản đồ qua catalog và kiểm tra BattleScene không rơi về greybox.
 	var sess := GameSession.get_or_create()
 	var bs_packed := load("res://scenes/battle/battle_scene.tscn") as PackedScene
-	for code in ["map_candy_3d", "map_gpt_candy_world_3d", "map_meadow_mill_3d", "map_non_song_gam_voc_3d"]:
+	for code in ["map_candy_3d", "map_gpt_candy_world_3d", "map_meadow_mill_3d", "map_non_song_gam_voc_3d", "map_noel_3d"]:
 		var entry := sess.catalog.get_map(code)
 		_assert_true(entry != null and entry.is_3d(), "%s có trong danh sách bản đồ 3D" % code)
 		if entry == null:
@@ -125,9 +125,11 @@ func _run() -> void:
 						continue
 					var center := pad.to_global(Vector3.UP * pad.pad_surface_y)
 					_assert_true(anchor.global_position.is_equal_approx(center), "Tâm ô %s %s %d" % [code, team, i])
-			if code in ["map_gpt_candy_world_3d", "map_meadow_mill_3d", "map_non_song_gam_voc_3d"]:
+			if code in ["map_gpt_candy_world_3d", "map_meadow_mill_3d", "map_non_song_gam_voc_3d", "map_noel_3d"]:
 				_check_connected_lands(map_scene)
 				_check_framing(arena, entry.name)
+			if code == "map_noel_3d":
+				_check_noel(arena, entry)
 			if code == "map_non_song_gam_voc_3d":
 				_check_vietnam(arena, entry)
 			if code == "map_meadow_mill_3d":
@@ -145,6 +147,36 @@ func _run() -> void:
 
 	print("=== Kết quả Arena 3D Test: %d đạt, %d lỗi ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
+
+
+func _check_noel(arena: Arena3DView, entry: BattlefieldMapDef) -> void:
+	_assert_true(entry.is_builtin and not entry.is_default, "Làng Đêm Noel là bản đồ tùy chọn")
+	_assert_true(entry.arena3d.get("packUrl") == "/packs/arena3d_noel_v1.pck", "Gói web riêng của Làng Đêm Noel")
+	var scene := arena._arena_scene
+	var tree := scene.get_node_or_null("Props/Background/Tree") as MeshInstance3D
+	var lights := scene.get_node_or_null("Props/Background/FxTree") as MeshInstance3D
+	var trim := scene.get_node_or_null("Props/Background/Tree_High") as MeshInstance3D
+	_assert_true(tree != null and lights != null and trim != null, "Có cây thông, đèn và châu Noel")
+	if not tree or not lights or not trim:
+		return
+	arena.set_orbit_angles_immediate(180, 14, 1.4)
+	arena.set_quality(ArenaView.QUALITY_LOW)
+	_assert_true(not tree.visible and not lights.visible, "Cây thông và đèn không che bàn khi xoay ra sau")
+	arena.set_orbit_angles_immediate(0, 23, 0.68)
+	_assert_true(tree.visible and lights.visible and not trim.visible, "Giữ cây và đèn ở chất lượng thấp")
+	arena.set_quality(ArenaView.QUALITY_HIGH)
+	arena.reset_camera()
+	for _frame in 72:
+		scene._process(1.0 / 60.0)
+	_assert_true(trim.visible and is_equal_approx(scene._zoom, 1.0), "Khôi phục trang trí và zoom mặc định")
+	scene.play_intro()
+	_assert_true(scene._pitch_deg < scene.DEFAULT_PITCH_DEG, "Góc mở đầu cho thấy xe trượt tuyết")
+	scene._process(3.2)
+	_assert_true(not scene._intro_active and is_equal_approx(scene._pitch_deg, scene.DEFAULT_PITCH_DEG), "Trở về góc đấu sau phần mở đầu Noel")
+	scene.play_intro()
+	scene.begin_orbit_drag()
+	_assert_true(not scene._intro_active, "Điều khiển camera ngắt phần mở đầu Noel")
+	scene.end_orbit_drag()
 
 
 func _check_vietnam(arena: Arena3DView, entry: BattlefieldMapDef) -> void:

@@ -50,6 +50,7 @@ func _init() -> void:
 		["Arena3DGptCandyWorldPack", "gpt_candy_world"],
 		["Arena3DMeadowMillPack", "meadow_mill"],
 		["Arena3DNonSongGamVocPack", "non_song_gam_voc"],
+		["Arena3DNoelPack", "noel"],
 	]:
 		var folder := "arena3d/%s" % entry[1]
 		var pattern := folder + "/*"
