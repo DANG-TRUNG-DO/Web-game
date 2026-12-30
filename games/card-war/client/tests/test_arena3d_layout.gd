@@ -101,7 +101,7 @@ func _run() -> void:
 	# 4. Chọn từng bản đồ qua catalog và kiểm tra BattleScene không rơi về greybox.
 	var sess := GameSession.get_or_create()
 	var bs_packed := load("res://scenes/battle/battle_scene.tscn") as PackedScene
-	for code in ["map_candy_3d", "map_gpt_candy_world_3d", "map_meadow_mill_3d", "map_non_song_gam_voc_3d", "map_noel_3d"]:
+	for code in ["map_candy_3d", "map_gpt_candy_world_3d", "map_meadow_mill_3d", "map_non_song_gam_voc_3d", "map_noel_3d", "map_mario_world_3d"]:
 		var entry := sess.catalog.get_map(code)
 		_assert_true(entry != null and entry.is_3d(), "%s có trong danh sách bản đồ 3D" % code)
 		if entry == null:
@@ -125,9 +125,11 @@ func _run() -> void:
 						continue
 					var center := pad.to_global(Vector3.UP * pad.pad_surface_y)
 					_assert_true(anchor.global_position.is_equal_approx(center), "Tâm ô %s %s %d" % [code, team, i])
-			if code in ["map_gpt_candy_world_3d", "map_meadow_mill_3d", "map_non_song_gam_voc_3d", "map_noel_3d"]:
+			if code in ["map_gpt_candy_world_3d", "map_meadow_mill_3d", "map_non_song_gam_voc_3d", "map_noel_3d", "map_mario_world_3d"]:
 				_check_connected_lands(map_scene)
 				_check_framing(arena, entry.name)
+			if code == "map_mario_world_3d":
+				_check_mario_world(arena, entry)
 			if code == "map_noel_3d":
 				_check_noel(arena, entry)
 			if code == "map_non_song_gam_voc_3d":
@@ -147,6 +149,28 @@ func _run() -> void:
 
 	print("=== Kết quả Arena 3D Test: %d đạt, %d lỗi ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
+
+
+func _check_mario_world(arena: Arena3DView, entry: BattlefieldMapDef) -> void:
+	_assert_true(entry.is_builtin and not entry.is_default, "Super Mario 3D World là sân tùy chọn")
+	_assert_true(entry.arena3d.get("packUrl") == "/packs/arena3d_mario_world_v1.pck", "Gói riêng của Super Mario 3D World")
+	var scene := arena._arena_scene
+	var castle := scene.get_node_or_null("Props/Background/Castle") as MeshInstance3D
+	var flag := scene.get_node_or_null("Props/Foreground/Goal") as MeshInstance3D
+	var flowers := scene.get_node_or_null("Props/Foreground/Blossoms") as MeshInstance3D
+	_assert_true(castle != null and flag != null and flowers != null, "Có lâu đài, cờ và hoa")
+	if not castle or not flag or not flowers:
+		return
+	arena.set_orbit_angles_immediate(-90, 14, 1.4)
+	_assert_true(not flag.visible, "Cột cờ không chắn hàng quân khi nhìn ngang")
+	arena.set_quality(ArenaView.QUALITY_LOW)
+	arena.set_orbit_angles_immediate(0, 23, 0.68)
+	_assert_true(castle.visible and flag.visible and not flowers.visible, "Giữ lâu đài và cờ ở mức thấp")
+	arena.set_quality(ArenaView.QUALITY_HIGH)
+	arena.reset_camera()
+	for _frame in 72:
+		scene._process(1.0 / 60.0)
+	_assert_true(flowers.visible and is_equal_approx(scene._zoom, 1.0), "Khôi phục chi tiết và zoom 100%")
 
 
 func _check_noel(arena: Arena3DView, entry: BattlefieldMapDef) -> void:

@@ -478,4 +478,17 @@ static func create_default_maps() -> Array[BattlefieldMapDef]:
 		"defaultQuality": "HIGH",
 	}
 
-	return [m1, m2, m3, m4, candy_world, meadow_mill, vietnam, noel]
+	var mario_world := BattlefieldMapDef.new()
+	mario_world.code = "map_mario_world_3d"
+	mario_world.name = "Super Mario 3D World"
+	mario_world.is_builtin = true
+	mario_world.render_mode = "3D"
+	mario_world.slot_style = "none"
+	mario_world.arena3d = {
+		"scenePath": "res://arena3d/mario_world/mario_world_arena.tscn",
+		"packUrl": "/packs/arena3d_mario_world_v1.pck",
+		"cameraPreset": m4.arena3d.cameraPreset,
+		"defaultQuality": "HIGH",
+	}
+
+	return [m1, m2, m3, m4, candy_world, meadow_mill, vietnam, noel, mario_world]
