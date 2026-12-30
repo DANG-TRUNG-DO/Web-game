@@ -13,6 +13,7 @@ const ROWLET_CODE := "custom_candy_rowlet_unit"
 const CLOUDY_CODE := "custom_candy_cloudy_unit"
 const MINTBIRD_CODE := "custom_candy_mintbird_unit"
 const SUNBIRD_CODE := "custom_candy_sunbird_unit"
+const CHIMXANH_CODE := "custom_candy_chimxanh_unit"
 const SWABLU_FEMALE_CODE := "custom_candy_swablu_female_unit"
 const RELEASED_CODES := [
 	PEGASUS_CODE,
@@ -23,6 +24,7 @@ const RELEASED_CODES := [
 	CLOUDY_CODE,
 	MINTBIRD_CODE,
 	SUNBIRD_CODE,
+	CHIMXANH_CODE,
 	SWABLU_FEMALE_CODE,
 ]
 ## Cấu hình Hướng C (bóng mềm + viền màu mảnh) dùng chung cho nhóm quái thú Kẹo dựng mới.
@@ -34,6 +36,7 @@ const SOFT_CEL_CONFIGS := {
 	CLOUDY_CODE: {"player_rot_y": -26.0, "footprint_radius": 0.22, "outline_width": 0.0026},
 	MINTBIRD_CODE: {"player_rot_y": -34.0, "footprint_radius": 0.20, "outline_width": 0.0031},
 	SUNBIRD_CODE: {"player_rot_y": -34.0, "footprint_radius": 0.20, "outline_width": 0.0031},
+	CHIMXANH_CODE: {"player_rot_y": -42.0, "footprint_radius": 0.18, "outline_width": 0.0024},
 	SWABLU_FEMALE_CODE: {"player_rot_y": -34.0, "footprint_radius": 0.20, "outline_width": 0.0031},
 }
 const SHADER_PEGASUS := preload("res://arena3d/creatures/shaders/pegasus.gdshader")
@@ -302,6 +305,9 @@ func _apply_creature_toon_materials(node: Node, with_outline: bool) -> void:
 					cel.shader = SHADER_SWABLU
 					cel.set_shader_parameter("use_colors", true)
 					cel.set_shader_parameter("material_rgb", Vector3.ONE)
+					var base := mi.mesh.surface_get_material(s) as BaseMaterial3D
+					if base != null and base.albedo_texture != null:
+						cel.set_shader_parameter("pattern", base.albedo_texture)
 					if with_outline:
 						var ink := ShaderMaterial.new()
 						ink.shader = SHADER_SWABLU_INK

@@ -33,6 +33,7 @@ func _init() -> void:
 		"cloudy.glb",
 		"mintbird.glb",
 		"sunbird.glb",
+		"chimxanh.glb",
 		"swablu_female.glb",
 	]
 	if blanket >= 0:

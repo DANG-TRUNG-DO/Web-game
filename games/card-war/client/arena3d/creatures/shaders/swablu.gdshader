@@ -5,6 +5,7 @@ render_mode unshaded, fog_disabled;
 // soft violet-tinted shadow, subtle sheen, and directional warm-white rim light.
 uniform vec3 material_rgb = vec3(1.0);
 uniform bool use_colors = true;
+uniform sampler2D pattern : source_color, hint_default_white, repeat_enable, filter_linear_mipmap;
 uniform vec4 flash_color : source_color = vec4(1.0);
 uniform float flash_amount : hint_range(0.0, 1.0) = 0.0;
 uniform vec3 key_dir = vec3(-0.38, 0.84, 0.54);
@@ -18,6 +19,8 @@ uniform float sheen : hint_range(0.0, 1.0) = 0.085;
 void fragment() {
 	vec3 pigment = material_rgb * (use_colors ? COLOR.rgb : vec3(1.0));
 	vec3 base = pow(clamp(pigment, vec3(0.0), vec3(1.0)), vec3(1.0 / 2.2));
+	vec3 detail = texture(pattern, UV).rgb;
+	base *= OUTPUT_IS_SRGB ? detail : pow(detail, vec3(1.0 / 2.2));
 	vec3 n = normalize(NORMAL);
 	vec3 sun = normalize(key_dir);
 	float d = dot(n, sun);
