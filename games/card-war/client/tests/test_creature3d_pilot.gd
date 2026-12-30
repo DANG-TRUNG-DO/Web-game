@@ -83,6 +83,12 @@ func _run() -> void:
 				"Siêu Lính Gác mặc định có 3D và chừa chỗ cho chân ở phe " + team)
 			if host != null and host.has_model():
 				var near_row: bool = team == GameState.TEAM_PLAYER
+				var opponent := GameState.TEAM_ENEMY if near_row else GameState.TEAM_PLAYER
+				var toward_opponent := view._arena_scene.get_anchor(opponent, 2).global_position - host.global_position
+				toward_opponent.y = 0.0
+				var model_forward := host._model_root.global_basis.z.normalized()
+				_assert_true(model_forward.is_equal_approx(toward_opponent.normalized()),
+					"Siêu Lính Gác quay mặt về ô đối diện ở phe " + team)
 				var min_scale := 1.9 if near_row else 2.2
 				_assert_true(host._model_root.scale.y >= min_scale, "Cỡ Siêu Lính Gác ở phe " + team)
 				_assert_true(is_zero_approx(host.position.z) if near_row else host.position.z < 0.0,

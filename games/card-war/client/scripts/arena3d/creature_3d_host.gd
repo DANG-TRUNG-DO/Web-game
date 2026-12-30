@@ -28,16 +28,16 @@ const RELEASED_CODES := [
 	SWABLU_FEMALE_CODE,
 ]
 ## Cấu hình Hướng C (bóng mềm + viền màu mảnh) dùng chung cho nhóm quái thú Kẹo dựng mới.
-const SWABLU_CONFIG := {"player_rot_y": -34.0, "footprint_radius": 0.20, "outline_width": 0.0031}
+const SWABLU_CONFIG := {"footprint_radius": 0.20, "outline_width": 0.0031}
 const SOFT_CEL_CONFIGS := {
 	SWABLU_CODE: SWABLU_CONFIG,
 	GOLDEN_SWABLU_CODE: SWABLU_CONFIG,
-	ROWLET_CODE: {"player_rot_y": -30.0, "footprint_radius": 0.26, "outline_width": 0.0024},
-	CLOUDY_CODE: {"player_rot_y": -26.0, "footprint_radius": 0.22, "outline_width": 0.0026},
-	MINTBIRD_CODE: {"player_rot_y": -34.0, "footprint_radius": 0.20, "outline_width": 0.0031},
-	SUNBIRD_CODE: {"player_rot_y": -34.0, "footprint_radius": 0.20, "outline_width": 0.0031},
-	CHIMXANH_CODE: {"player_rot_y": -42.0, "footprint_radius": 0.18, "outline_width": 0.0024},
-	SWABLU_FEMALE_CODE: {"player_rot_y": -34.0, "footprint_radius": 0.20, "outline_width": 0.0031},
+	ROWLET_CODE: {"footprint_radius": 0.26, "outline_width": 0.0024},
+	CLOUDY_CODE: {"footprint_radius": 0.22, "outline_width": 0.0026},
+	MINTBIRD_CODE: SWABLU_CONFIG,
+	SUNBIRD_CODE: SWABLU_CONFIG,
+	CHIMXANH_CODE: {"footprint_radius": 0.18, "outline_width": 0.0024},
+	SWABLU_FEMALE_CODE: SWABLU_CONFIG,
 }
 const SHADER_PEGASUS := preload("res://arena3d/creatures/shaders/pegasus.gdshader")
 const SHADER_GUARD := preload("res://arena3d/creatures/shaders/sieulinhgac.gdshader")
@@ -45,11 +45,9 @@ const SHADER_SWABLU := preload("res://arena3d/creatures/shaders/swablu.gdshader"
 const SHADER_SWABLU_INK := preload("res://arena3d/creatures/shaders/swablu_ink.gdshader")
 const SHADER_OUTLINE := preload("res://arena3d/creatures/shaders/toon_outline.gdshader")
 
-## Góc quay mặc định:
-## - Phe Địch (hàng xa): quay thẳng mặt về phía Người chơi (0°)
-## - Phe Ta (hàng gần): xoay chéo 3/4 (~38° về phía địch nhưng vẫn thấy rõ mặt đáng yêu thay vì chỉ thấy lưng)
+## Model nhìn về +Z khi góc quay bằng 0. Phe ta ở hàng +Z, phe địch ở hàng -Z.
 const ENEMY_FACING_Y_DEG := 0.0
-const PLAYER_FACING_Y_DEG := -38.0
+const PLAYER_FACING_Y_DEG := 180.0
 # Hàng xa cần bù phối cảnh. Hàng gần chừa chỗ cho chỉ số của ô đối diện.
 const GUARD_PLAYER_SCALE := 1.22
 const GUARD_ENEMY_SCALE := 1.40
@@ -62,7 +60,6 @@ var _model_root: Node3D = null
 var _anim_player: AnimationPlayer = null
 var _toon_materials: Array[ShaderMaterial] = []
 var _base_scale: Vector3 = Vector3.ONE
-var _base_rot_y_deg: float = 0.0
 var _active_tween: Tween = null
 var _flash_tween: Tween = null
 var _is_dead: bool = false
@@ -95,21 +92,15 @@ func setup(p_creature: CreatureInstance, p_model_path: String, with_outline: boo
 	var factor := p_creature.def.get_model_scale_factor() if p_creature.def != null else 1.0
 	var s := clampf(1.18 + (factor - 1.0) * 0.38, 0.96, 1.95)
 	_base_scale = Vector3.ONE * s
-	_base_rot_y_deg = PLAYER_FACING_Y_DEG if team == GameState.TEAM_PLAYER else ENEMY_FACING_Y_DEG
 
 	_is_pegasus = p_creature.def != null and p_creature.def.code == PEGASUS_CODE
 	_is_guard = p_creature.def != null and p_creature.def.code == GUARD_CODE
 	_soft_cel_cfg = SOFT_CEL_CONFIGS.get(p_creature.def.code, {}) if p_creature.def != null else {}
 	if _is_guard:
 		_base_scale *= GUARD_PLAYER_SCALE if team == GameState.TEAM_PLAYER else GUARD_ENEMY_SCALE
-		_base_rot_y_deg = -26.0 if team == GameState.TEAM_PLAYER else ENEMY_FACING_Y_DEG
-	if _is_pegasus:
-		# Mẫu đứng đối xứng. Xoay hàng gần để thấy được mặt, cánh và đuôi.
-		_base_rot_y_deg = -54.0 if team == GameState.TEAM_PLAYER else ENEMY_FACING_Y_DEG
-	if not _soft_cel_cfg.is_empty():
-		_base_rot_y_deg = float(_soft_cel_cfg["player_rot_y"]) if team == GameState.TEAM_PLAYER else ENEMY_FACING_Y_DEG
 	_model_root.scale = _base_scale
-	_model_root.rotation_degrees = Vector3(0.0, _base_rot_y_deg, 0.0)
+	var facing_y_deg := PLAYER_FACING_Y_DEG if team == GameState.TEAM_PLAYER else ENEMY_FACING_Y_DEG
+	_model_root.rotation_degrees = Vector3(0.0, facing_y_deg, 0.0)
 	add_child(_model_root)
 
 	_apply_creature_toon_materials(_model_root, with_outline and not _is_guard)
