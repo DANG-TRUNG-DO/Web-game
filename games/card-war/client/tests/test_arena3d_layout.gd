@@ -101,7 +101,7 @@ func _run() -> void:
 	# 4. Chọn từng bản đồ qua catalog và kiểm tra BattleScene không rơi về greybox.
 	var sess := GameSession.get_or_create()
 	var bs_packed := load("res://scenes/battle/battle_scene.tscn") as PackedScene
-	for code in ["map_candy_3d", "map_gpt_candy_world_3d", "map_meadow_mill_3d", "map_non_song_gam_voc_3d", "map_noel_3d", "map_mario_world_3d"]:
+	for code in ["map_candy_3d", "map_gpt_candy_world_3d", "map_meadow_mill_3d", "map_non_song_gam_voc_3d", "map_noel_3d", "map_mario_world_3d", "map_moon_base_3d"]:
 		var entry := sess.catalog.get_map(code)
 		_assert_true(entry != null and entry.is_3d(), "%s có trong danh sách bản đồ 3D" % code)
 		if entry == null:
@@ -125,9 +125,11 @@ func _run() -> void:
 						continue
 					var center := pad.to_global(Vector3.UP * pad.pad_surface_y)
 					_assert_true(anchor.global_position.is_equal_approx(center), "Tâm ô %s %s %d" % [code, team, i])
-			if code in ["map_gpt_candy_world_3d", "map_meadow_mill_3d", "map_non_song_gam_voc_3d", "map_noel_3d", "map_mario_world_3d"]:
+			if code != "map_candy_3d":
 				_check_connected_lands(map_scene)
 				_check_framing(arena, entry.name)
+			if code == "map_moon_base_3d":
+				_check_moon_base(arena, entry)
 			if code == "map_mario_world_3d":
 				_check_mario_world(arena, entry)
 			if code == "map_noel_3d":
@@ -149,6 +151,28 @@ func _run() -> void:
 
 	print("=== Kết quả Arena 3D Test: %d đạt, %d lỗi ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
+
+
+func _check_moon_base(arena: Arena3DView, entry: BattlefieldMapDef) -> void:
+	var scene := arena._arena_scene
+	_assert_true(entry.is_builtin and not entry.is_default, "Căn Cứ Mặt Trăng là sân tùy chọn")
+	_assert_true(entry.arena3d.get("packUrl") == "/packs/arena3d_moon_base_v1.pck", "Gói riêng của sân Mặt Trăng")
+	var base := scene.get_node_or_null("Props/Background/Observatory") as MeshInstance3D
+	var rover := scene.get_node_or_null("Props/Foreground/Rover_Medium") as MeshInstance3D
+	var stones := scene.get_node_or_null("Props/Foreground/Stones_High") as MeshInstance3D
+	_assert_true(base != null and rover != null and stones != null, "Có đài quan sát, xe thám hiểm và đá")
+	if not base or not rover or not stones:
+		return
+	arena.set_orbit_angles_immediate(180, 14, 1.4)
+	arena.set_quality(ArenaView.QUALITY_LOW)
+	_assert_true(base.visible and not rover.visible and not stones.visible, "Mức thấp giữ đài quan sát")
+	arena.set_quality(ArenaView.QUALITY_MEDIUM)
+	_assert_true(rover.visible and not stones.visible, "Mức vừa thêm xe thám hiểm")
+	arena.set_quality(ArenaView.QUALITY_HIGH)
+	arena.reset_camera()
+	for _frame in 72:
+		scene._process(1.0 / 60.0)
+	_assert_true(stones.visible and is_equal_approx(scene._zoom, 1.0), "Khôi phục đá và zoom mặc định")
 
 
 func _check_mario_world(arena: Arena3DView, entry: BattlefieldMapDef) -> void:

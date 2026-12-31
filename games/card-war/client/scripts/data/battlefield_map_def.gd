@@ -491,4 +491,17 @@ static func create_default_maps() -> Array[BattlefieldMapDef]:
 		"defaultQuality": "HIGH",
 	}
 
-	return [m1, m2, m3, m4, candy_world, meadow_mill, vietnam, noel, mario_world]
+	var moon_base := BattlefieldMapDef.new()
+	moon_base.code = "map_moon_base_3d"
+	moon_base.name = "Căn Cứ Mặt Trăng 3D"
+	moon_base.is_builtin = true
+	moon_base.render_mode = "3D"
+	moon_base.slot_style = "none"
+	moon_base.arena3d = {
+		"scenePath": "res://arena3d/moon_base/moon_base_arena.tscn",
+		"packUrl": "/packs/arena3d_moon_base_v1.pck",
+		"cameraPreset": m4.arena3d.cameraPreset,
+		"defaultQuality": "HIGH",
+	}
+
+	return [m1, m2, m3, m4, candy_world, meadow_mill, vietnam, noel, mario_world, moon_base]
