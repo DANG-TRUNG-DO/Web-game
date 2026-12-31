@@ -101,7 +101,7 @@ func _run() -> void:
 	# 4. Chọn từng bản đồ qua catalog và kiểm tra BattleScene không rơi về greybox.
 	var sess := GameSession.get_or_create()
 	var bs_packed := load("res://scenes/battle/battle_scene.tscn") as PackedScene
-	for code in ["map_candy_3d", "map_gpt_candy_world_3d", "map_meadow_mill_3d", "map_non_song_gam_voc_3d", "map_noel_3d", "map_mario_world_3d", "map_moon_base_3d"]:
+	for code in ["map_candy_3d", "map_gpt_candy_world_3d", "map_meadow_mill_3d", "map_non_song_gam_voc_3d", "map_noel_3d", "map_mario_world_3d", "map_moon_base_3d", "map_jurassic_3d"]:
 		var entry := sess.catalog.get_map(code)
 		_assert_true(entry != null and entry.is_3d(), "%s có trong danh sách bản đồ 3D" % code)
 		if entry == null:
@@ -130,6 +130,8 @@ func _run() -> void:
 				_check_framing(arena, entry.name)
 			if code == "map_moon_base_3d":
 				_check_moon_base(arena, entry)
+			if code == "map_jurassic_3d":
+				_check_jurassic(arena, entry)
 			if code == "map_mario_world_3d":
 				_check_mario_world(arena, entry)
 			if code == "map_noel_3d":
@@ -173,6 +175,27 @@ func _check_moon_base(arena: Arena3DView, entry: BattlefieldMapDef) -> void:
 	for _frame in 72:
 		scene._process(1.0 / 60.0)
 	_assert_true(stones.visible and is_equal_approx(scene._zoom, 1.0), "Khôi phục đá và zoom mặc định")
+
+
+func _check_jurassic(arena: Arena3DView, entry: BattlefieldMapDef) -> void:
+	_assert_true(entry.is_builtin and not entry.is_default, "Kỷ Jura là sân tùy chọn")
+	_assert_true(entry.arena3d.get("packUrl") == "/packs/arena3d_jurassic_v1.pck", "Gói web riêng của Kỷ Jura")
+	var scene := arena._arena_scene
+	var volcano := scene.get_node_or_null("Props/Background/Summit") as MeshInstance3D
+	var flock := scene.get_node_or_null("Props/Background/Flock") as MeshInstance3D
+	var lilies := scene.get_node_or_null("Props/Midground/Lilies") as MeshInstance3D
+	var companion := scene.get_node_or_null("Props/Foreground/Companion/Yoshi") as MeshInstance3D
+	_assert_true(volcano != null and flock != null and lilies != null and companion != null, "Đủ cảnh quan Kỷ Jura")
+	if not volcano or not flock or not lilies or not companion:
+		return
+	arena.set_quality(ArenaView.QUALITY_LOW)
+	_assert_true(volcano.visible and companion.visible and not flock.visible and not lilies.visible, "Giữ núi lửa và Yoshi ở mức thấp")
+	arena.set_quality(ArenaView.QUALITY_MEDIUM)
+	_assert_true(flock.visible and not lilies.visible, "Thằn lằn bay xuất hiện ở mức vừa")
+	arena.set_quality(ArenaView.QUALITY_HIGH)
+	var start := flock.position
+	scene._process(0.25)
+	_assert_true(lilies.visible and not flock.position.is_equal_approx(start), "Khôi phục chi tiết và chuyển động Kỷ Jura")
 
 
 func _check_mario_world(arena: Arena3DView, entry: BattlefieldMapDef) -> void:

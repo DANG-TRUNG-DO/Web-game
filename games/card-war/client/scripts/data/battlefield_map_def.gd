@@ -504,4 +504,17 @@ static func create_default_maps() -> Array[BattlefieldMapDef]:
 		"defaultQuality": "HIGH",
 	}
 
-	return [m1, m2, m3, m4, candy_world, meadow_mill, vietnam, noel, mario_world, moon_base]
+	var jurassic := BattlefieldMapDef.new()
+	jurassic.code = "map_jurassic_3d"
+	jurassic.name = "Kỷ Jura 3D"
+	jurassic.is_builtin = true
+	jurassic.render_mode = "3D"
+	jurassic.slot_style = "none"
+	jurassic.arena3d = {
+		"scenePath": "res://arena3d/jurassic/jurassic_arena.tscn",
+		"packUrl": "/packs/arena3d_jurassic_v1.pck",
+		"cameraPreset": m4.arena3d.cameraPreset,
+		"defaultQuality": "HIGH",
+	}
+
+	return [m1, m2, m3, m4, candy_world, meadow_mill, vietnam, noel, mario_world, moon_base, jurassic]

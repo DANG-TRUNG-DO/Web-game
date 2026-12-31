@@ -1,0 +1,98 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://arena3d/jurassic/jurassic_arena.gd" id="1_arena"]
+[ext_resource type="Shader" path="res://arena3d/jurassic/sky.gdshader" id="2_sky"]
+[ext_resource type="Shader" path="res://arena3d/jurassic/court.gdshader" id="3_court"]
+[ext_resource type="Texture2D" path="res://arena3d/jurassic/visibility.png" id="4_light"]
+[ext_resource type="PackedScene" path="res://arena3d/jurassic/landscape.glb" id="5_landscape"]
+
+[ext_resource type="Shader" path="res://arena3d/jurassic/river.gdshader" id="6_river"]
+
+[ext_resource type="PackedScene" path="res://arena3d/jurassic/yoshi.glb" id="7_yoshi"]
+
+[sub_resource type="ShaderMaterial" id="Water"]
+resource_local_to_scene = true
+shader = ExtResource("6_river")
+shader_parameter/visibility_map = ExtResource("4_light")
+
+[sub_resource type="PlaneMesh" id="River"]
+resource_local_to_scene = true
+material = SubResource("Water")
+size = Vector2(64, 64)
+
+[sub_resource type="ShaderMaterial" id="SkyMaterial"]
+shader = ExtResource("2_sky")
+
+[sub_resource type="Sky" id="Sky"]
+sky_material = SubResource("SkyMaterial")
+
+[sub_resource type="Environment" id="Environment"]
+background_mode = 2
+sky = SubResource("Sky")
+ambient_light_source = 2
+ambient_light_color = Color(0.87, 0.95, 1, 1)
+ambient_light_energy = 0.65
+
+[sub_resource type="ShaderMaterial" id="CourtPaint"]
+resource_local_to_scene = true
+shader = ExtResource("3_court")
+shader_parameter/visibility_map = ExtResource("4_light")
+
+[sub_resource type="PlaneMesh" id="Court"]
+resource_local_to_scene = true
+material = SubResource("CourtPaint")
+size = Vector2(24, 24)
+
+[node name="Jurassic" type="Node3D"]
+script = ExtResource("1_arena")
+creature_ref_height = 2.65
+board_center = Vector3(0, 1.05, 0.2)
+base_camera_distance = 26.0
+
+[node name="CameraRig" type="Node3D" parent="."]
+
+[node name="YawPivot" type="Node3D" parent="CameraRig"]
+
+[node name="PitchPivot" type="Node3D" parent="CameraRig/YawPivot"]
+
+[node name="BattleCamera" type="Camera3D" parent="CameraRig/YawPivot/PitchPivot"]
+current = true
+near = 0.15
+far = 140.0
+
+[node name="Environment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment")
+
+[node name="Sun" type="DirectionalLight3D" parent="Environment"]
+rotation_degrees = Vector3(-55, -57, 0)
+light_color = Color(1, 0.94, 0.84, 1)
+light_energy = 0.95
+directional_shadow_max_distance = 45.0
+
+[node name="Court" type="MeshInstance3D" parent="."]
+mesh = SubResource("Court")
+cast_shadow = 0
+
+[node name="River" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.86, 0)
+mesh = SubResource("River")
+cast_shadow = 0
+
+[node name="LandAnchors" type="Node3D" parent="."]
+
+[node name="LandPads" type="Node3D" parent="."]
+
+[node name="Props" type="Node3D" parent="."]
+
+[node name="Background" type="Node3D" parent="Props"]
+
+[node name="Midground" type="Node3D" parent="Props"]
+
+[node name="Foreground" type="Node3D" parent="Props"]
+
+[node name="Companion" parent="Props/Foreground" instance=ExtResource("7_yoshi")]
+position = Vector3(9.64, 0.015, 8.47)
+rotation_degrees = Vector3(0, -43, 0)
+scale = Vector3(2.41, 2.41, 2.41)
+
+[node name="Landscape" parent="Props" instance=ExtResource("5_landscape")]
