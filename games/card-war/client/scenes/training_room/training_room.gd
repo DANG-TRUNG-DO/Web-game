@@ -197,6 +197,7 @@ func _mount_arena_view(map_def: BattlefieldMapDef) -> void:
 	if map_def != null and map_def.is_3d():
 		var view3d := Arena3DView.new()
 		view3d.enable_pilot_creatures = true
+		view3d.free_camera_enabled = true
 		_arena_view = view3d
 	else:
 		_arena_view = Arena2DView.new()
@@ -380,11 +381,11 @@ func _build_banner_and_inspector() -> void:
 	_hint_label = Label.new()
 	_hint_label.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	_hint_label.offset_left = 14
-	_hint_label.offset_right = 460
+	_hint_label.offset_right = 760
 	_hint_label.offset_top = -34
 	_hint_label.offset_bottom = -12
 	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_hint_label.text = "Chuột phải kéo: Xoay camera | Cuộn chuột: Zoom | Phím R: Reset góc nhìn"
+	_hint_label.text = "WASD/Mũi tên: Bay quanh map | Q/E: Lên/Xuống | Shift: Nhanh | Chuột phải: Xoay 360° | Chuột giữa: Kéo map | Cuộn: Zoom | R: Reset"
 	_hint_label.add_theme_font_size_override("font_size", 11)
 	_hint_label.add_theme_color_override("font_color", Color(0.96, 0.98, 1.0, 0.88))
 	_hint_label.add_theme_color_override("font_outline_color", Color(0.08, 0.06, 0.12))

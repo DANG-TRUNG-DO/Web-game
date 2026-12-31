@@ -16,8 +16,20 @@ const MAX_PITCH_DEG := 52.0
 const MIN_ZOOM := 0.68
 const MAX_ZOOM := 1.40
 
+const FREE_MIN_PITCH_DEG := -12.0
+const FREE_MAX_PITCH_DEG := 85.0
+const FREE_MIN_ZOOM := 0.12
+const FREE_MAX_ZOOM := 3.20
+const FREE_MAX_PAN_RADIUS := 90.0
+const FREE_MIN_HEIGHT := -2.0
+const FREE_MAX_HEIGHT := 35.0
+const PAN_SMOOTH_SPEED := 12.0
+
 const SPRING_SPEED := 8.5
 const ZOOM_SMOOTH_SPEED := 12.0
+
+## Bật chế độ camera tự do di chuyển toàn bộ map (dùng trong Phòng Tập 3D)
+var free_camera_enabled: bool = false
 
 ## Chiều cao chuẩn (đơn vị mét 3D) đại diện cho 1 quái vật đứng trên bệ để tính chiều cao slot trên màn hình
 @export var creature_ref_height: float = 2.35
@@ -39,6 +51,8 @@ var _yaw_deg: float = DEFAULT_YAW_DEG
 var _pitch_deg: float = DEFAULT_PITCH_DEG
 var _zoom: float = DEFAULT_ZOOM
 var _target_zoom: float = DEFAULT_ZOOM
+var _free_pan_offset: Vector3 = Vector3.ZERO
+var _target_pan_offset: Vector3 = Vector3.ZERO
 var _is_orbiting: bool = false
 var _spring_returning: bool = false
 var _quality_tier: int = ArenaView.QUALITY_HIGH
@@ -115,6 +129,12 @@ func _process(delta: float) -> void:
 			_zoom = _target_zoom
 		dirty = true
 
+	if _free_pan_offset.distance_squared_to(_target_pan_offset) > 0.0001:
+		_free_pan_offset = _free_pan_offset.lerp(_target_pan_offset, clampf(delta * PAN_SMOOTH_SPEED, 0.0, 1.0))
+		if _free_pan_offset.distance_squared_to(_target_pan_offset) <= 0.0004:
+			_free_pan_offset = _target_pan_offset
+		dirty = true
+
 	if _shake_amp > 0.001:
 		_shake_time += delta * 36.0
 		_shake_amp = maxf(0.0, _shake_amp - delta * 2.4)
@@ -150,7 +170,7 @@ func _apply_camera_transform() -> void:
 	var shake_off := Vector3.ZERO
 	if _shake_amp > 0.001:
 		shake_off = Vector3(sin(_shake_time * 1.3) * _shake_amp, cos(_shake_time * 1.7) * _shake_amp * 0.6, 0.0)
-	camera_rig.position = board_center + shake_off
+	camera_rig.position = board_center + _free_pan_offset + shake_off
 	yaw_pivot.rotation_degrees = Vector3(0.0, _yaw_deg, 0.0)
 	pitch_pivot.rotation_degrees = Vector3(-_pitch_deg, 0.0, 0.0)
 	battle_camera.position = Vector3(0.0, 0.0, base_camera_distance * _zoom)
@@ -167,24 +187,55 @@ func orbit_drag(delta_px: Vector2) -> void:
 	_spring_returning = false
 	# Cho phép xoay tự do 360 độ quanh bản đồ
 	_yaw_deg = wrapf(_yaw_deg - delta_px.x * 0.24, -180.0, 180.0)
-	_pitch_deg = clampf(_pitch_deg + delta_px.y * 0.14, MIN_PITCH_DEG, MAX_PITCH_DEG)
+	var min_p := FREE_MIN_PITCH_DEG if free_camera_enabled else MIN_PITCH_DEG
+	var max_p := FREE_MAX_PITCH_DEG if free_camera_enabled else MAX_PITCH_DEG
+	_pitch_deg = clampf(_pitch_deg + delta_px.y * 0.14, min_p, max_p)
 	_apply_camera_transform()
 	camera_changed.emit()
 
 
 func end_orbit_drag() -> void:
 	_is_orbiting = false
-	_spring_returning = true
+	if not free_camera_enabled:
+		_spring_returning = true
+
+
+func pan_free_camera(local_move: Vector3) -> void:
+	if not free_camera_enabled:
+		return
+	var yaw_rad := deg_to_rad(_yaw_deg)
+	var forward := Vector3(-sin(yaw_rad), 0.0, -cos(yaw_rad))
+	var right := Vector3(cos(yaw_rad), 0.0, -sin(yaw_rad))
+	var delta_world := right * local_move.x + Vector3.UP * local_move.y + forward * local_move.z
+	_target_pan_offset += delta_world
+	var horiz := Vector2(_target_pan_offset.x, _target_pan_offset.z)
+	if horiz.length() > FREE_MAX_PAN_RADIUS:
+		horiz = horiz.normalized() * FREE_MAX_PAN_RADIUS
+		_target_pan_offset.x = horiz.x
+		_target_pan_offset.z = horiz.y
+	_target_pan_offset.y = clampf(_target_pan_offset.y, FREE_MIN_HEIGHT, FREE_MAX_HEIGHT)
+
+
+func pan_drag(delta_px: Vector2) -> void:
+	if not free_camera_enabled:
+		return
+	var pan_scale := maxf(0.012, 0.022 * _zoom)
+	pan_free_camera(Vector3(-delta_px.x * pan_scale, 0.0, delta_px.y * pan_scale))
 
 
 func adjust_zoom(step: float) -> void:
-	_target_zoom = clampf(_target_zoom + step, MIN_ZOOM, MAX_ZOOM)
+	if free_camera_enabled:
+		var scaled_step := step * maxf(0.45, _target_zoom)
+		_target_zoom = clampf(_target_zoom + scaled_step, FREE_MIN_ZOOM, FREE_MAX_ZOOM)
+	else:
+		_target_zoom = clampf(_target_zoom + step, MIN_ZOOM, MAX_ZOOM)
 
 
 func reset_camera() -> void:
 	_is_orbiting = false
 	_spring_returning = true
 	_target_zoom = DEFAULT_ZOOM
+	_target_pan_offset = Vector3.ZERO
 
 
 func set_orbit_angles_immediate(yaw_deg: float, pitch_deg: float, zoom_val: float) -> void:

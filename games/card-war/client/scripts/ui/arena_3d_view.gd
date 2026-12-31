@@ -8,6 +8,8 @@ extends ArenaView
 
 ## Chỉ bật các mẫu 3D chưa phát hành trên sân thử nghiệm.
 var enable_pilot_creatures := false
+## Cho phép camera bay/di chuyển tự do trên toàn bộ bản đồ (Phòng Tập 3D).
+var free_camera_enabled := false
 
 var _vp_container: SubViewportContainer = null
 var _vp_display: TextureRect = null
@@ -24,6 +26,7 @@ var _quality_btn: Button = null
 var _reset_btn: Button = null
 
 var _is_rmb_dragging: bool = false
+var _is_mmb_dragging: bool = false
 var _last_vp_size: Vector2 = Vector2.ZERO
 var _last_render_size: Vector2i = Vector2i.ZERO
 var _low_fps_accum: float = 0.0
@@ -190,6 +193,7 @@ func _load_arena_scene(target_path: String = "") -> void:
 		inst.queue_free()
 		return
 	_viewport.add_child(_arena_scene)
+	_arena_scene.free_camera_enabled = free_camera_enabled
 	_arena_scene.camera_changed.connect(_on_camera_changed)
 	_arena_scene.apply_quality_tier(quality_tier)
 	_needs_reproject = true
@@ -298,7 +302,32 @@ func _on_camera_changed() -> void:
 	_update_zoom_hud()
 
 
+func _is_text_input_focused() -> bool:
+	var vp := get_viewport()
+	if vp == null:
+		return false
+	var owner := vp.gui_get_focus_owner()
+	return owner is LineEdit or owner is TextEdit
+
+
 func _process(delta: float) -> void:
+	if _arena_scene != null and free_camera_enabled and is_visible_in_tree() and not _is_text_input_focused():
+		var move := Vector3.ZERO
+		if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
+			move.z += 1.0
+		if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
+			move.z -= 1.0
+		if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+			move.x += 1.0
+		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
+			move.x -= 1.0
+		if Input.is_key_pressed(KEY_E) or Input.is_key_pressed(KEY_SPACE):
+			move.y += 1.0
+		if Input.is_key_pressed(KEY_Q) or Input.is_key_pressed(KEY_CTRL):
+			move.y -= 1.0
+		if move.length_squared() > 0.001:
+			var speed := 14.0 * (2.4 if Input.is_key_pressed(KEY_SHIFT) else 1.0)
+			_arena_scene.pan_free_camera(move.normalized() * speed * delta)
 	if _arena_scene != null and size.x > 4.0 and size.y > 4.0:
 		if _sync_viewport_resolution():
 			_needs_reproject = true
@@ -330,18 +359,26 @@ func _input(event: InputEvent) -> void:
 				if _is_rmb_dragging:
 					_is_rmb_dragging = false
 					_arena_scene.end_orbit_drag()
+		elif mb.button_index == MOUSE_BUTTON_MIDDLE and free_camera_enabled:
+			_is_mmb_dragging = mb.pressed
 		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
 			_arena_scene.adjust_zoom(-0.06)
 			_update_zoom_hud()
 		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			_arena_scene.adjust_zoom(0.06)
 			_update_zoom_hud()
-	elif event is InputEventMouseMotion and _is_rmb_dragging:
+	elif event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
-		_arena_scene.orbit_drag(mm.relative)
+		if _is_mmb_dragging and free_camera_enabled:
+			_arena_scene.pan_drag(mm.relative)
+		elif _is_rmb_dragging:
+			if free_camera_enabled and Input.is_key_pressed(KEY_SHIFT):
+				_arena_scene.pan_drag(mm.relative)
+			else:
+				_arena_scene.orbit_drag(mm.relative)
 	elif event is InputEventKey:
 		var k := event as InputEventKey
-		if k.pressed and not k.echo and k.keycode == KEY_R:
+		if k.pressed and not k.echo and k.keycode == KEY_R and not _is_text_input_focused():
 			reset_camera()
 
 
@@ -398,6 +435,11 @@ func _reproject_all_slots() -> void:
 			var key := "%s_%d" % [team, i]
 			var anchor := _arena_scene.get_anchor(team, i)
 			if anchor == null:
+				continue
+			if cam.is_position_behind(anchor.global_position):
+				_cached_rects[key] = Rect2(Vector2(-2000.0, -2000.0), Vector2(1.0, 1.0))
+				_cached_polys[key] = PackedVector2Array()
+				_cached_scales[key] = 0.01
 				continue
 			var foot_vp := cam.unproject_position(anchor.global_position) * vp_to_ui
 			var head_vp := cam.unproject_position(anchor.global_position + Vector3.UP * _arena_scene.creature_ref_height) * vp_to_ui

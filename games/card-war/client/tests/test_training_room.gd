@@ -29,7 +29,22 @@ func _initialize() -> void:
 	_check(room._arena_view != null, "TrainingRoom khởi tạo ArenaView")
 	_check(room._arena_view is Arena3DView, "Mặc định chọn bản đồ 3D cho Phòng Tập")
 	if room._arena_view is Arena3DView:
-		_check((room._arena_view as Arena3DView).enable_pilot_creatures, "Bật enable_pilot_creatures để test mọi mẫu 3D")
+		var view3d := room._arena_view as Arena3DView
+		_check(view3d.enable_pilot_creatures, "Bật enable_pilot_creatures để test mọi mẫu 3D")
+		_check(view3d.free_camera_enabled, "Bật free_camera_enabled để di chuyển tự do trên toàn bộ map")
+		var arena_scene: Arena3DSceneBase = view3d._arena_scene
+		_check(arena_scene != null and arena_scene.free_camera_enabled, "Arena3DSceneBase nhận cờ free_camera_enabled")
+		if arena_scene != null:
+			# Test di chuyển tự do (pan), xoay không tự bật lại, và zoom rộng
+			arena_scene.pan_free_camera(Vector3(12.0, 5.0, -8.0))
+			_check(arena_scene._target_pan_offset.length() > 10.0, "Di chuyển camera tự do trên map thành công")
+			arena_scene.orbit_drag(Vector2(100.0, 40.0))
+			arena_scene.end_orbit_drag()
+			_check(not arena_scene._spring_returning, "Xoay góc nhìn trong Phòng Tập giữ nguyên góc (không tự bật về mặc định)")
+			arena_scene.adjust_zoom(-0.6)
+			_check(arena_scene._target_zoom < Arena3DSceneBase.MIN_ZOOM, "Zoom cận cảnh sâu hơn giới hạn trận thường")
+			arena_scene.reset_camera()
+			_check(arena_scene._target_pan_offset == Vector3.ZERO, "Reset camera đưa vị trí về tâm sân")
 
 	var catalog: CatalogData = room._catalog
 	var all_count := catalog.get_all_card_codes().size()
