@@ -2112,7 +2112,7 @@
 			"baseHp": 51,
 			"code": "custom_candy_rongphuongdong_unit",
 			"faction": "KẸO",
-			"modelScaleLevel": 20,
+			"modelScaleLevel": 40,
 			"name": "Rồng Phương Đông",
 			"passiveCode": "NONE",
 			"passiveDescription": "",

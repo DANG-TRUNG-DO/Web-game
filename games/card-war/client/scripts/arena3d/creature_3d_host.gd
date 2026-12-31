@@ -15,6 +15,7 @@ const MINTBIRD_CODE := "custom_candy_mintbird_unit"
 const SUNBIRD_CODE := "custom_candy_sunbird_unit"
 const CHIMXANH_CODE := "custom_candy_chimxanh_unit"
 const SWABLU_FEMALE_CODE := "custom_candy_swablu_female_unit"
+const EASTERN_DRAGON_CODE := "custom_candy_rongphuongdong_unit"
 const RELEASED_CODES := [
 	PEGASUS_CODE,
 	GUARD_CODE,
@@ -26,10 +27,17 @@ const RELEASED_CODES := [
 	SUNBIRD_CODE,
 	CHIMXANH_CODE,
 	SWABLU_FEMALE_CODE,
+	EASTERN_DRAGON_CODE,
 ]
 ## Cấu hình Hướng C (bóng mềm + viền màu mảnh) dùng chung cho nhóm quái thú Kẹo dựng mới.
 const SWABLU_CONFIG := {"footprint_radius": 0.20, "outline_width": 0.0031}
 const SOFT_CEL_CONFIGS := {
+	EASTERN_DRAGON_CODE: {
+		# Xoay thân để thấy đường cong cổ và đuôi. Khi cắn, đầu quay về ô đối diện.
+		"stance_yaw": -43.0, "player_depth": -0.09,
+		"footprint_radius": 0.38, "outline_width": 0.0021,
+		"shading": {"transition": 0.058, "sheen": 0.065, "rim_strength": 0.36},
+	},
 	SWABLU_CODE: SWABLU_CONFIG,
 	GOLDEN_SWABLU_CODE: SWABLU_CONFIG,
 	ROWLET_CODE: {
@@ -103,6 +111,7 @@ func setup(p_creature: CreatureInstance, p_model_path: String, with_outline: boo
 		_base_scale *= GUARD_PLAYER_SCALE if team == GameState.TEAM_PLAYER else GUARD_ENEMY_SCALE
 	_model_root.scale = _base_scale
 	var facing_y_deg := PLAYER_FACING_Y_DEG if team == GameState.TEAM_PLAYER else ENEMY_FACING_Y_DEG
+	facing_y_deg += float(_soft_cel_cfg.get("stance_yaw", 0.0))
 	_model_root.rotation_degrees = Vector3(0.0, facing_y_deg, 0.0)
 	add_child(_model_root)
 
@@ -135,6 +144,8 @@ func get_pad_depth_offset() -> float:
 	# Đứng giữa ô để chóp kẹo không che chỉ số của quân phía sau.
 	if _is_guard and team == GameState.TEAM_PLAYER:
 		return 0.0
+	if team == GameState.TEAM_PLAYER and _soft_cel_cfg.has("player_depth"):
+		return float(_soft_cel_cfg["player_depth"]) * _base_scale.x
 	return -get_footprint_radius()
 
 

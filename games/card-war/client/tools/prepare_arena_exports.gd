@@ -35,6 +35,7 @@ func _init() -> void:
 		"sunbird.glb",
 		"chimxanh.glb",
 		"swablu_female.glb",
+		"rongphuongdong.glb",
 	]
 	if blanket >= 0:
 		filters.remove_at(blanket)
