@@ -224,6 +224,14 @@ func _build_ui() -> void:
 	action_row.add_theme_constant_override("separation", 8)
 	header_vbox.add_child(action_row)
 
+	var training_btn := Button.new()
+	training_btn.text = "Phòng Tập 3D"
+	training_btn.tooltip_text = "Thử mô hình 3D trên sân — thả bất kì lá bài nào không cần hi sinh"
+	training_btn.custom_minimum_size = Vector2(132, 32)
+	CartoonUITheme.style_small_button(training_btn, "green", "play", 14)
+	training_btn.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/training_room/training_room.tscn"))
+	action_row.add_child(training_btn)
+
 	var dict_btn := Button.new()
 	dict_btn.text = "Từ Điển"
 	dict_btn.custom_minimum_size = Vector2(108, 32)
@@ -329,6 +337,14 @@ func _build_stages_tab() -> Control:
 	)
 	intro_row.add_child(_map_selector_opt)
 	_refresh_map_selector()
+
+	var stage_training_btn := Button.new()
+	stage_training_btn.text = "Phòng Tập 3D"
+	stage_training_btn.tooltip_text = "Vào sân tập test mô hình 3D — thả mọi lá bài không cần hi sinh"
+	stage_training_btn.custom_minimum_size = Vector2(136, 32)
+	CartoonUITheme.style_small_button(stage_training_btn, "green", "play", 13)
+	stage_training_btn.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/training_room/training_room.tscn"))
+	intro_row.add_child(stage_training_btn)
 
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 18)
