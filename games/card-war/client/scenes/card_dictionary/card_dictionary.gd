@@ -11,6 +11,7 @@ extends Control
 var _session: GameSession
 var _selected_card_code: String = ""
 var _detail_mode: String = "CARD" # "CARD" | "MODEL"
+var _prefer_2d_model: bool = false
 
 var _count_lbl: Label
 var _search_edit: LineEdit
@@ -219,7 +220,7 @@ func _build_ui() -> void:
 	detail_vbox.add_child(pv_center)
 
 	_detail_preview_holder = Control.new()
-	_detail_preview_holder.custom_minimum_size = Vector2(202, 282)
+	_detail_preview_holder.custom_minimum_size = Vector2(288, 282)
 	pv_center.add_child(_detail_preview_holder)
 
 	_detail_info_rtl = RichTextLabel.new()
@@ -373,39 +374,75 @@ func _refresh_detail_panel() -> void:
 
 	_detail_edit_btn.disabled = false
 	var cdef: CreatureDef = _session.catalog.get_creature(card.creature_code) if card.is_creature_card() else null
+	var model_3d_path := cdef.resolve_model_3d_path() if cdef != null else ""
+	var has_3d := not model_3d_path.is_empty() and ResourceLoader.exists(model_3d_path)
 	_detail_mode_model_btn.visible = card.is_creature_card()
+	_detail_mode_model_btn.text = "Model 3D" if has_3d else "Model Trên Sân"
 	if not card.is_creature_card():
 		_detail_mode = "CARD"
 	CartoonUITheme.style_button(_detail_mode_card_btn, "sun" if _detail_mode == "CARD" else "paper")
 	CartoonUITheme.style_button(_detail_mode_model_btn, "sun" if _detail_mode == "MODEL" else "paper")
 
 	if _detail_mode == "MODEL" and cdef != null:
-		var arena_bg := Panel.new()
-		arena_bg.position = Vector2(-4, 42)
-		arena_bg.size = Vector2(210, 190)
-		var st := StyleBoxFlat.new()
-		st.bg_color = Color(0.20, 0.44, 0.28, 1.0)
-		st.border_width_left = 3
-		st.border_width_top = 3
-		st.border_width_right = 3
-		st.border_width_bottom = 3
-		st.border_color = Color(0.36, 0.88, 0.50)
-		st.corner_radius_top_left = 12
-		st.corner_radius_top_right = 12
-		st.corner_radius_bottom_left = 12
-		st.corner_radius_bottom_right = 12
-		arena_bg.add_theme_stylebox_override("panel", st)
-		_detail_preview_holder.add_child(arena_bg)
+		if has_3d and not _prefer_2d_model:
+			var pv3d := Creature3DPreview.new()
+			pv3d.position = Vector2(0, 7)
+			pv3d.size = Vector2(288, 268)
+			_detail_preview_holder.add_child(pv3d)
+			pv3d.setup_creature(cdef, model_3d_path)
 
-		var host := CreatureModelHost.new()
-		var mf := cdef.get_model_scale_factor()
-		var y_drop := (1.0 - mf) * 28.0
-		host.position = Vector2(105, 96 + y_drop)
-		host.scale = Vector2(1.22 * mf, 1.22 * mf)
-		arena_bg.add_child(host)
-		host.setup(cdef.sprite_key, cdef.faction, 1.0, cdef.artwork_path)
+			var to_2d_btn := Button.new()
+			to_2d_btn.text = "2D"
+			to_2d_btn.tooltip_text = "Chuyển sang xem ảnh 2D trên sân"
+			to_2d_btn.position = Vector2(240, 14)
+			to_2d_btn.custom_minimum_size = Vector2(40, 26)
+			CartoonUITheme.style_button(to_2d_btn, "paper")
+			to_2d_btn.pressed.connect(func():
+				_prefer_2d_model = true
+				_refresh_detail_panel()
+			)
+			_detail_preview_holder.add_child(to_2d_btn)
+		else:
+			var arena_bg := Panel.new()
+			arena_bg.position = Vector2(39, 42)
+			arena_bg.size = Vector2(210, 190)
+			var st := StyleBoxFlat.new()
+			st.bg_color = Color(0.20, 0.44, 0.28, 1.0)
+			st.border_width_left = 3
+			st.border_width_top = 3
+			st.border_width_right = 3
+			st.border_width_bottom = 3
+			st.border_color = Color(0.36, 0.88, 0.50)
+			st.corner_radius_top_left = 12
+			st.corner_radius_top_right = 12
+			st.corner_radius_bottom_left = 12
+			st.corner_radius_bottom_right = 12
+			arena_bg.add_theme_stylebox_override("panel", st)
+			_detail_preview_holder.add_child(arena_bg)
+
+			var host := CreatureModelHost.new()
+			var mf := cdef.get_model_scale_factor()
+			var y_drop := (1.0 - mf) * 28.0
+			host.position = Vector2(105, 96 + y_drop)
+			host.scale = Vector2(1.22 * mf, 1.22 * mf)
+			arena_bg.add_child(host)
+			host.setup(cdef.sprite_key, cdef.faction, 1.0, cdef.artwork_path)
+
+			if has_3d:
+				var to_3d_btn := Button.new()
+				to_3d_btn.text = "3D"
+				to_3d_btn.tooltip_text = "Chuyển sang xem Model 3D"
+				to_3d_btn.position = Vector2(201, 48)
+				to_3d_btn.custom_minimum_size = Vector2(40, 26)
+				CartoonUITheme.style_button(to_3d_btn, "sun")
+				to_3d_btn.pressed.connect(func():
+					_prefer_2d_model = false
+					_refresh_detail_panel()
+				)
+				_detail_preview_holder.add_child(to_3d_btn)
 	else:
 		var big_card := CardUI.new()
+		big_card.position = Vector2(43, 0)
 		_detail_preview_holder.add_child(big_card)
 		big_card.setup(0, card, true, false, _session.catalog)
 		big_card.set_display_scale(1.44, false, false)

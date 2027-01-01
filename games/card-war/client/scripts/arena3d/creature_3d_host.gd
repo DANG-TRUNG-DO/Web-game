@@ -2,7 +2,7 @@ class_name Creature3DHost
 extends Node3D
 
 ## Trình nạp & điều khiển Model 3D có xương (Armature + AnimationPlayer) cho Quái Vật đứng trực tiếp trên bệ 3D.
-## Mỗi lá bài có file .glb riêng với 6 clip animation độc lập theo hình dáng (Idle, Attack, Skill, Hit, Summon, Death).
+## Mỗi lá có GLB riêng với các clip Idle, Attack, Skill, Buff, Hit, Summon và Death.
 
 const SHADER_CREATURE_TOON := preload("res://arena3d/creatures/shaders/creature_toon_3d.gdshader")
 const PEGASUS_CODE := "custom_candy_pegasus_unit"
@@ -15,6 +15,11 @@ const MINTBIRD_CODE := "custom_candy_mintbird_unit"
 const SUNBIRD_CODE := "custom_candy_sunbird_unit"
 const CHIMXANH_CODE := "custom_candy_chimxanh_unit"
 const SWABLU_FEMALE_CODE := "custom_candy_swablu_female_unit"
+const WALL_CODE := "custom_candy_wall_unit"
+const SHEEP_CODE := "custom_candy_cuu_unit"
+const BEAR_CODE := "custom_candy_gau_banh_unit"
+const TURTLE_CODE := "custom_candy_rua_kem_unit"
+const PHOENIX_CODE := "custom_candy_phuong_hoang_unit"
 const EASTERN_DRAGON_CODE := "custom_candy_rongphuongdong_unit"
 const RELEASED_CODES := [
 	PEGASUS_CODE,
@@ -27,11 +32,60 @@ const RELEASED_CODES := [
 	SUNBIRD_CODE,
 	CHIMXANH_CODE,
 	SWABLU_FEMALE_CODE,
+	WALL_CODE,
+	SHEEP_CODE,
+	BEAR_CODE,
+	TURTLE_CODE,
+	PHOENIX_CODE,
 	EASTERN_DRAGON_CODE,
+	# 37 mẫu hệ Kẹo dựng tĩnh (1★..4★)
+	"custom_candy_tree_unit",
+	"custom_candy_calongden_unit",
+	"custom_candy_demon_unit",
+	"custom_candy_gentleman_unit",
+	"custom_candy_horse_unit",
+	"custom_candy_nhim_unit",
+	"custom_candy_nongdan_unit",
+	"custom_candy_sen_unit",
+	"custom_candy_tho_ren_unit",
+	"custom_candy_vetkeodeo_unit",
+	"custom_candy_xelan_unit",
+	"custom_candy_dragonfly_unit",
+	"custom_candy_mantis_unit",
+	"custom_candy_red_worm_unit",
+	"custom_candy_gau_tuyet_unit",
+	"custom_candy_lion_unit",
+	"custom_candy_maybankeo_unit",
+	"custom_candy_rhino_unit",
+	"custom_candy_rong_unit",
+	"custom_candy_sillypegasus_unit",
+	"custom_candy_camapkem_unit",
+	"custom_candy_dragon_unit",
+	"custom_candy_whale_unit",
+	"custom_candy_khunglonggai_unit",
+	"custom_candy_quaivathonhop_unit",
+	"custom_candy_sillyhydra_unit",
+	"custom_candy_cavoikem_unit",
+	"custom_candy_elephant_unit",
+	"custom_candy_griffin_unit",
+	"custom_candy_hydra_unit",
+	"custom_candy_rua_ca_sau_unit",
+	"custom_candy_trau_unit",
+	"custom_candy_t_rex_unit",
+	"custom_candy_khunglong3sung_unit",
+	"custom_candy_sieukhonglo_unit",
+	"custom_candy_sillykhonglo_unit",
+	"custom_candy_titanquechan_unit",
 ]
 ## Cấu hình Hướng C (bóng mềm + viền màu mảnh) dùng chung cho nhóm quái thú Kẹo dựng mới.
 const SWABLU_CONFIG := {"footprint_radius": 0.20, "outline_width": 0.0031}
+const CANDY_SHADING := {"transition": 0.098, "sheen": 0.075, "rim_strength": 0.47}
 const SOFT_CEL_CONFIGS := {
+	WALL_CODE: {"footprint_radius": 0.32, "outline_width": 0.00265, "shading": CANDY_SHADING},
+	SHEEP_CODE: {"footprint_radius": 0.31, "outline_width": 0.00265, "shading": CANDY_SHADING},
+	BEAR_CODE: {"footprint_radius": 0.21, "outline_width": 0.00265, "shading": CANDY_SHADING},
+	TURTLE_CODE: {"footprint_radius": 0.37, "outline_width": 0.00265, "shading": CANDY_SHADING},
+	PHOENIX_CODE: {"footprint_radius": 0.47, "outline_width": 0.00265, "shading": CANDY_SHADING},
 	EASTERN_DRAGON_CODE: {
 		# Xoay thân để thấy đường cong cổ và đuôi. Khi cắn, đầu quay về ô đối diện.
 		"stance_yaw": -43.0, "player_depth": -0.09,
@@ -49,6 +103,47 @@ const SOFT_CEL_CONFIGS := {
 	SUNBIRD_CODE: SWABLU_CONFIG,
 	CHIMXANH_CODE: {"footprint_radius": 0.18, "outline_width": 0.0024},
 	SWABLU_FEMALE_CODE: SWABLU_CONFIG,
+	# 1★ Thường
+	"custom_candy_tree_unit": {"footprint_radius": 0.38, "outline_width": 0.0024, "shading": CANDY_SHADING},
+	"custom_candy_calongden_unit": {"footprint_radius": 0.28, "outline_width": 0.0024, "shading": CANDY_SHADING},
+	"custom_candy_demon_unit": {"footprint_radius": 0.36, "outline_width": 0.0024, "shading": CANDY_SHADING},
+	"custom_candy_gentleman_unit": {"footprint_radius": 0.26, "outline_width": 0.0024, "shading": CANDY_SHADING},
+	"custom_candy_horse_unit": {"footprint_radius": 0.34, "outline_width": 0.0024, "shading": CANDY_SHADING},
+	"custom_candy_nhim_unit": {"footprint_radius": 0.28, "outline_width": 0.0024, "shading": CANDY_SHADING},
+	"custom_candy_nongdan_unit": {"footprint_radius": 0.26, "outline_width": 0.0024, "shading": CANDY_SHADING},
+	"custom_candy_sen_unit": {"footprint_radius": 0.34, "outline_width": 0.0024, "shading": CANDY_SHADING},
+	"custom_candy_tho_ren_unit": {"footprint_radius": 0.32, "outline_width": 0.0024, "shading": CANDY_SHADING},
+	"custom_candy_vetkeodeo_unit": {"footprint_radius": 0.36, "outline_width": 0.0024, "shading": CANDY_SHADING},
+	"custom_candy_xelan_unit": {"footprint_radius": 0.34, "outline_width": 0.0024, "shading": CANDY_SHADING},
+	"custom_candy_dragonfly_unit": {"footprint_radius": 0.30, "outline_width": 0.0024, "shading": CANDY_SHADING},
+	"custom_candy_mantis_unit": {"footprint_radius": 0.30, "outline_width": 0.0024, "shading": CANDY_SHADING},
+	"custom_candy_red_worm_unit": {"footprint_radius": 0.34, "outline_width": 0.0024, "shading": CANDY_SHADING},
+	# 2★ Hiếm
+	"custom_candy_gau_tuyet_unit": {"footprint_radius": 0.40, "outline_width": 0.0024, "shading": CANDY_SHADING},
+	"custom_candy_lion_unit": {"footprint_radius": 0.45, "outline_width": 0.0024, "shading": CANDY_SHADING},
+	"custom_candy_maybankeo_unit": {"footprint_radius": 0.36, "outline_width": 0.0024, "shading": CANDY_SHADING},
+	"custom_candy_rhino_unit": {"footprint_radius": 0.40, "outline_width": 0.0024, "shading": CANDY_SHADING},
+	"custom_candy_rong_unit": {"footprint_radius": 0.38, "outline_width": 0.0024, "shading": CANDY_SHADING},
+	"custom_candy_sillypegasus_unit": {"footprint_radius": 0.38, "outline_width": 0.0024, "shading": CANDY_SHADING},
+	"custom_candy_camapkem_unit": {"footprint_radius": 0.42, "outline_width": 0.0024, "shading": CANDY_SHADING},
+	"custom_candy_dragon_unit": {"footprint_radius": 0.34, "outline_width": 0.0024, "shading": CANDY_SHADING},
+	"custom_candy_whale_unit": {"footprint_radius": 0.46, "outline_width": 0.0024, "shading": CANDY_SHADING},
+	# 3★ Sử Thi
+	"custom_candy_khunglonggai_unit": {"footprint_radius": 0.58, "outline_width": 0.0024, "shading": CANDY_SHADING},
+	"custom_candy_quaivathonhop_unit": {"footprint_radius": 0.38, "outline_width": 0.0024, "shading": CANDY_SHADING},
+	"custom_candy_sillyhydra_unit": {"footprint_radius": 0.46, "outline_width": 0.0024, "shading": CANDY_SHADING},
+	"custom_candy_cavoikem_unit": {"footprint_radius": 0.48, "outline_width": 0.0024, "shading": CANDY_SHADING},
+	"custom_candy_elephant_unit": {"footprint_radius": 0.46, "outline_width": 0.0024, "shading": CANDY_SHADING},
+	"custom_candy_griffin_unit": {"footprint_radius": 0.46, "outline_width": 0.0024, "shading": CANDY_SHADING},
+	"custom_candy_hydra_unit": {"footprint_radius": 0.48, "outline_width": 0.0024, "shading": CANDY_SHADING},
+	"custom_candy_rua_ca_sau_unit": {"footprint_radius": 0.60, "outline_width": 0.0024, "shading": CANDY_SHADING},
+	"custom_candy_trau_unit": {"footprint_radius": 0.46, "outline_width": 0.0024, "shading": CANDY_SHADING},
+	# 4★ Huyền Thoại
+	"custom_candy_t_rex_unit": {"footprint_radius": 0.46, "outline_width": 0.0024, "shading": CANDY_SHADING},
+	"custom_candy_khunglong3sung_unit": {"footprint_radius": 0.58, "outline_width": 0.0024, "shading": CANDY_SHADING},
+	"custom_candy_sieukhonglo_unit": {"footprint_radius": 0.56, "outline_width": 0.0024, "shading": CANDY_SHADING},
+	"custom_candy_sillykhonglo_unit": {"footprint_radius": 0.42, "outline_width": 0.0024, "shading": CANDY_SHADING},
+	"custom_candy_titanquechan_unit": {"footprint_radius": 0.28, "outline_width": 0.0024, "shading": CANDY_SHADING},
 }
 const SHADER_PEGASUS := preload("res://arena3d/creatures/shaders/pegasus.gdshader")
 const SHADER_GUARD := preload("res://arena3d/creatures/shaders/sieulinhgac.gdshader")
@@ -62,6 +157,7 @@ const PLAYER_FACING_Y_DEG := 180.0
 # Hàng xa cần bù phối cảnh. Hàng gần chừa chỗ cho chỉ số của ô đối diện.
 const GUARD_PLAYER_SCALE := 1.22
 const GUARD_ENEMY_SCALE := 1.40
+const EASTERN_DRAGON_SCALE := 2.0
 
 var creature_id: String = ""
 var team: String = GameState.TEAM_PLAYER
@@ -109,6 +205,8 @@ func setup(p_creature: CreatureInstance, p_model_path: String, with_outline: boo
 	_soft_cel_cfg = SOFT_CEL_CONFIGS.get(p_creature.def.code, {}) if p_creature.def != null else {}
 	if _is_guard:
 		_base_scale *= GUARD_PLAYER_SCALE if team == GameState.TEAM_PLAYER else GUARD_ENEMY_SCALE
+	elif p_creature.def != null and p_creature.def.code == EASTERN_DRAGON_CODE:
+		_base_scale *= EASTERN_DRAGON_SCALE
 	_model_root.scale = _base_scale
 	var facing_y_deg := PLAYER_FACING_Y_DEG if team == GameState.TEAM_PLAYER else ENEMY_FACING_Y_DEG
 	facing_y_deg += float(_soft_cel_cfg.get("stance_yaw", 0.0))

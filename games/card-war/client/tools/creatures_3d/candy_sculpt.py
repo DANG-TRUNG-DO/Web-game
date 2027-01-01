@@ -308,6 +308,94 @@ class Candy:
                 )
         return bone
 
+    def ring(self, center, major_r, minor_r, c, bone="Root", rot=None, n=20, m=10, uv=None):
+        """Smooth torus ring in local XY plane (can be rotated with rot)."""
+        center = V(center)
+        rows = []
+        for a in angles(n):
+            ca, sa = cos(a), sin(a)
+            row = []
+            for b in angles(m):
+                cb, sb = cos(b), sin(b)
+                r = major_r + minor_r * cb
+                q = V((r * ca, r * sa, minor_r * sb))
+                p = center + (rot @ q if rot else q)
+                col = c(V((ca, sa, sb))) if callable(c) else c
+                row.append(self.point(p, col, bone, uv(q) if uv else (0.5, 0.07)))
+            rows.append(row)
+        self.loft(rows, loop=True)
+
+    def cone(self, base, tip, r_base, r_tip, c, bone="Root", n=14, steps=1):
+        """Tapered cone / horn / spike from base to tip."""
+        base, tip = V(base), V(tip)
+        pts = [base.lerp(tip, i / max(1, steps)) for i in range(steps + 1)]
+        radii = [r_base + (r_tip - r_base) * (i / max(1, steps)) for i in range(steps + 1)]
+        self.tube(pts, radii, c, bone, n=n)
+
+    def disc(self, center, rx, ry, thickness, c, bone="Root", rot=None, n=18, uv=None):
+        """Bevelled flat wafer/lollipop/coin disc."""
+        center = V(center)
+        h = thickness * 0.5
+        rows = []
+        for s_r, z in [(0.82, -h), (1.0, -h * 0.55), (1.0, h * 0.55), (0.82, h)]:
+            row = []
+            for a in angles(n):
+                q = V((rx * s_r * cos(a), ry * s_r * sin(a), z))
+                p = center + (rot @ q if rot else q)
+                col = c(q) if callable(c) else c
+                row.append(self.point(p, col, bone, uv(q) if uv else (0.5, 0.07)))
+            rows.append(row)
+        self.loft(rows)
+
+    def finish_static(self, ground=True, target_height=None):
+        """Export a clean static vertex-coloured GLB (no animation clips)."""
+        if self.pts:
+            zs = [p.z for p in self.pts]
+            min_z, max_z = min(zs), max(zs)
+            if ground and abs(min_z) > 1e-5:
+                shift = V((0, 0, -min_z))
+                self.pts = [p + shift for p in self.pts]
+                max_z -= min_z
+            if target_height is not None and max_z > 1e-5:
+                scale = (target_height * self.unit) / max_z
+                self.pts = [p * scale for p in self.pts]
+
+        mesh = bpy.data.meshes.new(self.name + "Skin")
+        mesh.from_pydata(self.pts, [], self.faces)
+        bm = bmesh.new()
+        bm.from_mesh(mesh)
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+        bm.to_mesh(mesh)
+        bm.free()
+        mesh.polygons.foreach_set("use_smooth", np.ones(len(mesh.polygons), dtype=bool))
+        mesh.set_sharp_from_angle(angle=radians(68))
+        mesh.update()
+        mesh.calc_loop_triangles()
+        self._material(mesh)
+        obj = bpy.data.objects.new(self.name + "Mesh", mesh)
+        bpy.context.collection.objects.link(obj)
+        if len(mesh.loop_triangles) > self.triangle_budget:
+            reduce = obj.modifiers.new("Arena mesh", "DECIMATE")
+            reduce.ratio = min(1.0, self.triangle_budget / len(mesh.loop_triangles))
+            reduce.use_collapse_triangulate = True
+            obj.select_set(True)
+            bpy.context.view_layer.objects.active = obj
+            bpy.ops.object.modifier_apply(modifier=reduce.name)
+        triangles = len(obj.data.loop_triangles)
+        path = Path(OUT_DIR) / (self.name + ".glb")
+        bpy.ops.object.select_all(action="DESELECT")
+        obj.select_set(True)
+        bpy.ops.export_scene.gltf(
+            filepath=str(path),
+            use_selection=True,
+            export_apply=True,
+            export_format="GLB",
+            export_animations=False,
+            export_vertex_color="ACTIVE",
+            export_yup=True,
+        )
+        print(f"{self.name} (static): {triangles} triangles, {path.stat().st_size} bytes")
+
     def finish(self, pose):
         arm = create_armature(self.name, self.bones)
         mesh = bpy.data.meshes.new(self.name + "Skin")
